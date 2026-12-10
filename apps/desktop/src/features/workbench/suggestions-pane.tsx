@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
-import type {
-  CodeSuggestion,
-  CodeSuggestionRequest,
-  CodeSuggestionResult,
-  CodeSuggestionScope,
+import {
+  formatSuggestionStep,
+  type CodeSuggestion,
+  type CodeSuggestionRequest,
+  type CodeSuggestionResult,
+  type CodeSuggestionScope,
 } from "../../../contracts/code-suggestion";
 import type { PiDesktopApi } from "../../../contracts/ipc";
 import { numberedChoice, SuggestionWorkflow } from "./suggestion-workflow";
@@ -127,11 +128,16 @@ export function SuggestionsPane({
             plan={(request) => api.planCodeSuggestion({ ...request, source, sessionId })}
             run={(request) => api.buildCodeSuggestion({ ...request, source, sessionId })}
             onBack={() => setSelected(undefined)}
-            onAddToDraft={() =>
-              onAddToDraft(
-                `Explore this suggestion at ${source.path}:${source.line}.\n\n${selected.title}\n${selected.description}`,
-              )
-            }
+            onBuildStarted={onClose}
+            onAddToDraft={(choices, plan) => {
+              const intro = `Explore this suggestion at ${source.path}:${source.line}.\n\n${selected.title}\n${selected.description}`;
+              const details = formatSuggestionStep(
+                choices,
+                plan?.state === "ready" ? plan.step : undefined,
+              );
+              if (plan?.state === "blocked") details.push(`Prerequisite: ${plan.prerequisite}`);
+              onAddToDraft([intro, ...details].join("\n"));
+            }}
           />
         ) : (
           <>
@@ -175,7 +181,28 @@ export function SuggestionsPane({
                 {result.context.truncated ? (
                   <p>Showing the part of the selection sent to the model.</p>
                 ) : null}
+                <p>
+                  {result.context.surroundingSource
+                    ? "Selected code"
+                    : result.context.fullFile
+                      ? "Full file"
+                      : "File excerpt"}
+                </p>
                 <pre>{result.context.anchor.text}</pre>
+                {result.context.surroundingSource ? (
+                  <>
+                    <p>{result.context.fullFile ? "Full file" : "Surrounding code"}</p>
+                    <pre>{result.context.surroundingSource.text}</pre>
+                  </>
+                ) : null}
+                {result.context.relatedSource ? (
+                  <>
+                    <p>
+                      {result.context.relatedSource.path}:{result.context.relatedSource.line}
+                    </p>
+                    <pre>{result.context.relatedSource.text}</pre>
+                  </>
+                ) : null}
               </details>
             ) : null}
           </>

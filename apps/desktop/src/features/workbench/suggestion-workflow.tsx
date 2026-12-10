@@ -26,37 +26,60 @@ export function numberedChoice(event: KeyboardEvent, count: number): number | un
 
 type PlanRequest = Omit<CodeSuggestionPlanRequest, "source" | "sessionId">;
 type BuildRequest = Omit<BuildCodeSuggestionRequest, "source" | "sessionId">;
+type Question = Extract<CodeSuggestionPlanResult, { state: "question" }>;
+type Decision = SuggestionChoice & { readonly options: readonly string[] };
+
+function selectedChoices(decisions: readonly Decision[]): SuggestionChoice[] {
+  return decisions.map(({ question, answer }) => ({ question, answer }));
+}
 
 export function SuggestionWorkflow({
   suggestion,
   plan,
   run,
   onAddToDraft,
+  onBuildStarted,
   onBack,
 }: {
   readonly suggestion: CodeSuggestionPlanRequest["suggestion"];
   readonly plan: (request: PlanRequest) => Promise<CodeSuggestionPlanResult>;
   readonly run: (request: BuildRequest) => Promise<string | null>;
-  readonly onAddToDraft: () => void;
+  readonly onAddToDraft: (
+    choices: readonly SuggestionChoice[],
+    result: CodeSuggestionPlanResult | undefined,
+  ) => void;
+  readonly onBuildStarted: () => void;
   readonly onBack: () => void;
 }) {
-  const [choices, setChoices] = useState<readonly SuggestionChoice[]>([]);
+  const [decisions, setDecisions] = useState<readonly Decision[]>([]);
+  const [editIndex, setEditIndex] = useState<number>();
+  const editing = editIndex === undefined ? undefined : decisions[editIndex];
   const [result, setResult] = useState<CodeSuggestionPlanResult>();
-  const [build, setBuild] = useState<"pending" | "finished" | string>();
+  const [starting, setStarting] = useState(false);
+  const [buildError, setBuildError] = useState<string>();
+  const active = useRef(false);
+  useEffect(() => {
+    active.current = true;
+    return () => {
+      active.current = false;
+    };
+  }, []);
   const didStart = useRef(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const busy = useRef(false);
 
-  function next(nextChoices: readonly SuggestionChoice[]) {
+  function next(nextDecisions: readonly Decision[]) {
     if (busy.current) return;
     busy.current = true;
-    setChoices(nextChoices);
+    setDecisions(nextDecisions);
+    setEditIndex(undefined);
+    setBuildError(undefined);
     setResult(undefined);
     const finish = (nextResult: CodeSuggestionPlanResult) => {
       busy.current = false;
       setResult(nextResult);
     };
-    plan({ suggestion, choices: nextChoices }).then(finish, () =>
+    plan({ suggestion, choices: selectedChoices(nextDecisions) }).then(finish, () =>
       finish({ state: "unavailable", message: "Couldn’t get the next step. Try again." }),
     );
   }
@@ -68,24 +91,44 @@ export function SuggestionWorkflow({
   });
 
   useEffect(() => {
-    if (result?.state === "question" || result?.state === "ready") heading.current?.focus();
-  }, [result]);
+    if (
+      editing ||
+      result?.state === "question" ||
+      result?.state === "ready" ||
+      result?.state === "blocked"
+    ) {
+      heading.current?.focus();
+    }
+  }, [editing, result]);
 
   function buildStep(step: SuggestionBuildStep) {
-    if (busy.current || build === "finished") return;
+    if (busy.current) return;
     busy.current = true;
-    setBuild("pending");
+    setStarting(true);
+    setBuildError(undefined);
     const finish = (error: string | null) => {
       busy.current = false;
-      setBuild(error ?? "finished");
+      if (!active.current) return;
+      if (error === null) {
+        onBuildStarted();
+        return;
+      }
+      setStarting(false);
+      setBuildError(error);
     };
-    run({ suggestion, choices, step }).then(finish, () =>
-      finish("Couldn’t run this step. Check the current thread before retrying."),
+    run({ suggestion, choices: selectedChoices(decisions), step }).then(finish, () =>
+      finish("Couldn’t start this step. Check the current thread before retrying."),
     );
   }
 
-  function answer(question: string, selected: string) {
-    next([...choices, { question, answer: selected }]);
+  const question = editing ?? (result?.state === "question" ? result : undefined);
+
+  function answer(current: Pick<Question, "question" | "options">, selected: string) {
+    const { question, options } = current;
+    next([
+      ...decisions.slice(0, editIndex ?? decisions.length),
+      { question, options, answer: selected },
+    ]);
   }
 
   return (
@@ -93,27 +136,27 @@ export function SuggestionWorkflow({
       className="suggestions-pane__workflow"
       aria-label="Plan this suggestion"
       onKeyDown={(event) => {
-        if (result?.state !== "question") return;
-        const index = numberedChoice(event, result.options.length);
-        const selected = index === undefined ? undefined : result.options[index];
-        if (selected) answer(result.question, selected);
+        if (!question) return;
+        const index = numberedChoice(event, question.options.length);
+        const selected = index === undefined ? undefined : question.options[index];
+        if (selected) answer(question, selected);
       }}
     >
       <p className="suggestions-pane__idea-title">{suggestion.title}</p>
-      {result?.state === "question" ? (
+      {question ? (
         <>
           <h2 ref={heading} tabIndex={-1}>
-            {result.question}
+            {question.question}
           </h2>
           <p className="suggestions-pane__hint">Choose an answer to continue.</p>
           <div className="suggestions-pane__choices">
-            {result.options.map((option, index) => (
+            {question.options.map((option, index) => (
               <button
                 key={option}
                 type="button"
                 className="suggestions-pane__choice"
                 aria-keyshortcuts={String(index + 1)}
-                onClick={() => answer(result.question, option)}
+                onClick={() => answer(question, option)}
               >
                 <kbd aria-hidden="true">{index + 1}</kbd>
                 <span>{option}</span>
@@ -122,7 +165,7 @@ export function SuggestionWorkflow({
           </div>
         </>
       ) : null}
-      {result?.state === "ready" ? (
+      {!question && result?.state === "ready" ? (
         <>
           <h2 ref={heading} tabIndex={-1}>
             {result.step.outcome}
@@ -132,53 +175,92 @@ export function SuggestionWorkflow({
             <strong>Verify</strong> · {result.step.verify}
           </p>
           <div className="suggestions-pane__actions">
-            {build !== "finished" ? (
-              <button
-                type="button"
-                className="button button--primary"
-                disabled={build === "pending"}
-                onClick={() => buildStep(result.step)}
-              >
-                {build === "pending" ? "Building in this thread…" : "Build this step"}
-              </button>
-            ) : null}
+            <button
+              type="button"
+              className="button button--primary"
+              disabled={starting}
+              onClick={() => buildStep(result.step)}
+            >
+              {starting ? "Starting build…" : "Build this step"}
+            </button>
           </div>
-          {build === "finished" ? (
-            <p role="status">Run finished. See this thread for the result.</p>
-          ) : null}
-          {build && build !== "pending" && build !== "finished" ? (
-            <p role="alert">{build}</p>
-          ) : null}
+          {buildError ? <p role="alert">{buildError}</p> : null}
         </>
       ) : null}
-      {result?.state === "unavailable" ? (
+      {!question && result?.state === "blocked" ? (
+        <>
+          <h2 ref={heading} tabIndex={-1}>
+            This step needs a prerequisite
+          </h2>
+          <p>{result.prerequisite}</p>
+        </>
+      ) : null}
+      {!question && result?.state === "unavailable" ? (
         <>
           <p role="alert">{result.message}</p>
-          <button type="button" className="button button--secondary" onClick={() => next(choices)}>
+          <button
+            type="button"
+            className="button button--secondary"
+            onClick={() => next(decisions)}
+          >
             Retry
           </button>
         </>
       ) : null}
       {!result ? <p role="status">Planning the next step…</p> : null}
+      {decisions.length > 0 ? (
+        <details className="suggestions-pane__decisions" open={!question || undefined}>
+          <summary>Your choices ({decisions.length})</summary>
+          <ol>
+            {decisions.map((decision, index) => (
+              <li key={decision.question}>
+                <div>
+                  <p>{decision.question}</p>
+                  <strong>{decision.answer}</strong>
+                </div>
+                <button
+                  type="button"
+                  className="button button--secondary"
+                  aria-label={`Change answer ${index + 1}`}
+                  disabled={!result || starting}
+                  onClick={() => setEditIndex(index)}
+                >
+                  Change
+                </button>
+              </li>
+            ))}
+          </ol>
+        </details>
+      ) : null}
       <footer className="suggestions-pane__actions">
-        <button
-          type="button"
-          className="button button--secondary"
-          disabled={!result || build === "pending"}
-          onClick={onBack}
-        >
-          Back to suggestions
-        </button>
-        {build !== "finished" ? (
+        {editing ? (
           <button
             type="button"
             className="button button--secondary"
-            disabled={build === "pending"}
-            onClick={onAddToDraft}
+            onClick={() => setEditIndex(undefined)}
           >
-            Add to draft
+            Cancel edit
           </button>
-        ) : null}
+        ) : (
+          <>
+            <button
+              type="button"
+              className="button button--secondary"
+              disabled={!result || starting}
+              onClick={onBack}
+            >
+              Back to suggestions
+            </button>
+            <button
+              type="button"
+              className="button button--secondary"
+              disabled={starting}
+              onClick={() => onAddToDraft(selectedChoices(decisions), result)}
+            >
+              Add to draft
+            </button>
+          </>
+        )}
       </footer>
     </section>
   );

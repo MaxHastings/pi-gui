@@ -3934,3 +3934,34 @@ mark.thread-find-active {
     border-top: 1px solid var(--border);
   }
 }
+
+.suggestions-pane__decisions {
+  font-size: 13px;
+  color: var(--muted-strong);
+}
+
+.suggestions-pane__decisions summary {
+  cursor: pointer;
+}
+
+.suggestions-pane__decisions ol {
+  padding-inline-start: 20px;
+  margin: 12px 0 0;
+}
+
+.suggestions-pane__decisions li {
+  margin-block: 8px;
+  padding-inline-start: 4px;
+}
+
+.suggestions-pane__decisions li > div {
+  display: inline-block;
+  max-width: calc(100% - 90px);
+  margin-inline-end: 12px;
+  vertical-align: middle;
+  overflow-wrap: anywhere;
+}
+
+.suggestions-pane__decisions strong {
+  color: var(--ink);
+}

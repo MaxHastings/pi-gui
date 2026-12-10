@@ -198,7 +198,10 @@ export interface SyncWorkspaceResult {
 }
 
 /** A send as the supervisor runs it; only a direct send revives an archived thread. */
-type SendInput = SessionMessageInput & { readonly revivesArchived?: boolean };
+type SendInput = SessionMessageInput & {
+  readonly revivesArchived?: boolean;
+  readonly onStarted?: () => void;
+};
 
 interface ManagedSessionRecord {
   ref: SessionRef;
@@ -1053,7 +1056,11 @@ export class SessionSupervisor {
     await this.updateArchivedState(sessionRef, undefined);
   }
 
-  async sendUserMessage(sessionRef: SessionRef, input: SessionMessageInput): Promise<void> {
+  async sendUserMessage(
+    sessionRef: SessionRef,
+    input: SessionMessageInput,
+    onStarted?: () => void,
+  ): Promise<void> {
     const record = await this.ensureRecord(sessionRef);
     // Counted until the send marks the session busy, so an idle-only archive cannot
     // slip in while it waits for reloads to settle.
@@ -1062,7 +1069,11 @@ export class SessionSupervisor {
     try {
       await this.settleReloadsBeforeSend(record);
       record.queuedStartFailed = false;
-      sending = this.sendReadyMessage(record, { ...input, revivesArchived: true });
+      sending = this.sendReadyMessage(record, {
+        ...input,
+        revivesArchived: true,
+        ...(onStarted ? { onStarted } : {}),
+      });
     } finally {
       record.sendsSettling -= 1;
     }
@@ -1075,6 +1086,9 @@ export class SessionSupervisor {
     const isExtensionCommand = this.isExtensionCommand(session, input.text);
     if (input.extensionCommandOnly && !isExtensionCommand) {
       throw new Error(`${input.text.trim().split(/\s/, 1)[0]} is not an extension command`);
+    }
+    if (record.promptStarting && !session.isStreaming && !isExtensionCommand) {
+      throw new Error("A message is already starting in this thread.");
     }
     if (session.isStreaming && !isExtensionCommand && !input.deliverAs) {
       throw new Error(
@@ -1192,12 +1206,24 @@ export class SessionSupervisor {
           source: "interactive",
         });
       } else {
+        const onStarted = input.onStarted;
+        let unsubscribe: (() => void) | undefined;
+        if (onStarted) {
+          unsubscribe = session.subscribe((event) => {
+            if (event.type !== "agent_start" || record.runningRunId !== runId) return;
+            unsubscribe?.();
+            unsubscribe = undefined;
+            onStarted();
+          });
+        }
         try {
           await session.prompt(promptText, {
             ...(images && images.length > 0 ? { images } : {}),
             source: "interactive",
           });
+          if (unsubscribe) throw new Error("Pi didn’t start a run for this step.");
         } finally {
+          unsubscribe?.();
           record.promptStarting = false;
           if (record.abortOnRunStart) {
             // Pi never started a run for this prompt, so nothing is left to stop.

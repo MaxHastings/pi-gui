@@ -1,3 +1,4 @@
+import { formatSuggestionStep } from "../../contracts/code-suggestion";
 import type {
   BuildCodeSuggestionRequest,
   CodeSuggestionPlanRequest,
@@ -996,7 +997,7 @@ export class DesktopAppStore {
         message: "Return to the original thread to continue this suggestion.",
       };
     }
-    const input = await this.prepareCodeSuggestion(target, request.source, true);
+    const input = await this.prepareCodeSuggestion(target, request.source);
     if (input.state === "unavailable") return input;
     const { workspace, model, context } = input;
     try {
@@ -1034,7 +1035,7 @@ export class DesktopAppStore {
     if (target.workspaceId !== request.source.workspaceId) {
       return "Open the file in the current thread’s checkout to build this step.";
     }
-    const input = await this.prepareCodeSuggestion(target, request.source, true);
+    const input = await this.prepareCodeSuggestion(target, request.source);
     if (input.state === "unavailable") return input.message;
     const session = this.findSessionRecord(target);
     if (!session || session.archivedAt) return "Open an active thread to build this step.";
@@ -1044,21 +1045,24 @@ export class DesktopAppStore {
     const text = [
       "Implement the agreed next step only.",
       `Starting point: ${context.anchor.path}:${context.anchor.line}`,
-      `Outcome: ${step.outcome}`,
-      `Scope: ${step.work}`,
-      ...choices.map(({ question, answer }) => `- ${question} ${answer}`),
-      `Verify: ${step.verify}`,
+      ...formatSuggestionStep(choices, step),
       "Inspect the current code before editing, keep the change within this scope, and report what you verified.",
     ].join("\n");
-    await this.conversationOwner.sendMessageToSession(target, text, [], { preserveComposer: true });
-    return null;
+    return new Promise((resolve) => {
+      this.conversationOwner
+        .sendMessageToSession(target, text, [], {
+          preserveComposer: true,
+          onStarted: () => resolve(null),
+        })
+        .then(
+          () => resolve("Pi didn’t start a run for this step."),
+          (error: unknown) =>
+            resolve(error instanceof Error ? error.message : "Couldn’t start this step."),
+        );
+    });
   }
 
-  private async prepareCodeSuggestion(
-    target: SessionRef,
-    request: CodeSuggestionRequest,
-    planning = false,
-  ) {
+  private async prepareCodeSuggestion(target: SessionRef, request: CodeSuggestionRequest) {
     const workspace = this.workspaceRefFromState(request.workspaceId);
     const sourceRoot = resolveRepoWorkspaceId(this.state.workspaces, request.workspaceId);
     const targetRoot = resolveRepoWorkspaceId(this.state.workspaces, target.workspaceId);
@@ -1085,12 +1089,9 @@ export class DesktopAppStore {
       ({ text }) => text,
       () => "",
     );
-    const context = await buildCodeSuggestionContext(
-      workspace.path,
-      request,
-      projectGoal,
-      planning,
-    ).catch(() => null);
+    const context = await buildCodeSuggestionContext(workspace.path, request, projectGoal).catch(
+      () => null,
+    );
     if (!context) {
       return {
         state: "unavailable" as const,

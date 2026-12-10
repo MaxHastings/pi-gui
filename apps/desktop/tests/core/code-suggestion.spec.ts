@@ -46,15 +46,28 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     verify: "Check that an older account is excluded and a recent one appears.",
   };
   const buildReply = "I received the agreed next step in this thread.";
+  let finishBuild = () => {};
+  const finishBuildAfter = new Promise<void>((resolve) => {
+    finishBuild = resolve;
+  });
+  const prerequisite = "The chunk mesher is needed before the renderer can show chunk surfaces.";
+  const chunkIdea = {
+    scope: "big",
+    title: "Show neighboring chunks",
+    description: "Use the existing lookup API and display two adjacent chunks.",
+  };
   let planFailures = 0;
   let pythonResponses = 0;
   const server = await startScriptedOpenAiServer(({ messages }) => {
     const content = messages.at(-1)?.content;
     if (content === historyPrompt) return { text: historyReply };
     if (typeof content === "string" && content.startsWith("Implement the agreed next step only.")) {
-      return { text: buildReply };
+      return { text: buildReply, finishAfter: finishBuildAfter };
     }
     if (typeof content === "string" && content.startsWith('{"context":')) {
+      if (content.includes('"path":"chunk.rs"') || content.includes(otherAnswer)) {
+        return { text: JSON.stringify({ state: "blocked", prerequisite }) };
+      }
       if (content.includes(secondAnswer) || content.includes(small.title)) {
         return { text: JSON.stringify({ state: "ready", step }) };
       }
@@ -78,6 +91,15 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
       };
     }
     if (typeof content !== "string" || !content.startsWith('{"anchor":')) return { text: "Test" };
+    if (content.includes('"path":"chunk.rs"')) {
+      return {
+        text: JSON.stringify([
+          content.includes("pub fn get(") && content.includes("pub fn set(")
+            ? chunkIdea
+            : { ...chunkIdea, title: "Add block indexing" },
+        ]),
+      };
+    }
     if (content.includes('"path":"main.py"')) {
       pythonResponses += 1;
       if (pythonResponses <= 2)
@@ -93,9 +115,20 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     const agentDir = join(profile, "agent");
     const workspace = await makeWorkspace("code-suggestion");
     const query = "SELECT id FROM users WHERE active AND created_at > $1;";
+    const queryPath = join(workspace, "queries.sql");
+    const queryFile = `${query}\nSELECT id FROM audit_log;\n${"-- other statements\n".repeat(210)}SELECT token FROM unrelated_table;`;
+    await writeFile(queryPath, queryFile);
     await writeFile(
-      join(workspace, "queries.sql"),
-      `${query}\nSELECT id FROM audit_log;\n\n\n\nSELECT token FROM unrelated_table;`,
+      join(workspace, "chunk.rs"),
+      [
+        "//! Chunk storage is CPU-only until a mesher is added.",
+        "pub struct Chunk { blocks: Vec<u16> }",
+        "impl Chunk {",
+        ...Array.from({ length: 28 }, (_, index) => `    // Chunk storage detail ${index}`),
+        "    pub fn get(&self, index: usize) -> Option<&u16> { self.blocks.get(index) }",
+        "    pub fn set(&mut self, index: usize, block: u16) { self.blocks[index] = block; }",
+        "}",
+      ].join("\n"),
     );
     const pythonCode = "enabled = True";
     await writeFile(
@@ -312,7 +345,8 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     expect(selectionRequest).toContain(JSON.stringify(`${pythonCode}\nmode`));
     await suggestions.getByText("Context used", { exact: true }).click();
     const context = suggestions.locator(".suggestions-pane__context");
-    await expect(context.locator("pre")).toHaveText(`${pythonCode}\nmode`);
+    await expect(context.locator("pre").first()).toHaveText(`${pythonCode}\nmode`);
+    await expect(context.locator("pre").last()).toContainText("private_flag");
     await expect(context).toContainText(projectGoal);
     await backToThread.click();
 
@@ -324,6 +358,19 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     expect(shortcutRequest).toContain('"anchor":{"path":"main.py","line":3');
     await page.keyboard.press("Escape");
     await expect(suggestions).toHaveCount(0);
+
+    await tree.getByRole("button", { name: "chunk.rs", exact: true }).click();
+    const chunkLine = preview.locator('[data-line="3"]');
+    await chunkLine.click();
+    await toolbar.getByRole("button", { name: "Get suggestions" }).click();
+    await ideas.getByRole("button", { name: new RegExp(chunkIdea.title) }).click();
+    await expect(
+      workflow.getByRole("heading", { name: "This step needs a prerequisite" }),
+    ).toBeFocused();
+    await expect(workflow).toContainText(prerequisite);
+    await expect(workflow.getByRole("button", { name: "Build this step" })).toHaveCount(0);
+    expect(server.requests.at(-1)?.messages.at(-1)?.content).toContain("pub fn set(");
+    await backToThread.click();
 
     await tree.getByRole("button", { name: "queries.sql", exact: true }).click();
     await line.hover({ position: { x: 26, y: 6 } });
@@ -357,8 +404,39 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     expect(planningContent).toContain(projectGoal);
     expect(planningContent).not.toContain(otherAnswer);
     expect(planningContent).not.toContain(historyReply);
+    const choiceHistory = workflow.locator(".suggestions-pane__decisions");
+    await expect(choiceHistory).toContainText(firstAnswer);
+    await expect(choiceHistory).toContainText(secondAnswer);
+    await choiceHistory.getByRole("button", { name: "Change answer 1" }).click();
+    await workflow.getByRole("button", { name: otherAnswer }).click();
+    await expect(
+      workflow.getByRole("heading", { name: "This step needs a prerequisite" }),
+    ).toBeFocused();
+    expect(server.requests.at(-1)?.messages.at(-1)?.content).not.toContain(secondAnswer);
+    await expect(choiceHistory).toContainText(otherAnswer);
+    await expect(choiceHistory).not.toContainText(secondAnswer);
+    await choiceHistory.getByRole("button", { name: "Change answer 1" }).click();
+    await workflow.getByRole("button", { name: firstAnswer }).click();
+    await workflow.getByRole("button", { name: secondAnswer }).click();
+    await expect(workflow.getByRole("heading", { name: step.outcome })).toBeFocused();
     await page.screenshot({ path: info.outputPath("suggestion-ready.png") });
+    await workflow.getByRole("button", { name: "Add to draft" }).click();
+    await expect(composer).toHaveValue(new RegExp(step.verify.replaceAll(".", "\\.")));
     const keptDraft = await composer.inputValue();
+    expect(keptDraft).toContain(firstAnswer);
+    expect(keptDraft).toContain(secondAnswer);
+
+    await toolbar.getByRole("button", { name: "Get suggestions" }).click();
+    await ideas.getByRole("button", { name: new RegExp(big.title) }).click();
+    await workflow.getByRole("button", { name: firstAnswer }).click();
+    await workflow.getByRole("button", { name: secondAnswer }).click();
+    await expect(workflow.getByRole("heading", { name: step.outcome })).toBeFocused();
+    await writeFile(queryPath, `-- changed on disk\n${queryFile}`);
+    await workflow.getByRole("button", { name: "Build this step" }).click();
+    await expect(workflow.getByRole("alert")).toContainText("The file changed");
+    await expect(choiceHistory).toContainText(secondAnswer);
+    await expect(page.locator(".timeline-item--user")).toHaveCount(1);
+    await writeFile(queryPath, queryFile);
 
     // At narrow macOS window sizes Files becomes a dock above the window edge, without covering decisions.
     await app.electronApp.evaluate(({ BrowserWindow }) => {
@@ -376,8 +454,11 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
       throw new Error("Both panes must be visible on a narrow window");
     expect(narrowSuggestions.y + narrowSuggestions.height).toBeLessThanOrEqual(narrowCode.y);
     await workflow.getByRole("button", { name: "Build this step" }).click();
-    await expect(workflow.getByRole("status")).toContainText("Run finished");
-    await backToThread.click();
+    await expect(suggestions).toHaveCount(0);
+    await expect(composer).toBeVisible();
+    await expect(page.getByTestId("timeline-working")).toBeVisible();
+    finishBuild();
+    await expect(page.getByTestId("timeline-working")).toHaveCount(0);
     await expect(page.locator(".timeline-item--assistant").getByText(buildReply)).toBeVisible();
     await expect(page.locator(".timeline-item--user")).toHaveCount(2);
     await expect(composer).toHaveValue(keptDraft);
@@ -385,9 +466,10 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     expect(buildContent).toContain("Starting point: queries.sql:1");
     expect(buildContent).toContain(secondAnswer);
     expect(buildContent).toContain(step.verify);
-    expect(buildContent).not.toContain(keptDraft);
+    expect(buildContent).not.toContain("Keep this draft.");
   } finally {
     finishReply();
+    finishBuild();
     try {
       await app?.close();
     } finally {

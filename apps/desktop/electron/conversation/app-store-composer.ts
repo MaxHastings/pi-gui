@@ -190,6 +190,7 @@ export interface ConversationOwner {
     options?: {
       readonly rollbackOptimisticMessageOnError?: boolean;
       readonly preserveComposer?: boolean;
+      readonly onStarted?: () => void;
     },
   ): Promise<void>;
   deliverBackgroundInstruction(
@@ -807,6 +808,7 @@ async function sendMessageToSession(
   options: {
     readonly rollbackOptimisticMessageOnError?: boolean;
     readonly preserveComposer?: boolean;
+    readonly onStarted?: () => void;
   } = {},
 ): Promise<void> {
   const key = sessionKey(sessionRef);
@@ -832,22 +834,30 @@ async function sendMessageToSession(
     store.conversationState.composerAttachmentsBySession.delete(key);
     await store.persistComposerAttachments(key, []);
   }
-  try {
-    await store.driver.sendUserMessage(sessionRef, {
-      text,
-      attachments: toSessionAttachments(attachments),
+  let started = false;
+  const onStarted = options.onStarted;
+  await store.driver
+    .sendUserMessage(
+      sessionRef,
+      { text, attachments: toSessionAttachments(attachments) },
+      onStarted
+        ? () => {
+            started = true;
+            onStarted();
+          }
+        : undefined,
+    )
+    .catch((error: unknown) => {
+      if (rollbackOptimisticMessageOnError && !started) {
+        const transcript = store.conversationState.transcriptCache.get(key) ?? [];
+        store.conversationState.transcriptCache.set(
+          key,
+          transcript.filter((message) => message.id !== optimisticMessageId),
+        );
+        store.publishSelectedTranscriptFor(sessionRef);
+      }
+      throw error;
     });
-  } catch (error) {
-    if (rollbackOptimisticMessageOnError) {
-      const transcript = store.conversationState.transcriptCache.get(key) ?? [];
-      store.conversationState.transcriptCache.set(
-        key,
-        transcript.filter((message) => message.id !== optimisticMessageId),
-      );
-      store.publishSelectedTranscriptFor(sessionRef);
-    }
-    throw error;
-  }
 }
 
 function buildQueuedComposerMessage(options: {

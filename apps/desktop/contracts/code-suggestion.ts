@@ -11,8 +11,16 @@ export interface CodeSuggestionRequest extends CodeLocation {
   readonly selection?: { readonly startColumn: number; readonly endColumn: number };
 }
 
+export interface CodeSuggestionExcerpt extends CodeLocation {
+  readonly startLine: number;
+  readonly text: string;
+}
+
 export interface CodeSuggestionContext {
-  readonly anchor: CodeLocation & { readonly startLine: number; readonly text: string };
+  readonly anchor: CodeSuggestionExcerpt;
+  readonly surroundingSource?: CodeSuggestionExcerpt;
+  readonly relatedSource?: CodeSuggestionExcerpt;
+  readonly fullFile?: true;
   readonly endLine: number;
   readonly projectGoal?: string;
   readonly symbol?: string;
@@ -75,8 +83,20 @@ export interface SuggestionBuildStep {
 export type CodeSuggestionPlanResult =
   | { readonly state: "question"; readonly question: string; readonly options: readonly string[] }
   | { readonly state: "ready"; readonly step: SuggestionBuildStep }
+  | { readonly state: "blocked"; readonly prerequisite: string }
   | { readonly state: "unavailable"; readonly message: string };
 
 export interface BuildCodeSuggestionRequest extends CodeSuggestionPlanRequest {
   readonly step: SuggestionBuildStep;
+}
+
+export function formatSuggestionStep(
+  choices: readonly SuggestionChoice[],
+  step?: SuggestionBuildStep,
+): string[] {
+  return [
+    ...(step ? [`Outcome: ${step.outcome}`, `Scope: ${step.work}`] : []),
+    ...choices.map(({ question, answer }) => `- ${question} ${answer}`),
+    ...(step ? [`Verify: ${step.verify}`] : []),
+  ];
 }
