@@ -92,15 +92,16 @@ export function useSessionComposer(params: UseSessionComposerParams) {
     });
   };
 
-  const submitComposerDraft = (options: { readonly deliverAs?: "steer" | "followUp" } = {}) => {
+  const submitComposerDraft = (
+    options: { readonly deliverAs?: "steer" | "followUp"; readonly draft?: string } = {},
+  ) => {
     if (!api || !selectedSession) {
       return;
     }
 
+    const draft = options.draft ?? composerDraft;
     const hasComposerInput =
-      composerDraft.trim().length > 0 ||
-      composerAttachments.length > 0 ||
-      annotations.list.length > 0;
+      draft.trim().length > 0 || composerAttachments.length > 0 || annotations.list.length > 0;
     if (selectedSession.status === "running" && !hasComposerInput) {
       stopCurrentRun();
       return;
@@ -113,7 +114,7 @@ export function useSessionComposer(params: UseSessionComposerParams) {
       return;
     }
 
-    const treeCommand = parseTreeComposerCommand(composerDraft);
+    const treeCommand = parseTreeComposerCommand(draft);
     if (treeCommand?.type === "error") {
       setSnapshot((current) =>
         current
@@ -130,9 +131,9 @@ export function useSessionComposer(params: UseSessionComposerParams) {
       return;
     }
 
-    const previousDraft = composerDraft;
+    const previousDraft = draft;
     // A slash command keeps its annotations for the next message rather than breaking the command.
-    const sentAnnotations = composerDraft.trimStart().startsWith("/") ? null : annotations.take();
+    const sentAnnotations = draft.trimStart().startsWith("/") ? null : annotations.take();
     const text = sentAnnotations?.taken.length
       ? formatAnnotatedPrompt(sentAnnotations.taken, previousDraft)
       : previousDraft;

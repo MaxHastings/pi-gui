@@ -80,6 +80,7 @@ interface ComposerPanelProps {
   readonly modelOnboarding: ModelOnboardingState;
   readonly onOpenModelSettings: (section: ModelOnboardingSettingsSection) => void;
   readonly onSubmit: () => void;
+  readonly onSubmitDictation: (draft: string) => void;
   readonly onStop: () => void;
   readonly showMentionMenu: boolean;
   readonly mentionOptions: readonly MentionOption[];
@@ -139,6 +140,7 @@ export function ComposerPanel({
   modelOnboarding,
   onOpenModelSettings,
   onSubmit,
+  onSubmitDictation,
   onStop,
   showMentionMenu,
   mentionOptions,
@@ -173,6 +175,7 @@ export function ComposerPanel({
           }
           composerDraft={composerDraft}
           setComposerDraft={setComposerDraft}
+          onSubmitDictation={onSubmitDictation}
           composerRef={composerRef}
           attachments={attachments}
           queuedMessages={queuedMessages}

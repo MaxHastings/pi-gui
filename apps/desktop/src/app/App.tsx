@@ -1133,7 +1133,8 @@ export default function App() {
                 onEnableMentionExtension={newThread.mentionMenu.enableMentionExtension}
                 onAddAttachments={newThread.addAttachments}
                 onRemoveAttachment={newThread.removeAttachment}
-                onSubmit={newThread.startThread}
+                onSubmit={() => newThread.startThread()}
+                onSubmitDictation={(prompt) => newThread.startThread({ prompt })}
               />
             ) : (
               <section className="canvas canvas--empty">
@@ -1241,7 +1242,8 @@ export default function App() {
                 onOpenModelSettings={(section) =>
                   openSettings(selectedWorkspace?.rootWorkspaceId ?? selectedWorkspace?.id, section)
                 }
-                onSubmit={submitComposerDraft}
+                onSubmit={() => submitComposerDraft()}
+                onSubmitDictation={(draft) => submitComposerDraft({ draft })}
                 onStop={stopCurrentRun}
                 selectedSession={selectedSession}
                 lastError={snapshot.lastError}

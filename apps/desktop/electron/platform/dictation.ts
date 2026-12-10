@@ -113,8 +113,12 @@ export function registerDictation(handle: MainFrameHandler): void {
       }
       if (session.stopTimer) return;
       session.stopTimer = setTimeout(() => {
-        // Keep the words already shown if the analyzer is slow to finalize.
-        send(session, { id, type: "done" });
+        send(session, {
+          id,
+          type: "error",
+          keepDraft: true,
+          message: "Dictation couldn’t finish. Review the draft before sending.",
+        });
         stop(session);
       }, 5_000);
       session.child.stdin.end();

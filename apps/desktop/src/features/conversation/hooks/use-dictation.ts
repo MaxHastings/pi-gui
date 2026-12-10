@@ -5,14 +5,20 @@ type Phase = "starting" | "preparing" | "recording" | "stopping";
 const BAR_COUNT = 30;
 const quiet = Array<number>(BAR_COUNT).fill(0);
 
-export function useDictation(draft: string, writeDraft: (draft: string) => void) {
+export function useDictation(
+  draft: string,
+  writeDraft: (draft: string) => void,
+  sendDraft: (draft: string) => void,
+) {
   const api = window.piApp;
   const [available, setAvailable] = useState(false);
   const [phase, setPhase] = useState<Phase | null>(null);
   const [transcript, setTranscript] = useState("");
   const [levels, setLevels] = useState(quiet);
   const [error, setError] = useState<string>();
-  const active = useRef<{ id: string; transcript: string } | undefined>(undefined);
+  const active = useRef<{ id: string; transcript: string; finish?: "keep" | "send" } | undefined>(
+    undefined,
+  );
 
   const onEvent = useEffectEvent((event: DictationEvent) => {
     const run = active.current;
@@ -31,12 +37,16 @@ export function useDictation(draft: string, writeDraft: (draft: string) => void)
         break;
       case "done":
         active.current = undefined;
-        if (run.transcript.trim()) writeDraft(withTranscript(draft, run.transcript));
+        const finalDraft = withTranscript(draft, run.transcript);
+        if (finalDraft !== draft) writeDraft(finalDraft);
+        if (run.finish === "send" && finalDraft.trim()) sendDraft(finalDraft);
         setTranscript("");
         setPhase(null);
         break;
       case "error":
         active.current = undefined;
+        if (event.keepDraft && run.transcript.trim())
+          writeDraft(withTranscript(draft, run.transcript));
         setPhase(null);
         setTranscript("");
         setError(event.message);
@@ -72,18 +82,22 @@ export function useDictation(draft: string, writeDraft: (draft: string) => void)
     void api.endDictation(run.id, false).catch(() => {});
   }
 
+  function finish(action: "keep" | "send") {
+    const run = active.current;
+    if (!api || !run || phase !== "recording" || run.finish) return;
+    run.finish = action;
+    setPhase("stopping");
+    void api.endDictation(run.id, true).catch(() => {
+      if (active.current !== run) return;
+      cancel();
+      setError("Couldn’t finish dictation.");
+    });
+  }
+
   function toggle() {
     if (!available || !api) return;
-    const run = active.current;
-    if (run) {
-      if (phase === "recording") {
-        setPhase("stopping");
-        void api.endDictation(run.id, true).catch(() => {
-          if (active.current !== run) return;
-          cancel();
-          setError("Couldn’t finish dictation.");
-        });
-      }
+    if (active.current) {
+      finish("keep");
       return;
     }
     const session = { id: crypto.randomUUID(), transcript: "" };
@@ -103,11 +117,24 @@ export function useDictation(draft: string, writeDraft: (draft: string) => void)
 
   // Route keys from this composer only, so a shortcut cannot capture audio from another panel.
   function handleShortcut(event: KeyboardEvent<HTMLDivElement>): void {
-    if (!available) return;
+    if (!available || event.nativeEvent.isComposing) return;
     if (active.current && event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
       cancel();
+      return;
+    }
+    if (
+      (active.current || event.repeat) &&
+      event.key === "Enter" &&
+      event.metaKey &&
+      !event.shiftKey &&
+      !event.altKey &&
+      !event.ctrlKey
+    ) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) finish("send");
       return;
     }
     if (

@@ -43,6 +43,7 @@ interface ComposerSurfaceProps {
   readonly topNotice?: ReactNode;
   readonly composerDraft: string;
   readonly setComposerDraft: (draft: string) => void;
+  readonly onSubmitDictation: (draft: string) => void;
   readonly composerRef: RefObject<HTMLTextAreaElement | null>;
   readonly attachments: readonly ComposerAttachment[];
   readonly queuedMessages: readonly import("../../../contracts/desktop-state").QueuedComposerMessage[];
@@ -92,6 +93,7 @@ export function ComposerSurface({
   topNotice,
   composerDraft,
   setComposerDraft,
+  onSubmitDictation,
   composerRef,
   attachments,
   queuedMessages,
@@ -131,7 +133,7 @@ export function ComposerSurface({
   footer,
   annotationChip,
 }: ComposerSurfaceProps) {
-  const dictation = useDictation(composerDraft, setComposerDraft);
+  const dictation = useDictation(composerDraft, setComposerDraft, onSubmitDictation);
   const [isDragActive, setIsDragActive] = useState(false);
   const dragDepthRef = useRef(0);
 
@@ -402,7 +404,10 @@ export function ComposerSurface({
             <button
               aria-label="Cancel dictation"
               className="icon-button"
-              onClick={dictation.cancel}
+              onClick={() => {
+                composerRef.current?.focus();
+                dictation.cancel();
+              }}
               type="button"
             >
               <CloseIcon />
@@ -433,12 +438,19 @@ export function ComposerSurface({
             dictation.available ? (
               <button
                 aria-label={dictation.phase ? "Stop dictation" : "Start dictation"}
-                aria-keyshortcuts="Meta+Shift+D"
+                aria-keyshortcuts={dictation.phase ? "Meta+Shift+D Meta+Enter" : "Meta+Shift+D"}
                 aria-pressed={dictation.phase !== null}
                 className="icon-button composer-dictation__toggle"
                 disabled={dictation.phase !== null && dictation.phase !== "recording"}
-                onClick={dictation.toggle}
-                title={dictation.phase ? "Stop dictation (⇧⌘D)" : "Start dictation (⇧⌘D)"}
+                onClick={() => {
+                  composerRef.current?.focus();
+                  dictation.toggle();
+                }}
+                title={
+                  dictation.phase
+                    ? "Stop dictation (⇧⌘D) · Stop and send (⌘Return)"
+                    : "Start dictation (⇧⌘D)"
+                }
                 type="button"
               >
                 {dictation.phase ? <StopSquareIcon /> : <MicrophoneIcon />}

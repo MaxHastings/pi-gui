@@ -78,6 +78,7 @@ interface NewThreadViewProps {
   readonly onAddAttachments: (files: File[]) => void;
   readonly onRemoveAttachment: (attachmentId: string) => void;
   readonly onSubmit: () => void;
+  readonly onSubmitDictation: (draft: string) => void;
 }
 
 export function NewThreadView({
@@ -124,6 +125,7 @@ export function NewThreadView({
   onAddAttachments,
   onRemoveAttachment,
   onSubmit,
+  onSubmitDictation,
 }: NewThreadViewProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const workspace = workspaces.find((entry) => entry.id === selectedWorkspaceId);
@@ -197,6 +199,7 @@ export function NewThreadView({
               queuedMessages={[]}
               composerDraft={prompt}
               setComposerDraft={onChangePrompt}
+              onSubmitDictation={onSubmitDictation}
               composerRef={composerRef}
               attachments={attachments}
               slashSections={slashSections}

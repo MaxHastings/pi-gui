@@ -282,73 +282,77 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
     onEnableExtension: enableMentionExtension,
   });
 
-  const startThread = useCallback(() => {
-    // The prompt clears only once the thread exists, so a second Enter or click before
-    // then would otherwise start the same thread again (a worktree start takes seconds).
-    const generation = surfaceGenerationRef.current;
-    if (!api || startingGenerationRef.current === generation) {
-      return;
-    }
-    if (!rootWorkspaceId || (!prompt.trim() && attachments.length === 0)) {
-      return;
-    }
-    if (modelOnboarding.requiresModelSelection) {
-      return;
-    }
-    const treeCommand = parseTreeComposerCommand(prompt);
-    if (treeCommand?.type === "error") {
-      setComposerError(treeCommand.message);
-      return;
-    }
-    if (treeCommand?.type === "tree") {
-      setComposerError("/tree is only available inside an existing session.");
-      return;
-    }
-    const input: StartThreadInput = {
-      rootWorkspaceId,
-      environment,
-      prompt,
+  const startThread = useCallback(
+    (options: { readonly prompt?: string } = {}) => {
+      const submittedPrompt = options.prompt ?? prompt;
+      // The prompt clears only once the thread exists, so a second Enter or click before
+      // then would otherwise start the same thread again (a worktree start takes seconds).
+      const generation = surfaceGenerationRef.current;
+      if (!api || startingGenerationRef.current === generation) {
+        return;
+      }
+      if (!rootWorkspaceId || (!submittedPrompt.trim() && attachments.length === 0)) {
+        return;
+      }
+      if (modelOnboarding.requiresModelSelection) {
+        return;
+      }
+      const treeCommand = parseTreeComposerCommand(submittedPrompt);
+      if (treeCommand?.type === "error") {
+        setComposerError(treeCommand.message);
+        return;
+      }
+      if (treeCommand?.type === "tree") {
+        setComposerError("/tree is only available inside an existing session.");
+        return;
+      }
+      const input: StartThreadInput = {
+        rootWorkspaceId,
+        environment,
+        prompt: submittedPrompt,
+        attachments,
+        provider: resolvedProvider,
+        modelId: resolvedModelId,
+        thinkingLevel: resolvedThinkingLevel,
+        ...(Object.keys(extensionFlags).length > 0 ? { extensionFlags } : {}),
+      };
+      startingGenerationRef.current = generation;
+      void updateSnapshot(setSnapshot, () => api.startThread(input))
+        .then(() => {
+          if (surfaceGenerationRef.current !== generation) {
+            return;
+          }
+          setPrompt("");
+          setAttachments([]);
+          setProvider(undefined);
+          setModelId(undefined);
+          setThinkingLevel(undefined);
+          setExtensionFlagEdits({});
+          setEnvironment("local");
+        })
+        .catch((error: unknown) => {
+          setComposerError(error instanceof Error ? error.message : String(error));
+        })
+        .finally(() => {
+          if (startingGenerationRef.current === generation) {
+            startingGenerationRef.current = undefined;
+          }
+        });
+    },
+    [
+      api,
       attachments,
-      provider: resolvedProvider,
-      modelId: resolvedModelId,
-      thinkingLevel: resolvedThinkingLevel,
-      ...(Object.keys(extensionFlags).length > 0 ? { extensionFlags } : {}),
-    };
-    startingGenerationRef.current = generation;
-    void updateSnapshot(setSnapshot, () => api.startThread(input))
-      .then(() => {
-        if (surfaceGenerationRef.current !== generation) {
-          return;
-        }
-        setPrompt("");
-        setAttachments([]);
-        setProvider(undefined);
-        setModelId(undefined);
-        setThinkingLevel(undefined);
-        setExtensionFlagEdits({});
-        setEnvironment("local");
-      })
-      .catch((error: unknown) => {
-        setComposerError(error instanceof Error ? error.message : String(error));
-      })
-      .finally(() => {
-        if (startingGenerationRef.current === generation) {
-          startingGenerationRef.current = undefined;
-        }
-      });
-  }, [
-    api,
-    attachments,
-    environment,
-    extensionFlags,
-    modelOnboarding.requiresModelSelection,
-    prompt,
-    resolvedModelId,
-    resolvedProvider,
-    resolvedThinkingLevel,
-    rootWorkspaceId,
-    setSnapshot,
-  ]);
+      environment,
+      extensionFlags,
+      modelOnboarding.requiresModelSelection,
+      prompt,
+      resolvedModelId,
+      resolvedProvider,
+      resolvedThinkingLevel,
+      rootWorkspaceId,
+      setSnapshot,
+    ],
+  );
 
   const handleComposerPaste = useCallback(
     (event: ClipboardEvent<HTMLDivElement>) => {
