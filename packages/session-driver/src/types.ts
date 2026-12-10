@@ -137,6 +137,8 @@ export interface SessionMessageInput {
   readonly text: string;
   readonly attachments?: readonly SessionAttachment[];
   readonly deliverAs?: SessionMessageDeliveryMode;
+  /** Start an approved task without earlier conversation in the model context. */
+  readonly freshContext?: boolean;
   /**
    * Refuse the message unless it runs a command an extension registered. Set for commands
    * that come from an extension's button, so a button can never start a model turn.

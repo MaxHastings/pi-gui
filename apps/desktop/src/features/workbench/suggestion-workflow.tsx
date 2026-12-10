@@ -222,6 +222,8 @@ export function SuggestionWorkflow({
             <p className="suggestions-pane__hint">
               Runs in a separate checkout from the committed project.
             </p>
+          ) : !availability && !running ? (
+            <p className="suggestions-pane__hint">Starts with fresh context in this checkout.</p>
           ) : null}
           <div className="suggestions-pane__actions">
             <button

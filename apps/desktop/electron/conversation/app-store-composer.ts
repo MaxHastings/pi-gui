@@ -199,6 +199,7 @@ export interface ConversationOwner {
     options?: {
       readonly rollbackOptimisticMessageOnError?: boolean;
       readonly preserveComposer?: boolean;
+      readonly freshContext?: boolean;
       readonly onStarted?: () => void;
     },
   ): Promise<void>;
@@ -860,6 +861,7 @@ async function sendMessageToSession(
   options: {
     readonly rollbackOptimisticMessageOnError?: boolean;
     readonly preserveComposer?: boolean;
+    readonly freshContext?: boolean;
     readonly onStarted?: () => void;
   } = {},
 ): Promise<void> {
@@ -891,7 +893,11 @@ async function sendMessageToSession(
   await store.driver
     .sendUserMessage(
       sessionRef,
-      { text, attachments: toSessionAttachments(attachments) },
+      {
+        text,
+        attachments: toSessionAttachments(attachments),
+        ...(options.freshContext ? { freshContext: true } : {}),
+      },
       onStarted
         ? () => {
             started = true;

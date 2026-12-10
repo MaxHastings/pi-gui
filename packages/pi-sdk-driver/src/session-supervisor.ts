@@ -61,6 +61,7 @@ import {
   type BuiltinExtensionEnabled,
 } from "./builtin-extensions.js";
 import { piAddonExtensions } from "./pi-addon-extensions.js";
+import { beginTaskContext, taskContextExtension } from "./task-context.js";
 import {
   acquireLeaseFile,
   currentLeaseIdentity,
@@ -393,6 +394,7 @@ export class SessionSupervisor {
         extensionFactories: [
           ...this.piAddons,
           ...this.builtinExtensions,
+          { name: "pi-gui-task-context", hidden: true, factory: taskContextExtension },
           {
             name: "pi-gui-plan-limits",
             hidden: true,
@@ -1217,6 +1219,7 @@ export class SessionSupervisor {
           });
         }
         try {
+          if (input.freshContext) beginTaskContext(session);
           await session.prompt(promptText, {
             ...(images && images.length > 0 ? { images } : {}),
             source: "interactive",

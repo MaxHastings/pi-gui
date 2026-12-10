@@ -5,7 +5,7 @@ import {
   createNamedThread,
   launchDesktop,
   makeUserDataDir,
-  makeWorkspace,
+  makeGitWorkspace,
   seedAgentDir,
   selectSidePanel,
   type DesktopHarness,
@@ -131,6 +131,8 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     verify: "Check that an older account is excluded and a recent one appears.",
   };
   const buildReply = "I received the agreed next step in this thread.";
+  const uncommittedFile = "fresh-task-note.txt";
+  const uncommittedText = "Visible only in the existing checkout.";
   let finishBuild = () => {};
   const finishBuildAfter = new Promise<void>((resolve) => {
     finishBuild = resolve;
@@ -151,7 +153,11 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
   const server = await startScriptedOpenAiServer(({ messages }) => {
     const content = messages.at(-1)?.content;
     if (content === historyPrompt) return { text: replyWithOptions };
+    if (typeof content === "string" && content.includes(uncommittedText)) {
+      return { text: buildReply, finishAfter: finishBuildAfter };
+    }
     if (typeof content === "string" && content.startsWith("Implement the agreed next step only.")) {
+      if (content.includes(step.outcome)) return { tool: "read", args: { path: uncommittedFile } };
       return { text: buildReply, finishAfter: finishBuildAfter };
     }
     if (typeof content === "string" && content.startsWith('{"kind":"project"')) {
@@ -257,7 +263,8 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
   try {
     const profile = await makeUserDataDir();
     const agentDir = join(profile, "agent");
-    const workspace = await makeWorkspace("code-suggestion");
+    const workspace = await makeGitWorkspace("code-suggestion");
+    await writeFile(join(workspace, uncommittedFile), uncommittedText);
     const query = "SELECT id FROM users WHERE active AND created_at > $1;";
     const queryPath = join(workspace, "queries.sql");
     const queryFile = `${query}\nSELECT id FROM audit_log;\n${"-- other statements\n".repeat(210)}SELECT token FROM unrelated_table;`;
@@ -651,16 +658,31 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     await expect(page.locator(".timeline-item--assistant").getByText(buildReply)).toBeVisible();
     await expect(page.locator(".timeline-item--user")).toHaveCount(3);
     await expect(page.getByTestId("transcript")).toContainText(queuedText);
-    const buildContent = server.requests
+    const buildRequestToProvider = server.requests
       .filter(({ messages }) =>
         String(messages.at(-1)?.content).startsWith("Implement the agreed next step only."),
       )
-      .at(-1)
-      ?.messages.at(-1)?.content;
+      .at(-1);
+    const buildContent = buildRequestToProvider?.messages.at(-1)?.content;
+    expect(buildRequestToProvider?.messages.filter(({ role }) => role === "user")).toHaveLength(1);
+    expect(
+      buildRequestToProvider?.messages.filter(({ role }) => role === "assistant"),
+    ).toHaveLength(0);
+    expect(
+      server.requests.some(({ messages }) =>
+        messages.some(({ role, content }) => role === "tool" && content.includes(uncommittedText)),
+      ),
+    ).toBe(true);
     expect(buildContent).toContain("Starting point: queries.sql:1");
     expect(buildContent).toContain(secondAnswer);
     expect(buildContent).toContain(step.verify);
     expect(buildContent).not.toContain("Keep this draft.");
+    const followUp = server.requests.find(
+      ({ messages }) => messages.at(-1)?.content === queuedText,
+    );
+    expect(
+      followUp?.messages.filter(({ role }) => role === "user").map(({ content }) => content),
+    ).toEqual([buildContent, queuedText]);
 
     // Restore the side-by-side layout after testing the compact Files dock.
     await app.electronApp.evaluate(({ BrowserWindow }) => {

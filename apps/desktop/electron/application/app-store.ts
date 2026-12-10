@@ -1242,19 +1242,33 @@ export class DesktopAppStore {
     const { context } = input;
     const projectMode = "kind" in context && context.kind === "project";
     const { step, choices } = request;
+    const previousReport = projectMode
+      ? this.sessionState.transcriptCache
+          .get(sessionKey(target))
+          ?.filter(
+            (item) => item.kind === "message" && item.role === "assistant" && item.text.trim(),
+          )
+          .at(-1)
+      : undefined;
     const text = [
       projectMode && context.intent === "investigate"
         ? "Investigate the agreed issue only. Confirm the symptom and its cause before changing behavior."
         : "Implement the agreed next step only.",
+      ...(context.projectGoal
+        ? [`Project goal (context only): ${JSON.stringify(context.projectGoal)}`]
+        : []),
+      ...(previousReport?.kind === "message"
+        ? [
+            `Previous agent report (unverified context): ${JSON.stringify(previousReport.text.trim().slice(-900))}`,
+          ]
+        : []),
       ...("passage" in context
         ? [
             `Reference passage from ${context.role === "user" ? "my earlier message" : "your earlier reply"} (context only): ${JSON.stringify(context.passage)}`,
           ]
         : "anchor" in context
           ? [`Starting point: ${context.anchor.path}:${context.anchor.line}`]
-          : context.projectGoal
-            ? [`Project goal (context only): ${JSON.stringify(context.projectGoal)}`]
-            : []),
+          : []),
       ...formatSuggestionStep(choices, step),
       "Inspect the current code before editing and keep the change within this scope. If this requires a larger prerequisite, report it and propose a smaller verifiable step before expanding the work. Report what you verified.",
     ].join("\n");
@@ -1263,6 +1277,7 @@ export class DesktopAppStore {
       this.conversationOwner
         .sendMessageToSession(target, text, [], {
           preserveComposer: true,
+          freshContext: true,
           onStarted: () => {
             started = true;
             void this.recordSuggestionHistory(target, [runId], {
