@@ -408,6 +408,7 @@ export default function App() {
       target: workbenchTarget,
       editingQueuedMessageId,
       readText: () => composerDraftRef.current,
+      prefetchAfter: selectedSessionRunning ? undefined : selectedTranscriptForSession?.transcript,
     },
   );
   const handleViewFileInDiff = useCallback((path: string) => {
@@ -1062,7 +1063,6 @@ export default function App() {
               session={selectedSession}
               threadMenu={threadMenu}
               onOpenSuggestionHistory={suggestions.openHistory}
-              onOpenNextStep={suggestions.openNextStep}
             />
           ) : null}
         </Topbar>
@@ -1191,6 +1191,7 @@ export default function App() {
                   />
                 ) : null}
                 <ComposerPanel
+                  onOpenNextStep={suggestions.openNextStep}
                   key={selectedSessionKey}
                   preparingTaskDraft={extensionHostActions.preparingTaskDraft}
                   activeSlashCommand={slashMenu.activeSlashFlow?.command}

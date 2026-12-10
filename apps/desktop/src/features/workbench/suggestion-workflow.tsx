@@ -45,7 +45,7 @@ export function SuggestionWorkflow({
 }: {
   readonly suggestion: CodeSuggestionPlanRequest["suggestion"];
   readonly actionLabel?: string;
-  readonly plan: (request: PlanRequest) => Promise<CodeSuggestionPlanResult>;
+  readonly plan: (request: PlanRequest, prefetch?: true) => Promise<CodeSuggestionPlanResult>;
   readonly run: (request: BuildRequest) => Promise<string | null>;
   readonly onAddToDraft: (
     choices: readonly SuggestionChoice[],
@@ -71,6 +71,7 @@ export function SuggestionWorkflow({
   const didStart = useRef(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const busy = useRef(false);
+  const warmedQuestion = useRef<Question | undefined>(undefined);
 
   function next(nextDecisions: readonly Decision[]) {
     if (busy.current) return;
@@ -93,6 +94,18 @@ export function SuggestionWorkflow({
     didStart.current = true;
     next([]);
   });
+
+  useEffect(() => {
+    if (result?.state !== "question" || warmedQuestion.current === result) return;
+    warmedQuestion.current = result;
+    const choices = selectedChoices(decisions);
+    for (const answer of result.options) {
+      plan(
+        { suggestion, choices: [...choices, { question: result.question, answer }] },
+        true,
+      ).catch(() => {});
+    }
+  }, [decisions, plan, result, suggestion]);
 
   useEffect(() => {
     if (

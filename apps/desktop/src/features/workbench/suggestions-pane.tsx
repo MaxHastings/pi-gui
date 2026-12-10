@@ -20,6 +20,7 @@ import {
   type SuggestionSource,
 } from "../../../contracts/code-suggestion";
 import type { SessionRef } from "@pi-gui/session-driver/types";
+import type { TranscriptMessage } from "../../../contracts/timeline-types";
 import { SuggestionHistoryPane } from "./suggestion-history-pane";
 import type { PiDesktopApi } from "../../../contracts/ipc";
 import { numberedChoice, SuggestionWorkflow } from "./suggestion-workflow";
@@ -39,6 +40,7 @@ export function useSuggestionsPane(
     readonly target: SessionRef | null;
     readonly editingQueuedMessageId?: string;
     readonly readText: () => string;
+    readonly prefetchAfter?: readonly TranscriptMessage[];
   },
 ) {
   const [entry, setEntry] = useState<
@@ -51,6 +53,29 @@ export function useSuggestionsPane(
     | { readonly kind: "history"; readonly threadKey: string }
   >();
   useEffect(() => setEntry(undefined), [threadKey]);
+  const latestReplyId = draft.prefetchAfter
+    ?.filter((item) => item.kind === "message" && item.role === "assistant" && item.text.trim())
+    .at(-1)?.id;
+  const lastPrefetch = useRef("");
+  const sessionId = draft.target?.sessionId;
+  const api = draft.api;
+  useEffect(() => {
+    if (!threadKey || !api || !sessionId || !latestReplyId || entry) return;
+    const key = `${threadKey}/${latestReplyId}`;
+    if (lastPrefetch.current === key) return;
+    const timer = window.setTimeout(() => {
+      lastPrefetch.current = key;
+      api
+        .getCodeSuggestion({
+          source: { kind: "project", intent: "next-step" },
+          sessionId,
+          runId: crypto.randomUUID(),
+          prefetch: true,
+        })
+        .catch(() => {});
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [api, entry, latestReplyId, sessionId, threadKey]);
 
   function close() {
     setEntry(undefined);
@@ -144,9 +169,17 @@ export function SuggestionsPane({
   readonly onProjectIntent: (intent: ProjectSuggestionSource["intent"]) => void;
 }) {
   const [result, setResult] = useState<CodeSuggestionResult>();
+  const [similarTo, setSimilarTo] = useState<CodeSuggestion>();
+  const [previousSets, setPreviousSets] = useState<
+    readonly {
+      result: CodeSuggestionResult;
+      similarTo?: CodeSuggestion;
+    }[]
+  >([]);
   const [selected, setSelected] = useState<CodeSuggestion>();
   const [sourceError, setSourceError] = useState(false);
   const started = useRef(false);
+  const warmedSet = useRef<CodeSuggestionResult | undefined>(undefined);
   const seen = useRef<readonly CodeSuggestion[]>([]);
   const pane = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -167,20 +200,44 @@ export function SuggestionsPane({
     onClose();
   }
 
-  function load() {
+  function changeIntent(intent: ProjectSuggestionSource["intent"]) {
+    track({ type: "closed" });
+    onProjectIntent(intent);
+  }
+
+  function load(preference?: CodeSuggestion) {
     setResult(undefined);
     api
-      .getCodeSuggestion({ source, sessionId, runId, previous: seen.current })
+      .getCodeSuggestion({
+        source,
+        sessionId,
+        runId,
+        previous: seen.current,
+        similarTo: preference,
+      })
       .then(setResult, () =>
         setResult({ state: "unavailable", message: "Couldn’t get suggestions. Try again." }),
       );
   }
 
-  function getMore() {
-    if (result?.state !== "suggestion") return;
-    track({ type: "more" });
-    seen.current = [...seen.current, ...result.suggestions].slice(-12);
-    load();
+  function getMore(preference?: CodeSuggestion) {
+    if (!result) return;
+    track({ type: "more", similarTo: preference });
+    setPreviousSets([...previousSets, { result, similarTo }]);
+    if (result.state === "suggestion") {
+      seen.current = [...seen.current, ...result.suggestions].slice(-12);
+    }
+    setSimilarTo(preference);
+    load(preference);
+  }
+
+  function previousSet() {
+    const previous = previousSets.at(-1);
+    if (!previous) return;
+    track({ type: "back" });
+    setPreviousSets(previousSets.slice(0, -1));
+    setSimilarTo(previous.similarTo);
+    setResult(previous.result);
   }
 
   useEffect(() => {
@@ -188,6 +245,16 @@ export function SuggestionsPane({
     started.current = true;
     load();
   });
+
+  useEffect(() => {
+    if (result?.state !== "suggestion" || warmedSet.current === result) return;
+    warmedSet.current = result;
+    for (const suggestion of result.suggestions) {
+      api
+        .planCodeSuggestion({ source, sessionId, runId, suggestion, choices: [], prefetch: true })
+        .catch(() => {});
+    }
+  }, [api, result, runId, sessionId, source]);
   useEffect(() => {
     const active = document.activeElement;
     if (
@@ -202,6 +269,8 @@ export function SuggestionsPane({
   const fromMessage = isMessageSuggestionSource(source);
   const fromProject = isProjectSuggestionSource(source);
   const investigating = fromProject && source.intent === "investigate";
+  const continuing = fromProject && source.intent === "continue";
+  const pivoting = fromProject && source.intent === "pivot";
   const context = result?.context;
   const ownMessage = context && "passage" in context && context.role === "user";
   const messageLabel = ownMessage ? "Your message" : "Agent reply";
@@ -240,8 +309,7 @@ export function SuggestionsPane({
                 className="button button--secondary"
                 disabled={!result}
                 onClick={() => {
-                  track({ type: "closed" });
-                  onProjectIntent(investigating ? "next-step" : "investigate");
+                  changeIntent(investigating ? "next-step" : "investigate");
                 }}
               >
                 {investigating ? "Explore next steps" : "Something feels off"}
@@ -271,7 +339,9 @@ export function SuggestionsPane({
           <SuggestionWorkflow
             suggestion={selected}
             actionLabel={investigating ? "Investigate this issue" : undefined}
-            plan={(request) => api.planCodeSuggestion({ ...request, source, sessionId, runId })}
+            plan={(request, prefetch) =>
+              api.planCodeSuggestion({ ...request, source, sessionId, runId, prefetch })
+            }
             run={(request) => api.buildCodeSuggestion({ ...request, source, sessionId, runId })}
             onAnswer={(choice, previousAnswer) => {
               track({ type: "answered", choice, previousAnswer });
@@ -309,59 +379,114 @@ export function SuggestionsPane({
             <h1 ref={heading} tabIndex={-1}>
               {investigating
                 ? "What feels off?"
-                : fromProject
-                  ? "What should you be able to do next?"
-                  : "Suggestions"}
+                : continuing
+                  ? "How should we build on this?"
+                  : pivoting
+                    ? "What else should we work on?"
+                    : fromProject
+                      ? "What should you be able to do next?"
+                      : "Suggestions"}
             </h1>
+            {fromProject && !investigating ? (
+              <div
+                className="suggestions-pane__actions suggestions-pane__directions"
+                role="group"
+                aria-label="Suggestion direction"
+              >
+                <button
+                  type="button"
+                  className="button button--secondary"
+                  aria-pressed={continuing}
+                  disabled={continuing}
+                  onClick={() => changeIntent("continue")}
+                >
+                  Build on recent work
+                </button>
+                <button
+                  type="button"
+                  className="button button--secondary"
+                  aria-pressed={pivoting}
+                  disabled={pivoting}
+                  onClick={() => changeIntent("pivot")}
+                >
+                  Explore other directions
+                </button>
+              </div>
+            ) : null}
+            {similarTo ? (
+              <p className="suggestions-pane__hint">More like · {similarTo.title}</p>
+            ) : null}
             {!result ? <p role="status">Getting suggestions…</p> : null}
             {result?.state === "none" ? (
               <p role="status">
                 {seen.current.length
                   ? "No different suggestions came back."
-                  : fromProject
-                    ? "No next step was supported by the available project context."
-                    : fromMessage
-                      ? "No suggestion for this passage."
-                      : "No suggestion for this code."}
+                  : continuing && context && "files" in context && !context.recentReply
+                    ? "There’s no completed reply to continue from yet."
+                    : fromProject
+                      ? "No next step was supported by the available project context."
+                      : fromMessage
+                        ? "No suggestion for this passage."
+                        : "No suggestion for this code."}
               </p>
             ) : null}
             {result?.state === "unavailable" ? <p role="alert">{result.message}</p> : null}
             {result && result.state !== "suggestion" ? (
-              <button type="button" className="button button--secondary" onClick={load}>
-                {seen.current.length ? "Get more suggestions" : "Retry"}
+              <button
+                type="button"
+                className="button button--secondary"
+                onClick={() => load(similarTo)}
+              >
+                Retry
               </button>
             ) : null}
             <div className="suggestions-pane__choices" aria-label="Suggested ideas">
               {ideas.map((idea, index) => (
-                <button
-                  className="suggestions-pane__choice"
-                  type="button"
-                  key={fromProject ? idea.title : idea.scope}
-                  aria-keyshortcuts={String(index + 1)}
-                  onClick={() => pick(idea)}
-                >
-                  <kbd aria-hidden="true">{index + 1}</kbd>
-                  <span className="suggestions-pane__idea">
-                    {!fromProject && (
-                      <span className="suggestions-pane__choice-scope">
-                        {scopeLabels[idea.scope]}
-                      </span>
-                    )}
-                    <strong>{idea.title}</strong>
-                    <span>{idea.description}</span>
-                  </span>
-                </button>
+                <div className="suggestions-pane__card" key={idea.title}>
+                  <button
+                    className="suggestions-pane__choice"
+                    type="button"
+                    aria-keyshortcuts={String(index + 1)}
+                    onClick={() => pick(idea)}
+                  >
+                    <kbd aria-hidden="true">{index + 1}</kbd>
+                    <span className="suggestions-pane__idea">
+                      {!fromProject && (
+                        <span className="suggestions-pane__choice-scope">
+                          {scopeLabels[idea.scope]}
+                        </span>
+                      )}
+                      <strong>{idea.title}</strong>
+                      <span>{idea.description}</span>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="suggestions-pane__refine"
+                    aria-description={idea.title}
+                    onClick={() => getMore(idea)}
+                  >
+                    More like this
+                  </button>
+                </div>
               ))}
             </div>
-            {ideas.length > 0 && (
-              <button
-                type="button"
-                className="button button--secondary suggestions-pane__more"
-                onClick={getMore}
-              >
-                Get more suggestions
-              </button>
-            )}
+            <div className="suggestions-pane__actions">
+              {(ideas.length > 0 || (similarTo && result)) && (
+                <button
+                  type="button"
+                  className="button button--secondary suggestions-pane__more"
+                  onClick={() => getMore()}
+                >
+                  Get more suggestions
+                </button>
+              )}
+              {result && previousSets.length > 0 && (
+                <button type="button" className="button button--secondary" onClick={previousSet}>
+                  Previous suggestions
+                </button>
+              )}
+            </div>
             {context ? (
               <details className="suggestions-pane__context">
                 <summary>Context used</summary>
@@ -372,6 +497,12 @@ export function SuggestionsPane({
                       <>
                         <p>Recent request</p>
                         <pre>{context.recentRequest}</pre>
+                      </>
+                    )}
+                    {context.inProgressRequest && (
+                      <>
+                        <p>Work in progress</p>
+                        <pre>{context.inProgressRequest}</pre>
                       </>
                     )}
                     {context.recentReply && (

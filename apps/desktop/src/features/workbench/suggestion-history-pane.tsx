@@ -78,7 +78,11 @@ export function SuggestionHistoryPane({
               : source?.kind === "project"
                 ? source.intent === "investigate"
                   ? "Something feels off"
-                  : "Next step"
+                  : source.intent === "continue"
+                    ? "Build on recent work"
+                    : source.intent === "pivot"
+                      ? "Explore other directions"
+                      : "Next step"
                 : "Message";
           return (
             <details key={id} open={index === 0} className="suggestion-history__run">
@@ -191,7 +195,11 @@ function HistoryEvent({ entry }: { readonly entry: SuggestionHistoryEntry }) {
       );
       break;
     case "more":
-      content = <p>Requested more suggestions</p>;
+      content = (
+        <p>
+          {entry.similarTo ? `More like · ${entry.similarTo.title}` : "Requested more suggestions"}
+        </p>
+      );
       break;
     case "back":
       content = <p>Returned to suggestions</p>;

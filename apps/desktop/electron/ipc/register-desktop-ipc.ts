@@ -1229,6 +1229,21 @@ function registerWorkspaceFileIpc(
       return;
     return workspace.clearSuggestionDraft(target);
   });
+  const suggest = <T>(
+    contents: Electron.WebContents,
+    prefetch: boolean,
+    complete: (target: SessionRef, signal: AbortSignal) => Promise<T>,
+  ) => {
+    if (!prefetch) return completeSuggestion(contents, complete);
+    const target = windows.targetForSender(contents);
+    if (!target || process.env.PI_APP_TEST_DISABLE_SUGGESTION_PREFETCH === "1") {
+      return Promise.resolve({
+        state: "unavailable" as const,
+        message: "There is no suggestion to prefetch.",
+      });
+    }
+    return complete(target, AbortSignal.timeout(60_000));
+  };
   handleSuggestion(
     desktopIpc.getCodeSuggestion,
     (raw) => {
@@ -1240,16 +1255,26 @@ function registerWorkspaceFileIpc(
         throw new Error("Invalid previous suggestions.");
       }
       return {
+        prefetch: input.prefetch === true,
         sessionId: expectNonEmptyString(input.sessionId, "sessionId"),
         runId: expectSuggestionRunId(input.runId),
         source: expectSuggestionSource(input.source),
         previous: Array.isArray(input.previous) ? input.previous.map(expectSuggestionIdea) : [],
+        similarTo:
+          input.similarTo === undefined ? undefined : expectSuggestionIdea(input.similarTo),
       };
     },
     (input, { contents }) =>
-      completeSuggestion(contents, (target, signal) =>
+      suggest(contents, input.prefetch, (target, signal) =>
         target.sessionId === input.sessionId
-          ? workspace.getCodeSuggestion(target, input.source, signal, input.runId, input.previous)
+          ? workspace.getCodeSuggestion(
+              target,
+              input.source,
+              signal,
+              input.prefetch ? undefined : input.runId,
+              input.previous,
+              input.similarTo,
+            )
           : Promise.resolve({
               state: "unavailable" as const,
               message: "Return to the original thread to get suggestions.",
@@ -1259,10 +1284,11 @@ function registerWorkspaceFileIpc(
   const expectPlanRun = (raw: unknown) => ({
     ...expectSuggestionPlanRequest(raw),
     runId: expectSuggestionRunId(expectRecord(raw, "suggestion request").runId),
+    prefetch: expectRecord(raw, "suggestion request").prefetch === true,
   });
   handleSuggestion(desktopIpc.planCodeSuggestion, expectPlanRun, (input, { contents }) =>
-    completeSuggestion(contents, (target, signal) =>
-      workspace.planCodeSuggestion(target, input, signal, input.runId),
+    suggest(contents, input.prefetch, (target, signal) =>
+      workspace.planCodeSuggestion(target, input, signal, input.prefetch ? undefined : input.runId),
     ),
   );
   handleSuggestion(
@@ -1380,7 +1406,12 @@ async function openOwnedFileInFinder(
 function expectSuggestionSource(raw: unknown): SuggestionSource {
   const input = expectRecord(raw, "suggestion source");
   if (input.kind === "project") {
-    if (input.intent !== "next-step" && input.intent !== "investigate") {
+    if (
+      input.intent !== "next-step" &&
+      input.intent !== "investigate" &&
+      input.intent !== "continue" &&
+      input.intent !== "pivot"
+    ) {
       throw new Error("Invalid project suggestion intent.");
     }
     return { kind: "project", intent: input.intent };
@@ -1516,8 +1547,14 @@ function expectSuggestionInteraction(raw: unknown) {
       event = { type: value.type, text };
       break;
     }
-    case "back":
     case "more":
+      event = {
+        type: value.type,
+        similarTo:
+          value.similarTo === undefined ? undefined : expectSuggestionIdea(value.similarTo),
+      };
+      break;
+    case "back":
     case "closed":
       event = { type: value.type };
       break;

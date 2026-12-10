@@ -1071,6 +1071,37 @@
   background: var(--main);
 }
 
+.composer__guidance {
+  display: flex;
+  align-items: center;
+}
+
+.composer__guidance button {
+  padding: 5px 10px;
+  min-height: 30px;
+}
+
+.composer__next-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.composer__next-step.button--secondary {
+  background: var(--accent-tint-bg);
+  border-color: var(--accent-tint-border);
+}
+
+.composer__next-step.button--secondary:hover {
+  background: var(--accent-tint-bg-strong);
+}
+
+.composer__next-step svg {
+  width: 14px;
+  height: 14px;
+  color: var(--accent);
+}
+
 .composer__surface {
   position: relative;
   border-radius: var(--radius-composer);
@@ -4093,4 +4124,45 @@ button.suggestions-pane__source:hover {
 
 .suggestions-pane__decisions strong {
   color: var(--ink);
+}
+
+.suggestions-pane__card {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+
+.suggestions-pane__card .suggestions-pane__choice {
+  border-color: transparent;
+}
+
+.suggestions-pane__card:hover,
+.suggestions-pane__card:focus-within {
+  border-color: var(--accent);
+}
+
+.suggestions-pane__refine {
+  display: block;
+  margin: 0 12px 8px auto;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--muted-strong);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.suggestions-pane__refine:hover,
+.suggestions-pane__refine:focus-visible {
+  background: var(--surface-muted);
+  color: var(--ink);
+}
+
+.suggestions-pane__directions .button[aria-pressed="true"]:disabled {
+  background: var(--accent-tint-bg);
+  border-color: var(--accent-tint-border);
+  color: var(--ink);
+  opacity: 1;
 }

@@ -25,6 +25,7 @@ export async function buildProjectSuggestionContext(
   projectGoal: string,
   messages: readonly SessionTranscriptMessage[],
   activeAssistantId?: string,
+  isRunning = false,
 ): Promise<ProjectSuggestionContext> {
   const recentReply = messages
     .filter(
@@ -32,7 +33,14 @@ export async function buildProjectSuggestionContext(
         message.role === "assistant" && message.id !== activeAssistantId && message.text.trim(),
     )
     .at(-1);
-  const before = recentReply ? messages.slice(0, messages.lastIndexOf(recentReply)) : messages;
+  const replyIndex = recentReply ? messages.lastIndexOf(recentReply) : -1;
+  const inProgressRequest = isRunning
+    ? messages
+        .slice(replyIndex + 1)
+        .filter((message) => message.role === "user" && message.text.trim())
+        .at(-1)
+    : undefined;
+  const before = recentReply ? messages.slice(0, replyIndex) : messages;
   const recentRequest = before
     .filter((message) => message.role === "user" && message.text.trim())
     .at(-1);
@@ -65,6 +73,7 @@ export async function buildProjectSuggestionContext(
     ...(projectGoal ? { projectGoal } : {}),
     ...(recentRequest ? { recentRequest: excerpt(recentRequest.text, 700) } : {}),
     ...(recentReply ? { recentReply: excerpt(recentReply.text, 1_400) } : {}),
+    ...(inProgressRequest ? { inProgressRequest: excerpt(inProgressRequest.text, 700) } : {}),
     files: files.filter((file) => file !== undefined),
   };
 }

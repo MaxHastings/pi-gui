@@ -221,7 +221,7 @@ export function parseCodeSuggestions(
 ): readonly CodeSuggestion[] {
   const value = parseModelJson(text);
   if (value === null || (Array.isArray(value) && value.length === 0)) return [];
-  if (!Array.isArray(value) || value.length > CODE_SUGGESTION_SCOPES.length) {
+  if (!Array.isArray(value)) {
     throw new Error("The model returned invalid suggestions.");
   }
 
@@ -248,6 +248,7 @@ export function parseCodeSuggestions(
     const suggestion: CodeSuggestion = { scope, title: cleanTitle, description: cleanDescription };
     suggestions.push(suggestion);
     byScope.set(scope, suggestion);
+    if (suggestions.length === CODE_SUGGESTION_SCOPES.length) break;
   }
   if (!validEntry) {
     throw new Error("The model returned invalid suggestions.");

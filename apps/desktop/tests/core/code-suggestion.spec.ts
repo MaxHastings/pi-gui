@@ -58,6 +58,23 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
       description: "Open an account and resolve a support request without re-entering its ID.",
     },
   ];
+  const similarProjectIdeas = [
+    {
+      ...small,
+      title: "See the last active date",
+      description: "Show when each matching account was last active.",
+    },
+    {
+      ...small,
+      title: "Show only this week’s accounts",
+      description: "Add a shortcut to see accounts active this week.",
+    },
+    {
+      ...small,
+      title: "Sort accounts by last activity",
+      description: "Put the most recently active accounts first.",
+    },
+  ];
   const alternativeProject = {
     ...small,
     title: "Keep an account visible on refresh",
@@ -132,9 +149,11 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
         text: JSON.stringify(
           content.includes('"investigate"')
             ? symptomIdeas
-            : content.includes("previousSuggestions")
-              ? [projectIdeas[0], alternativeProject]
-              : projectIdeas,
+            : content.includes('"similarTo"')
+              ? [projectIdeas[0], ...similarProjectIdeas, alternativeProject]
+              : content.includes("previousSuggestions")
+                ? [projectIdeas[0], alternativeProject]
+                : projectIdeas,
         ),
       };
     }
@@ -288,6 +307,7 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
       initialWorkspaces: [workspace],
       scrubProviderEnv: true,
       testMode: "background",
+      envOverrides: { PI_APP_TEST_DISABLE_SUGGESTION_PREFETCH: "1" },
     });
     const page = await app.firstWindow();
     await createNamedThread(page, threadTitle);
@@ -338,7 +358,7 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     if (!suggestionsBounds || !codeBounds) throw new Error("Both panes must be visible");
     expect(suggestionsBounds.x + suggestionsBounds.width).toBeLessThanOrEqual(codeBounds.x);
     finishReply();
-    await expect(ideas.getByRole("button")).toHaveCount(3);
+    await expect(ideas.locator(".suggestions-pane__choice")).toHaveCount(3);
     for (const idea of [small, medium, big]) {
       await expect(ideas.getByRole("button", { name: new RegExp(idea.title) })).toContainText(
         idea.description,
@@ -425,9 +445,9 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     await expect(suggestions.getByRole("alert")).toContainText("Couldn’t get a suggestion");
     await retrySuggestions.click();
     await expect(suggestions.getByRole("status")).toHaveText("No suggestion for this code.");
-    await expect(ideas.getByRole("button")).toHaveCount(0);
+    await expect(ideas.locator(".suggestions-pane__choice")).toHaveCount(0);
     await retrySuggestions.click();
-    await expect(ideas.getByRole("button")).toHaveCount(1);
+    await expect(ideas.locator(".suggestions-pane__choice")).toHaveCount(1);
     const pythonRequest = server.requests.at(-1)?.messages.at(-1)?.content;
     expect(pythonRequest).toContain(pythonCode);
     expect(pythonRequest).toContain(JSON.stringify({ projectGoal }).slice(1, -1));
@@ -456,7 +476,7 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
 
     const toolbar = page.getByTestId("file-editor").locator(".file-editor__actions");
     await toolbar.getByRole("button", { name: "Get suggestions" }).click();
-    await expect(ideas.getByRole("button")).toHaveCount(1);
+    await expect(ideas.locator(".suggestions-pane__choice")).toHaveCount(1);
     const selectionRequest = server.requests.at(-1)?.messages.at(-1)?.content ?? "";
     expect(selectionRequest).toContain(JSON.stringify(`${pythonCode}\nmode`));
     await suggestions.getByText("Context used", { exact: true }).click();
@@ -469,7 +489,7 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     const thirdLine = preview.locator('[data-line="3"]');
     await thirdLine.click();
     await page.keyboard.press(process.platform === "darwin" ? "Meta+Shift+K" : "Control+Shift+K");
-    await expect(ideas.getByRole("button")).toHaveCount(1);
+    await expect(ideas.locator(".suggestions-pane__choice")).toHaveCount(1);
     const shortcutRequest = server.requests.at(-1)?.messages.at(-1)?.content ?? "";
     expect(shortcutRequest).toContain('"anchor":{"path":"main.py","line":3');
     await page.keyboard.press("Escape");
@@ -491,7 +511,7 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     await tree.getByRole("button", { name: "queries.sql", exact: true }).click();
     await line.hover({ position: { x: 26, y: 6 } });
     await getSuggestion.click();
-    await expect(ideas.getByRole("button")).toHaveCount(3);
+    await expect(ideas.locator(".suggestions-pane__choice")).toHaveCount(3);
     await page.keyboard.press("3");
     await expect(workflow.getByRole("heading", { name: firstQuestion })).toBeFocused();
     await expect(workflow.locator(".suggestions-pane__choice")).toHaveCount(3);
@@ -627,6 +647,8 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     await expect(cameraAction).toHaveCSS("opacity", "1");
     await page.screenshot({ path: info.outputPath("reply-passage-hover.png") });
 
+    await cameraText.evaluate((element) => element.scrollIntoView({ block: "center" }));
+    await waitForTimelineLayout(page);
     const phrase = await cameraText.boundingBox();
     if (!phrase) throw new Error("The selectable reply phrase is missing");
     await page.mouse.move(phrase.x + 1, phrase.y + phrase.height / 2);
@@ -704,6 +726,7 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
       initialWorkspaces: [workspace],
       scrubProviderEnv: true,
       testMode: "background",
+      envOverrides: { PI_APP_TEST_DISABLE_SUGGESTION_PREFETCH: "1" },
     });
     const restarted = await app.firstWindow();
     await expect(restarted.getByText(threadTitle, { exact: true })).toBeVisible();
@@ -738,14 +761,19 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     await restarted.screenshot({ path: info.outputPath("suggestion-history.png") });
 
     await history.getByRole("button", { name: "Close history" }).click();
-    const nextStep = restarted.getByRole("button", { name: "Next step", exact: true });
+    const nextStep = restarted
+      .locator(".composer")
+      .getByRole("button", { name: "Next step", exact: true });
+    const draftBounds = await restarted.getByTestId("composer").boundingBox();
+    const nextStepBounds = await nextStep.boundingBox();
+    expect(nextStepBounds!.y + nextStepBounds!.height).toBeLessThanOrEqual(draftBounds!.y);
     const projectPane = restarted.getByRole("region", { name: "Suggestions", exact: true });
     const projectChoices = projectPane.getByLabel("Suggested ideas");
     await nextStep.click();
     await expect(
       projectPane.getByRole("heading", { name: "What should you be able to do next?" }),
     ).toBeFocused();
-    await expect(projectChoices.getByRole("button")).toHaveCount(2);
+    await expect(projectChoices.locator(".suggestions-pane__choice")).toHaveCount(2);
     const projectRequest = server.requests.at(-1);
     expect(projectRequest?.toolNames).toEqual([]);
     expect(projectRequest?.messages.at(-1)?.content).toContain(projectGoal);
@@ -766,6 +794,19 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     const paneBounds = await projectPane.boundingBox();
     expect(threadBounds!.x).toBeLessThan(paneBounds!.x);
 
+    const firstCard = projectChoices
+      .locator(".suggestions-pane__card")
+      .filter({ hasText: projectIdeas[0]!.title });
+    await firstCard.getByRole("button", { name: "More like this" }).click();
+    await expect(projectChoices.locator(".suggestions-pane__choice")).toHaveCount(3);
+    await expect(
+      projectChoices.getByRole("button", { name: new RegExp(similarProjectIdeas[0]!.title) }),
+    ).toBeVisible();
+    const focusedRequest = server.requests.at(-1)?.messages.at(-1)?.content;
+    expect(focusedRequest).toContain('"similarTo"');
+    expect(focusedRequest).toContain(projectIdeas[0]!.title);
+    expect(focusedRequest).toContain(projectGoal);
+    await restarted.screenshot({ path: info.outputPath("more-like-this.png") });
     await projectPane.getByRole("button", { name: "Get more suggestions" }).click();
     await expect(
       projectChoices.getByRole("button", { name: new RegExp(alternativeProject.title) }),
@@ -773,7 +814,26 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     await expect(
       projectChoices.getByRole("button", { name: new RegExp(projectIdeas[0]!.title) }),
     ).toHaveCount(0);
-    expect(server.requests.at(-1)?.messages.at(-1)?.content).toContain(projectIdeas[0]!.title);
+    const freshRequest = server.requests.at(-1)?.messages.at(-1)?.content;
+    expect(freshRequest).toContain(projectIdeas[0]!.title);
+    expect(freshRequest).not.toContain('"similarTo"');
+    await projectPane.getByRole("button", { name: "Previous suggestions" }).click();
+    await expect(projectChoices.locator(".suggestions-pane__choice")).toHaveCount(3);
+
+    await projectPane.getByRole("button", { name: "Build on recent work" }).click();
+    await expect(
+      projectPane.getByRole("heading", { name: "How should we build on this?" }),
+    ).toBeVisible();
+    await expect(projectChoices.locator(".suggestions-pane__choice")).toHaveCount(2);
+    const continueRequest = server.requests.at(-1)?.messages.at(-1)?.content;
+    expect(continueRequest).toContain('"intent":"continue"');
+    expect(continueRequest).toContain('"recentReply"');
+    await projectPane.getByRole("button", { name: "Explore other directions" }).click();
+    await expect(
+      projectPane.getByRole("heading", { name: "What else should we work on?" }),
+    ).toBeVisible();
+    await expect(projectChoices.locator(".suggestions-pane__choice")).toHaveCount(2);
+    expect(server.requests.at(-1)?.messages.at(-1)?.content).toContain('"intent":"pivot"');
 
     const olderCamera = restarted
       .locator(".timeline-item--assistant")
@@ -791,11 +851,11 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
       projectChoices.getByRole("button", { name: new RegExp(cameraIdea.title) }),
     ).toHaveCount(0);
     await nextStep.click();
-    await expect(projectChoices.getByRole("button")).toHaveCount(2);
+    await expect(projectChoices.locator(".suggestions-pane__choice")).toHaveCount(2);
 
     await projectPane.getByRole("button", { name: "Something feels off" }).click();
     await expect(projectPane.getByRole("heading", { name: "What feels off?" })).toBeFocused();
-    await expect(projectChoices.getByRole("button")).toHaveCount(2);
+    await expect(projectChoices.locator(".suggestions-pane__choice")).toHaveCount(2);
     await expect(
       projectChoices.getByRole("button", { name: new RegExp(symptomIdeas[0]!.title) }),
     ).toBeVisible();

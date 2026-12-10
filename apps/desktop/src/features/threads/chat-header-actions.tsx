@@ -11,7 +11,6 @@ interface ChatHeaderActionsProps {
   readonly threadMenu: ThreadMenuState;
   readonly actions: readonly ThreadAction[] | undefined;
   readonly onOpenSuggestionHistory: () => void;
-  readonly onOpenNextStep: () => void;
 }
 
 /**
@@ -25,20 +24,9 @@ export function ChatHeaderActions({
   threadMenu,
   actions,
   onOpenSuggestionHistory,
-  onOpenNextStep,
 }: ChatHeaderActionsProps) {
   return (
     <>
-      {!session.archivedAt && (
-        <button
-          type="button"
-          className="chat-header__next-step button button--secondary"
-          onClick={onOpenNextStep}
-        >
-          <SparkIcon />
-          Next step
-        </button>
-      )}
       <div className="chat-header__status">
         {session.status === "running" ? runningLabel : formatRelativeTime(session.updatedAt)}
       </div>

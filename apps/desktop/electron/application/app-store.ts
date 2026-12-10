@@ -1,3 +1,4 @@
+import { SuggestionPrefetch } from "../platform/files/suggestion-prefetch";
 import { buildProjectSuggestionContext } from "../platform/files/project-suggestion-context";
 import { SuggestionHistory } from "../platform/files/suggestion-history";
 import type { SuggestionHistoryEvent } from "../../contracts/suggestion-history";
@@ -298,6 +299,8 @@ export class DesktopAppStore {
   private scheduledTasksWritable = false;
   private readonly attachmentStore: AttachmentStore;
   private readonly suggestionHistory: SuggestionHistory;
+  private readonly nextStepPrefetch = new SuggestionPrefetch<CodeSuggestionResult>();
+  private readonly questionPrefetch = new SuggestionPrefetch<CodeSuggestionPlanResult>();
   private readonly claimedSuggestionDrafts = new Set<string>();
   private readonly sessionState = new SessionStateMap();
   private readonly taskWorkbenchTemplatesBySession = new Map<string, TaskWorkbenchTemplate>();
@@ -1008,75 +1011,103 @@ export class DesktopAppStore {
     target: SessionRef,
     request: SuggestionSource,
     signal: AbortSignal,
-    runId: string,
+    runId: string | undefined,
     previous: readonly CodeSuggestion[] = [],
+    similarTo?: CodeSuggestion,
   ): Promise<CodeSuggestionResult> {
     const finish = async (result: CodeSuggestionResult) => {
-      await this.recordSuggestionHistory(target, [runId], {
-        type: "ideas",
-        source: request,
-        result,
-      });
+      if (runId)
+        await this.recordSuggestionHistory(target, [runId], {
+          type: "ideas",
+          source: request,
+          result,
+        });
       return result;
     };
     const input = await this.prepareCodeSuggestion(target, request);
     if (input.state === "unavailable") return finish(input);
     const { workspace, model, context } = input;
-    const fromProject = isProjectSuggestionSource(request);
-    const instructions = fromProject ? PROJECT_SUGGESTION_IDEAS_PROMPT : SUGGESTION_IDEAS_PROMPT;
-    try {
-      const response = await this.driver.generateCodeSuggestion(
-        workspace,
-        JSON.stringify(previous.length ? { ...context, previousSuggestions: previous } : context),
-        model,
-        signal,
-        previous.length
-          ? `${instructions} The earlier suggestions have already been shown. Explore different outcomes or tradeoffs and do not repeat these ideas with new wording.`
-          : instructions,
-      );
-      if (signal.aborted) {
-        return finish({
-          context,
-          state: "unavailable",
-          message:
-            signal.reason === "replaced"
-              ? "A newer suggestion replaced this request."
-              : "The selected model didn’t finish the suggestion within 90 seconds.",
-        });
-      }
-      if (response === null) {
-        return finish({
-          context,
-          state: "unavailable",
-          message: "The selected model is unavailable. Check your provider settings.",
-        });
-      }
-      const suggestions = parseCodeSuggestions(response, {
-        uniqueScopes: !fromProject,
-        excludedTitles: previous.map((idea) => idea.title),
-      });
-      return finish(
-        suggestions.length
-          ? { state: "suggestion", suggestions, context }
-          : { state: "none", context },
-      );
-    } catch {
-      return finish({
-        state: "unavailable",
-        context,
-        message: "Couldn’t get a suggestion. Try again.",
-      });
+    if (
+      isProjectSuggestionSource(request) &&
+      request.intent === "continue" &&
+      "files" in context &&
+      !context.recentReply
+    ) {
+      return finish({ state: "none", context });
     }
+    const fromProject = isProjectSuggestionSource(request);
+    const prefetchKey =
+      fromProject &&
+      request.intent === "next-step" &&
+      previous.length === 0 &&
+      !similarTo &&
+      "files" in context &&
+      context.recentReply
+        ? JSON.stringify([sessionKey(target), workspace.path, model, context])
+        : undefined;
+    if (!runId && !prefetchKey) return { state: "none" };
+    const instructions = fromProject ? PROJECT_SUGGESTION_IDEAS_PROMPT : SUGGESTION_IDEAS_PROMPT;
+    const scope = !fromProject && !similarTo ? "Use at most one idea per scope." : "";
+    const novelty = similarTo
+      ? "The developer chose More like this. Infer the outcome they care about from similarTo. Offer two or three distinct ways to make progress on that outcome, with concrete different first steps or tradeoffs. Do not repeat previously shown options. Options may have the same scope."
+      : previous.length
+        ? "The developer asked for fresh suggestions. Explore different directions from the earlier options where supported by the project and source. Do not repeat those ideas with new wording."
+        : "";
+    const generate = async (): Promise<CodeSuggestionResult> => {
+      try {
+        const response = await this.driver.generateCodeSuggestion(
+          workspace,
+          JSON.stringify({
+            ...context,
+            ...(previous.length ? { previousSuggestions: previous } : {}),
+            ...(similarTo ? { similarTo } : {}),
+          }),
+          model,
+          signal,
+          [instructions, scope, novelty].filter(Boolean).join(" "),
+        );
+        if (signal.aborted) {
+          return {
+            context,
+            state: "unavailable",
+            message:
+              signal.reason === "replaced"
+                ? "A newer suggestion replaced this request."
+                : "The selected model didn’t finish the suggestion within 90 seconds.",
+          };
+        }
+        if (response === null) {
+          return {
+            context,
+            state: "unavailable",
+            message: "The selected model is unavailable. Check your provider settings.",
+          };
+        }
+        const suggestions = parseCodeSuggestions(response, {
+          uniqueScopes: !fromProject && !similarTo,
+          excludedTitles: previous.map((idea) => idea.title),
+        });
+        return suggestions.length
+          ? { state: "suggestion", suggestions, context }
+          : { state: "none", context };
+      } catch {
+        return { state: "unavailable", context, message: "Couldn’t get a suggestion. Try again." };
+      }
+    };
+    if (prefetchKey && !runId) return this.nextStepPrefetch.warm(prefetchKey, generate);
+    const prepared = prefetchKey ? await this.nextStepPrefetch.take(prefetchKey) : undefined;
+    return finish(!signal.aborted && prepared ? prepared : await generate());
   }
 
   async planCodeSuggestion(
     target: SessionRef,
     request: CodeSuggestionPlanRequest,
     signal: AbortSignal,
-    runId: string,
+    runId: string | undefined,
   ): Promise<CodeSuggestionPlanResult> {
     const finish = async (result: CodeSuggestionPlanResult, context?: SuggestionContext) => {
-      await this.recordSuggestionHistory(target, [runId], { type: "plan", context, result });
+      if (runId)
+        await this.recordSuggestionHistory(target, [runId], { type: "plan", context, result });
       return result;
     };
     if (target.sessionId !== request.sessionId) {
@@ -1088,40 +1119,40 @@ export class DesktopAppStore {
     const input = await this.prepareCodeSuggestion(target, request.source);
     if (input.state === "unavailable") return finish(input);
     const { workspace, model, context } = input;
-    try {
-      const response = await this.driver.generateCodeSuggestion(
-        workspace,
-        JSON.stringify({ context, suggestion: request.suggestion, choices: request.choices }),
-        model,
-        signal,
-        isProjectSuggestionSource(request.source) && request.source.intent === "investigate"
-          ? `${SUGGESTION_PLANNING_PROMPT} Help confirm the selected symptom before committing to a fix. If evidence is missing, offer a short question or a diagnostic first step.`
-          : SUGGESTION_PLANNING_PROMPT,
-      );
-      if (signal.aborted) {
-        return finish(
-          { state: "unavailable", message: "The next step timed out. Try again." },
-          context,
+    const payload = JSON.stringify({
+      context,
+      suggestion: request.suggestion,
+      choices: request.choices,
+    });
+    const prefetchKey = JSON.stringify([sessionKey(target), workspace.path, model, payload]);
+    const generate = async (): Promise<CodeSuggestionPlanResult> => {
+      try {
+        const response = await this.driver.generateCodeSuggestion(
+          workspace,
+          payload,
+          model,
+          signal,
+          isProjectSuggestionSource(request.source) && request.source.intent === "investigate"
+            ? `${SUGGESTION_PLANNING_PROMPT} Help confirm the selected symptom before committing to a fix. If evidence is missing, offer a short question or a diagnostic first step.`
+            : SUGGESTION_PLANNING_PROMPT,
         );
-      }
-      if (response === null) {
-        return finish(
-          { state: "unavailable", message: "The selected model is unavailable." },
-          context,
-        );
-      }
-      return finish(parseSuggestionPlan(response, request.choices), context);
-    } catch {
-      return finish(
-        {
+        if (signal.aborted)
+          return { state: "unavailable", message: "The next step timed out. Try again." };
+        if (response === null)
+          return { state: "unavailable", message: "The selected model is unavailable." };
+        return parseSuggestionPlan(response, request.choices);
+      } catch {
+        return {
           state: "unavailable",
           message: signal.aborted
             ? "The next step timed out. Try again."
             : "Couldn’t get the next step. Try again.",
-        },
-        context,
-      );
-    }
+        };
+      }
+    };
+    if (!runId) return this.questionPrefetch.warm(prefetchKey, generate);
+    const prepared = await this.questionPrefetch.take(prefetchKey);
+    return finish(!signal.aborted && prepared ? prepared : await generate(), context);
   }
 
   async buildCodeSuggestion(
@@ -1239,6 +1270,7 @@ export class DesktopAppStore {
               (item): item is SessionTranscriptMessage => item.kind === "message",
             ) ?? [],
             this.sessionState.activeAssistantMessageBySession.get(key),
+            session.status === "running",
           );
       return { workspace, model: { provider, modelId }, context };
     }

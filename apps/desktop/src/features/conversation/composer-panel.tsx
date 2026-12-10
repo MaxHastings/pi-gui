@@ -16,7 +16,7 @@ import type {
   SessionRecord,
 } from "../../../contracts/desktop-state";
 import type { MentionOption } from "./hooks/use-mention-menu";
-import { ArrowUpIcon, PlusIcon, StopSquareIcon } from "../../ui/icons";
+import { ArrowUpIcon, PlusIcon, SparkIcon, StopSquareIcon } from "../../ui/icons";
 import type {
   ComposerSlashCommand,
   ComposerSlashCommandSection,
@@ -79,6 +79,7 @@ interface ComposerPanelProps {
   readonly onSetThinking: (level: string) => void;
   readonly modelOnboarding: ModelOnboardingState;
   readonly onOpenModelSettings: (section: ModelOnboardingSettingsSection) => void;
+  readonly onOpenNextStep: () => void;
   readonly onSubmit: () => void;
   readonly onSubmitDictation: (draft: string) => void;
   readonly onStop: () => void;
@@ -139,6 +140,7 @@ export function ComposerPanel({
   onSetThinking,
   modelOnboarding,
   onOpenModelSettings,
+  onOpenNextStep,
   onSubmit,
   onSubmitDictation,
   onStop,
@@ -163,6 +165,17 @@ export function ComposerPanel({
     <footer className="composer" aria-busy={preparingTaskDraft}>
       <div className="conversation conversation--composer" inert={preparingTaskDraft}>
         <ExtensionNotices notices={extensionNotices} />
+        {!selectedSession.archivedAt && (
+          <div className="composer__guidance">
+            <button
+              type="button"
+              className="button button--secondary composer__next-step"
+              onClick={onOpenNextStep}
+            >
+              <SparkIcon /> Next step
+            </button>
+          </div>
+        )}
         <ComposerSurface
           lastError={lastError}
           activeSlashCommand={activeSlashCommand}

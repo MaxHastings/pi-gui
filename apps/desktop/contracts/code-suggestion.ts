@@ -21,7 +21,7 @@ export interface MessageSuggestionSource {
 
 export interface ProjectSuggestionSource {
   readonly kind: "project";
-  readonly intent: "next-step" | "investigate";
+  readonly intent: "next-step" | "continue" | "pivot" | "investigate";
 }
 
 export type SuggestionSource =
@@ -51,6 +51,7 @@ export interface ProjectSuggestionContext extends ProjectSuggestionSource {
   readonly projectGoal?: string;
   readonly recentRequest?: string;
   readonly recentReply?: string;
+  readonly inProgressRequest?: string;
   readonly files: readonly { readonly path: string; readonly excerpt: string }[];
 }
 
