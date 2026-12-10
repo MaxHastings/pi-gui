@@ -1119,6 +1119,18 @@
 
 .message-suggestion-passage {
   position: relative;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.message-suggestion-passage:is(
+  :hover:not(
+    :has(.message-suggestion-passage:hover, a:hover, button:not(.message-suggestion-action):hover)
+  ),
+  :has(> .message-suggestion-action:focus-visible)
+) {
+  background-color: var(--surface-muted);
+  box-shadow: 0 0 0 4px var(--surface-muted);
 }
 
 .message-suggestion-action {
@@ -1139,6 +1151,10 @@
   opacity: 0;
   pointer-events: none;
   user-select: none;
+}
+
+li.message-suggestion-passage > .message-suggestion-action {
+  inset-inline-end: calc(100% + 18px);
 }
 
 .message-suggestion-action::after {

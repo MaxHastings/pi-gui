@@ -9,6 +9,7 @@ import {
   seedAgentDir,
   selectSidePanel,
   type DesktopHarness,
+  waitForTimelineLayout,
 } from "../helpers/electron-app";
 import { startScriptedOpenAiServer } from "../helpers/scripted-openai-server";
 
@@ -38,7 +39,7 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     historyReply,
     `## ${cameraHeading}`,
     headingParagraph,
-    `1. ${cameraPassage}\n2. **Lighting**: Add a new surface shader.`,
+    `1. ${cameraPassage}\n2. **Lighting**: See queries.sql:2 before changing the shader.`,
   ].join("\n\n");
   const cameraIdea = {
     scope: "small",
@@ -521,14 +522,34 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
       page.locator(".timeline-item--user").getByRole("button", { name: "Get suggestions" }),
     ).toHaveCount(0);
     const cameraRow = reply.getByRole("listitem").filter({ hasText: "Camera tuning" });
+    const cameraText = cameraRow.getByText("Camera tuning", { exact: true });
     const cameraAction = cameraRow.getByRole("button", { name: "Get suggestions" });
+    await waitForTimelineLayout(page);
     await expect(cameraAction).toHaveCSS("opacity", "0");
     const requestCount = server.requests.length;
-    await cameraRow.getByText("Camera tuning", { exact: true }).hover();
+    await reply.getByTestId("workspace-file-link").filter({ hasText: "queries.sql:2" }).click();
+    await expect(preview.locator('[data-testid="file-line-mark"][data-line="2"]')).toBeVisible();
+    await waitForTimelineLayout(page);
+    await cameraText.hover();
+    await expect(cameraRow).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     await expect(cameraAction).toHaveCSS("opacity", "1");
+    await page.screenshot({ path: info.outputPath("reply-passage-hover.png") });
+
+    const phrase = await cameraText.boundingBox();
+    if (!phrase) throw new Error("The selectable reply phrase is missing");
+    await page.mouse.move(phrase.x + 1, phrase.y + phrase.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(phrase.x + phrase.width - 1, phrase.y + phrase.height / 2, {
+      steps: 10,
+    });
+    await page.mouse.up();
+    expect(await page.evaluate(() => window.getSelection()?.toString())).toContain("Camera tuning");
     expect(server.requests).toHaveLength(requestCount);
     await expect(suggestions).toHaveCount(0);
-    await cameraAction.click();
+    await line.click();
+    await expect.poll(() => page.evaluate(() => window.getSelection()?.isCollapsed)).toBe(true);
+    await waitForTimelineLayout(page);
+    await cameraText.click();
     await expect(suggestions).toContainText("Agent reply");
     await expect(ideas.getByRole("button", { name: new RegExp(cameraIdea.title) })).toBeVisible();
     const cameraSuggestionRequest = server.requests.at(-1);
@@ -558,8 +579,7 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     await expect(page.getByTestId("timeline-working")).toHaveCount(0);
 
     const heading = reply.getByRole("heading", { name: cameraHeading });
-    await heading.hover();
-    await heading.getByRole("button", { name: "Get suggestions" }).click();
+    await heading.getByRole("button", { name: "Get suggestions" }).press("Enter");
     await expect(ideas.getByRole("button", { name: new RegExp(cameraIdea.title) })).toBeVisible();
     const headingRequest = server.requests.at(-1)?.messages.at(-1)?.content;
     expect(headingRequest).toContain(headingParagraph);

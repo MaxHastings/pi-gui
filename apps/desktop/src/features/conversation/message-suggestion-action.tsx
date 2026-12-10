@@ -1,4 +1,9 @@
-import { createContext, createElement, type ComponentPropsWithoutRef } from "react";
+import {
+  createContext,
+  createElement,
+  type ComponentPropsWithoutRef,
+  type MouseEvent,
+} from "react";
 import type { Components, ExtraProps } from "react-markdown";
 import type { MessageSuggestionSource } from "../../../contracts/code-suggestion";
 import { SparkIcon } from "../../ui/icons";
@@ -27,6 +32,16 @@ export function messageSuggestionComponents(
       if (start === undefined || end === undefined || end <= start || containsParagraph) {
         return createElement(tag, { ...props, className }, children);
       }
+
+      const suggest = () =>
+        open({
+          kind: "message",
+          messageId,
+          start,
+          end,
+          ...(tag.startsWith("h") ? { includeFollowing: true } : {}),
+        });
+
       return createElement(
         tag,
         {
@@ -34,21 +49,30 @@ export function messageSuggestionComponents(
           className: className
             ? `${className} message-suggestion-passage`
             : "message-suggestion-passage",
+          onClick: (event: MouseEvent<HTMLElement>) => {
+            const { target, currentTarget } = event;
+            if (
+              event.defaultPrevented ||
+              event.altKey ||
+              event.ctrlKey ||
+              event.metaKey ||
+              event.shiftKey ||
+              !(target instanceof Element) ||
+              target.closest("a, button, input, select, textarea") ||
+              target.closest(".message-suggestion-passage") !== currentTarget ||
+              currentTarget.ownerDocument.getSelection()?.isCollapsed === false
+            ) {
+              return;
+            }
+            suggest();
+          },
         },
         children,
         <button
           type="button"
           className="message-suggestion-action"
           aria-label="Get suggestions"
-          onClick={() =>
-            open({
-              kind: "message",
-              messageId,
-              start,
-              end,
-              ...(tag.startsWith("h") ? { includeFollowing: true } : {}),
-            })
-          }
+          onClick={suggest}
         >
           <SparkIcon />
         </button>,
