@@ -11,6 +11,7 @@ import type {
   WorkspaceRecord,
   WorktreeRecord,
 } from "../../../contracts/desktop-state";
+import type { CodeSuggestionRequest } from "../../../contracts/code-suggestion";
 import type { PiDesktopApi } from "../../../contracts/ipc";
 import { FileEditorPane } from "./file-editor-pane";
 import { FileExplorer, type FileExplorerHandle } from "./file-explorer";
@@ -26,10 +27,9 @@ interface FileWorkbenchProps {
   readonly api: PiDesktopApi;
   readonly workspace: WorkspaceRecord;
   readonly worktree: WorktreeRecord | undefined;
-  readonly session: Pick<SessionRecord, "id" | "status">;
+  readonly sessionStatus: SessionRecord["status"];
   readonly tabs: FileWorkbenchTabs;
-  readonly setComposerDraft: Dispatch<SetStateAction<string>>;
-  readonly focusComposer: () => void;
+  readonly onSuggest: (source: CodeSuggestionRequest) => void;
   readonly onTabsChange: Dispatch<SetStateAction<FileWorkbenchTabs>>;
 }
 
@@ -37,10 +37,9 @@ export function FileWorkbench({
   api,
   workspace,
   worktree,
-  session: { id: sessionId, status: sessionStatus },
+  sessionStatus,
   tabs,
-  setComposerDraft,
-  focusComposer,
+  onSuggest,
   onTabsChange,
 }: FileWorkbenchProps) {
   const [files, setFiles] = useState<readonly string[] | null>(null);
@@ -106,12 +105,13 @@ export function FileWorkbench({
         key={workspace.id}
         api={api}
         tabs={tabs}
-        sessionId={sessionId}
         worktree={worktree}
         workspace={workspace}
-        onAddSuggestionToDraft={(text) => {
-          setComposerDraft((draft) => (draft.trim() ? `${draft}\n\n${text}` : text));
-          focusComposer();
+        onSuggest={(source) => {
+          onTabsChange((current) =>
+            openFileAtLine(current, source.path, source.line, source.endLine),
+          );
+          onSuggest({ ...source, workspaceId: workspace.id });
         }}
         onProjectGoalSaved={() => refresh({ force: true })}
         onActivate={(path) => onTabsChange((current) => activateFile(current, path))}

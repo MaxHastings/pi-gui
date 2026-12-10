@@ -1,13 +1,11 @@
 import {
   useEffect,
   useMemo,
-  useImperativeHandle,
   useRef,
   useState,
   type FocusEvent,
   type PointerEvent,
   type ReactNode,
-  type Ref,
 } from "react";
 import {
   rustCodeOnly,
@@ -17,16 +15,9 @@ import {
   type RustReference,
   type RustReferenceResult,
 } from "../../../contracts/rust-references";
-import type {
-  CodeSuggestionRequest,
-  CodeSuggestionPlanRequest,
-  CodeSuggestionResult,
-  CodeSuggestionScope,
-  GetCodeSuggestion,
-} from "../../../contracts/code-suggestion";
+import type { CodeSuggestionRequest } from "../../../contracts/code-suggestion";
 import { HighlightedLine } from "../../ui/highlighted-line";
 import { extensionToLanguage } from "../../ui/syntax-highlight";
-import { SuggestionWorkflow, type SuggestionActions } from "./suggestion-workflow";
 import { fileNameFromPath } from "./file-workbench-state";
 
 export interface CodeHoverTarget {
@@ -48,14 +39,7 @@ interface Hover {
   readonly width: number;
   readonly top?: number;
   readonly bottom?: number;
-  readonly pinned?: true;
 }
-
-const SUGGESTION_SCOPE_LABELS: Readonly<Record<CodeSuggestionScope, string>> = {
-  small: "Small",
-  medium: "Medium",
-  big: "Big",
-};
 
 const DWELL_MS = 400;
 const LEAVE_MS = 220;
@@ -85,7 +69,7 @@ export function useCodeHover(path: string, content: string, findReferences: Find
   const pointerOrigin = useRef<PointerPosition | undefined>(undefined);
 
   useEffect(() => {
-    if (!hover || hover.pinned) return;
+    if (!hover) return;
     let cancelled = false;
     const timer = window.setTimeout(() => {
       const { kind, name } = hover.symbol;
@@ -128,7 +112,7 @@ export function useCodeHover(path: string, content: string, findReferences: Find
     setHover(null);
   }
   function leave() {
-    if (!hover || hover.pinned || leaveTimer.current !== undefined) return;
+    if (!hover || leaveTimer.current !== undefined) return;
     leaveTimer.current = window.setTimeout(() => {
       leaveTimer.current = undefined;
       setHover(null);
@@ -140,19 +124,7 @@ export function useCodeHover(path: string, content: string, findReferences: Find
     leaveTimer.current = undefined;
   }
 
-  useEffect(() => {
-    if (!hover?.pinned) return;
-    function handleOutsidePointer(event: globalThis.PointerEvent) {
-      if (event.target instanceof Node && !cardRef.current?.contains(event.target)) {
-        setHover(null);
-      }
-    }
-    document.addEventListener("pointerdown", handleOutsidePointer);
-    return () => document.removeEventListener("pointerdown", handleOutsidePointer);
-  }, [hover?.pinned]);
-
   function enter(target: EventTarget, pointer?: PointerPosition) {
-    if (hover?.pinned) return;
     if (
       pointer &&
       hover &&
@@ -199,27 +171,6 @@ export function useCodeHover(path: string, content: string, findReferences: Find
     }
   }
 
-  function keepOpen() {
-    if (!hover || hover.pinned || response?.target !== hover) return;
-    cancelLeave();
-    const pinned: Hover = { ...hover, pinned: true };
-    setHover(pinned);
-    setResponse({ ...response, target: pinned });
-  }
-
-  function pinSuggestion(row: HTMLElement, symbol: CodeHoverTarget): boolean {
-    const source = sourceRef.current;
-    const editor = source?.closest(".file-editor__body");
-    if (!source || !editor) return false;
-    const placement = placeCodeCard(source, editor, row, symbol);
-    if (!placement) return false;
-    cancelLeave();
-    const pinned: Hover = { ...placement, pinned: true };
-    setHover(pinned);
-    setResponse({ target: pinned });
-    return true;
-  }
-
   function onPointerMove(event: PointerEvent<HTMLPreElement>) {
     if (
       event.pointerType === "mouse" &&
@@ -244,8 +195,6 @@ export function useCodeHover(path: string, content: string, findReferences: Find
     cancelLeave,
     onPointerMove,
     onFocus,
-    pinSuggestion,
-    keepOpen,
   };
 }
 
@@ -285,85 +234,37 @@ function placeCodeCard(
   };
 }
 
+export function suggestionSource(
+  path: string,
+  lines: readonly string[],
+  symbol: CodeHoverTarget,
+): Omit<CodeSuggestionRequest, "workspaceId"> {
+  return {
+    path,
+    line: symbol.line,
+    endLine: symbol.endLine,
+    codeLine: lines[symbol.line - 1] ?? "",
+    ...(symbol.name ? { symbol: symbol.name } : {}),
+    ...(symbol.selection ? { selection: symbol.selection } : {}),
+  };
+}
+
 export function CodeHoverCard({
   hover,
   openReference,
   path,
   lines,
-  getCodeSuggestion,
-  suggestionActions,
-  requestRef,
+  onSuggest,
   projectGoalControl,
-  onAddSuggestionToDraft,
 }: {
   readonly hover: ReturnType<typeof useCodeHover>;
   readonly openReference: (reference: RustReference) => void;
   readonly path: string;
   readonly lines: readonly string[];
-  readonly getCodeSuggestion: GetCodeSuggestion;
-  readonly suggestionActions: SuggestionActions;
-  readonly requestRef: Ref<(symbol: CodeHoverTarget) => void>;
+  readonly onSuggest: (source: Omit<CodeSuggestionRequest, "workspaceId">) => void;
   readonly projectGoalControl: ReactNode;
-  readonly onAddSuggestionToDraft: (text: string) => void;
 }) {
-  const [request, setRequest] = useState<{
-    readonly key: string;
-    readonly result?: CodeSuggestionResult;
-  }>();
-  const [selectedScope, setSelectedScope] = useState<CodeSuggestionScope>();
-  const [planning, setPlanning] = useState<{
-    readonly key: string;
-    readonly suggestion: CodeSuggestionPlanRequest["suggestion"];
-    readonly source: Omit<CodeSuggestionRequest, "workspaceId">;
-  }>();
-  const closeRef = useRef<HTMLButtonElement>(null);
   const popup = hover.popup;
-
-  function keyFor(symbol: CodeHoverTarget) {
-    return JSON.stringify([
-      symbol.line,
-      symbol.endLine,
-      symbol.name,
-      symbol.selection,
-      lines[symbol.line - 1],
-    ]);
-  }
-
-  function sourceRequest(symbol: CodeHoverTarget): Omit<CodeSuggestionRequest, "workspaceId"> {
-    return {
-      path,
-      line: symbol.line,
-      endLine: symbol.endLine,
-      codeLine: lines[symbol.line - 1] ?? "",
-      ...(symbol.name ? { symbol: symbol.name } : {}),
-      ...(symbol.selection ? { selection: symbol.selection } : {}),
-    };
-  }
-
-  function requestSuggestion(symbol: CodeHoverTarget) {
-    if (request && !request.result) return;
-    const key = keyFor(symbol);
-    const active = { key };
-    setRequest(active);
-    setSelectedScope(undefined);
-    setPlanning(undefined);
-    const complete = (result: CodeSuggestionResult) => {
-      setRequest((current) => (current === active ? { key, result } : current));
-    };
-    getCodeSuggestion(sourceRequest(symbol)).then(complete, () =>
-      complete({ state: "unavailable", message: "Couldn’t get a suggestion. Try again." }),
-    );
-  }
-
-  useImperativeHandle(requestRef, () => requestSuggestion);
-  useEffect(() => {
-    if (popup?.pinned) closeRef.current?.focus();
-  }, [popup?.pinned]);
-
-  useEffect(() => {
-    if (!popup) setPlanning(undefined);
-  }, [popup]);
-
   if (!popup) return null;
   const { symbol, left, top, bottom, width, result, failed } = popup;
   const codeLine = lines[symbol.line - 1] ?? "";
@@ -378,13 +279,7 @@ export function CodeHoverCard({
     .trim()
     .slice(0, 160);
   const language = extensionToLanguage(path);
-  const current = request?.key === keyFor(symbol) ? request : undefined;
-  const pending = current !== undefined && current.result === undefined;
-  const suggestions = current?.result?.state === "suggestion" ? current.result.suggestions : [];
-  const suggestion = suggestions.find(({ scope }) => scope === selectedScope) ?? suggestions[0];
   const showReferences = symbol.kind === "references" || Boolean(result?.matches.length);
-  const context = current?.result?.context;
-  const activePlan = planning?.key === current?.key ? planning : undefined;
 
   return (
     <aside
@@ -419,114 +314,21 @@ export function CodeHoverCard({
         <code className="file-reference-card__source">
           {language ? <HighlightedLine content={codePreview} language={language} /> : codePreview}
         </code>
-        {popup.pinned ? (
-          <button
-            ref={closeRef}
-            className="file-reference-card__action"
-            type="button"
-            onClick={hover.dismiss}
-            aria-label="Close suggestion"
-          >
-            ×
-          </button>
-        ) : null}
       </header>
-      {activePlan ? (
-        <SuggestionWorkflow
-          source={activePlan.source}
-          suggestion={activePlan.suggestion}
-          actions={suggestionActions}
-          onBack={() => setPlanning(undefined)}
-        />
-      ) : (
-        <section className="file-reference-card__suggestion" aria-label="Suggestion">
-          {suggestion ? (
-            <>
-              <div className="file-reference-card__suggestion-label">Suggestion:</div>
-              {suggestions.length > 1 ? (
-                <div
-                  className="file-reference-card__scopes"
-                  role="group"
-                  aria-label="Suggestion size"
-                >
-                  {suggestions.map(({ scope }) => (
-                    <button
-                      type="button"
-                      key={scope}
-                      aria-pressed={scope === suggestion.scope}
-                      onClick={() => setSelectedScope(scope)}
-                    >
-                      {SUGGESTION_SCOPE_LABELS[scope]}
-                    </button>
-                  ))}
-                </div>
-              ) : null}
-              <strong>{suggestion.title}</strong>
-              <p>{suggestion.description}</p>
-            </>
-          ) : null}
-          <div className="file-reference-card__actions">
-            {suggestion ? (
-              <>
-                <button
-                  type="button"
-                  className="file-reference-card__action file-reference-card__primary"
-                  onClick={() => {
-                    hover.keepOpen();
-                    setPlanning({ key: keyFor(symbol), source: sourceRequest(symbol), suggestion });
-                  }}
-                >
-                  Work through this
-                </button>
-                <button
-                  type="button"
-                  className="file-reference-card__action"
-                  onClick={() => {
-                    hover.dismiss();
-                    onAddSuggestionToDraft(
-                      `Explore this suggestion at ${path}:${symbol.line}.\n\n${suggestion.title}\n${suggestion.description}`,
-                    );
-                  }}
-                >
-                  Add to draft
-                </button>
-              </>
-            ) : (
-              <button
-                type="button"
-                className="file-reference-card__action"
-                disabled={Boolean(request && !request.result)}
-                title="Use the hovered code and nearby lines"
-                onClick={() => requestSuggestion(symbol)}
-              >
-                {pending ? "Getting suggestion…" : "Get suggestion"}
-              </button>
-            )}
-            {projectGoalControl}
-          </div>
-          {current?.result?.state === "none" ? (
-            <p role="status">No suggestion for this code.</p>
-          ) : null}
-          {current?.result?.state === "unavailable" ? (
-            <p role="status">{current.result.message}</p>
-          ) : null}
-          {context ? (
-            <details className="file-reference-card__context">
-              <summary>Context used</summary>
-              <div>
-                {context.anchor.path}:{context.anchor.startLine}
-                {context.endLine > context.anchor.startLine ? `–${context.endLine}` : ""}
-              </div>
-              {context.projectGoal ? <p>Project goal · {context.projectGoal}</p> : null}
-              {context.truncated ? (
-                <p>Showing the part of the selection sent to the model.</p>
-              ) : null}
-              <pre>{context.anchor.text}</pre>
-            </details>
-          ) : null}
-        </section>
-      )}
-      {showReferences && !activePlan ? (
+      <div className="file-reference-card__actions">
+        <button
+          type="button"
+          className="file-reference-card__action"
+          onClick={() => {
+            hover.dismiss();
+            onSuggest(suggestionSource(path, lines, symbol));
+          }}
+        >
+          Get suggestions
+        </button>
+        {projectGoalControl}
+      </div>
+      {showReferences ? (
         <section className="file-reference-card__references">
           <div className="file-reference-card__references-label">
             {symbol.kind === "definitions" ? "Struct declarations" : "Matches in other Rust files"}

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import type {
   BuildCodeSuggestionRequest,
   CodeSuggestionPlanRequest,
@@ -7,28 +7,37 @@ import type {
   SuggestionChoice,
 } from "../../../contracts/code-suggestion";
 
-type Source = Omit<CodeSuggestionPlanRequest["source"], "workspaceId">;
-type PlanRequest = Omit<CodeSuggestionPlanRequest, "source" | "sessionId"> & {
-  readonly source: Source;
-};
-type BuildRequest = Omit<BuildCodeSuggestionRequest, "source" | "sessionId"> & {
-  readonly source: Source;
-};
-
-export interface SuggestionActions {
-  readonly plan: (request: PlanRequest) => Promise<CodeSuggestionPlanResult>;
-  readonly build: (request: BuildRequest) => Promise<string | null>;
+export function numberedChoice(event: KeyboardEvent, count: number): number | undefined {
+  if (
+    event.defaultPrevented ||
+    event.repeat ||
+    event.altKey ||
+    event.ctrlKey ||
+    event.metaKey ||
+    event.shiftKey
+  ) {
+    return undefined;
+  }
+  const index = ["1", "2", "3"].indexOf(event.key);
+  if (index < 0 || index >= count) return undefined;
+  event.preventDefault();
+  return index;
 }
 
+type PlanRequest = Omit<CodeSuggestionPlanRequest, "source" | "sessionId">;
+type BuildRequest = Omit<BuildCodeSuggestionRequest, "source" | "sessionId">;
+
 export function SuggestionWorkflow({
-  source,
   suggestion,
-  actions,
+  plan,
+  run,
+  onAddToDraft,
   onBack,
 }: {
-  readonly source: Source;
   readonly suggestion: CodeSuggestionPlanRequest["suggestion"];
-  readonly actions: SuggestionActions;
+  readonly plan: (request: PlanRequest) => Promise<CodeSuggestionPlanResult>;
+  readonly run: (request: BuildRequest) => Promise<string | null>;
+  readonly onAddToDraft: () => void;
   readonly onBack: () => void;
 }) {
   const [choices, setChoices] = useState<readonly SuggestionChoice[]>([]);
@@ -47,11 +56,9 @@ export function SuggestionWorkflow({
       busy.current = false;
       setResult(nextResult);
     };
-    actions
-      .plan({ source, suggestion, choices: nextChoices })
-      .then(finish, () =>
-        finish({ state: "unavailable", message: "Couldn’t get the next step. Try again." }),
-      );
+    plan({ suggestion, choices: nextChoices }).then(finish, () =>
+      finish({ state: "unavailable", message: "Couldn’t get the next step. Try again." }),
+    );
   }
 
   useEffect(() => {
@@ -72,30 +79,44 @@ export function SuggestionWorkflow({
       busy.current = false;
       setBuild(error ?? "finished");
     };
-    actions
-      .build({ source, suggestion, choices, step })
-      .then(finish, () =>
-        finish("Couldn’t run this step. Check the current thread before retrying."),
-      );
+    run({ suggestion, choices, step }).then(finish, () =>
+      finish("Couldn’t run this step. Check the current thread before retrying."),
+    );
+  }
+
+  function answer(question: string, selected: string) {
+    next([...choices, { question, answer: selected }]);
   }
 
   return (
-    <section className="file-reference-card__workflow" aria-label="Plan this suggestion">
-      <strong>{suggestion.title}</strong>
+    <section
+      className="suggestions-pane__workflow"
+      aria-label="Plan this suggestion"
+      onKeyDown={(event) => {
+        if (result?.state !== "question") return;
+        const index = numberedChoice(event, result.options.length);
+        const selected = index === undefined ? undefined : result.options[index];
+        if (selected) answer(result.question, selected);
+      }}
+    >
+      <p className="suggestions-pane__idea-title">{suggestion.title}</p>
       {result?.state === "question" ? (
         <>
-          <h3 ref={heading} tabIndex={-1}>
+          <h2 ref={heading} tabIndex={-1}>
             {result.question}
-          </h3>
-          <div className="file-reference-card__choices">
-            {result.options.map((answer) => (
+          </h2>
+          <p className="suggestions-pane__hint">Choose an answer to continue.</p>
+          <div className="suggestions-pane__choices">
+            {result.options.map((option, index) => (
               <button
-                key={answer}
+                key={option}
                 type="button"
-                className="file-reference-card__action"
-                onClick={() => next([...choices, { question: result.question, answer }])}
+                className="suggestions-pane__choice"
+                aria-keyshortcuts={String(index + 1)}
+                onClick={() => answer(result.question, option)}
               >
-                {answer}
+                <kbd aria-hidden="true">{index + 1}</kbd>
+                <span>{option}</span>
               </button>
             ))}
           </div>
@@ -103,18 +124,18 @@ export function SuggestionWorkflow({
       ) : null}
       {result?.state === "ready" ? (
         <>
-          <h3 ref={heading} tabIndex={-1}>
+          <h2 ref={heading} tabIndex={-1}>
             {result.step.outcome}
-          </h3>
+          </h2>
           <p>{result.step.work}</p>
           <p>
             <strong>Verify</strong> · {result.step.verify}
           </p>
-          <div className="file-reference-card__actions">
+          <div className="suggestions-pane__actions">
             {build !== "finished" ? (
               <button
                 type="button"
-                className="file-reference-card__action file-reference-card__primary"
+                className="button button--primary"
                 disabled={build === "pending"}
                 onClick={() => buildStep(result.step)}
               >
@@ -133,24 +154,32 @@ export function SuggestionWorkflow({
       {result?.state === "unavailable" ? (
         <>
           <p role="alert">{result.message}</p>
-          <button
-            type="button"
-            className="file-reference-card__action"
-            onClick={() => next(choices)}
-          >
+          <button type="button" className="button button--secondary" onClick={() => next(choices)}>
             Retry
           </button>
         </>
       ) : null}
       {!result ? <p role="status">Planning the next step…</p> : null}
-      <button
-        type="button"
-        className="file-reference-card__goal"
-        disabled={build === "pending"}
-        onClick={onBack}
-      >
-        Back to suggestions
-      </button>
+      <footer className="suggestions-pane__actions">
+        <button
+          type="button"
+          className="button button--secondary"
+          disabled={!result || build === "pending"}
+          onClick={onBack}
+        >
+          Back to suggestions
+        </button>
+        {build !== "finished" ? (
+          <button
+            type="button"
+            className="button button--secondary"
+            disabled={build === "pending"}
+            onClick={onAddToDraft}
+          >
+            Add to draft
+          </button>
+        ) : null}
+      </footer>
     </section>
   );
 }

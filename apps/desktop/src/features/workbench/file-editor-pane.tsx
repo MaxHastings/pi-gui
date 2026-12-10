@@ -1,5 +1,4 @@
-import type { SuggestionActions } from "./suggestion-workflow";
-import type { GetCodeSuggestion } from "../../../contracts/code-suggestion";
+import type { CodeSuggestionRequest } from "../../../contracts/code-suggestion";
 import {
   useCallback,
   useEffect,
@@ -22,7 +21,7 @@ import remarkGfm from "remark-gfm";
 import { CheckIcon, CloseIcon, CopyIcon, SparkIcon, WorktreeIcon } from "../../ui/icons";
 import { useCopyText } from "../../ui/use-copy-text";
 import type { FindRustReferences, RustReference } from "../../../contracts/rust-references";
-import { CodeHoverCard, useCodeHover, type CodeHoverTarget } from "./code-hover";
+import { CodeHoverCard, suggestionSource, useCodeHover, type CodeHoverTarget } from "./code-hover";
 import { readSelectedCode, sourceLineFromNode } from "./code-selection";
 import { useSuggestionProjectGoal } from "./project-goal";
 import { HighlightedLine } from "../../ui/highlighted-line";
@@ -38,13 +37,12 @@ import {
 interface FileEditorPaneProps {
   readonly api: PiDesktopApi;
   readonly workspace: WorkspaceRecord;
-  readonly sessionId: string;
   readonly worktree: WorktreeRecord | undefined;
   readonly tabs: FileWorkbenchTabs;
   readonly onActivate: (path: string) => void;
   readonly onClose: (path: string) => void;
   readonly onRevealDirectory: (path: string) => void;
-  readonly onAddSuggestionToDraft: (text: string) => void;
+  readonly onSuggest: (source: Omit<CodeSuggestionRequest, "workspaceId">) => void;
   readonly onOpenReference: (reference: RustReference) => void;
   readonly onProjectGoalSaved: () => void;
 }
@@ -74,13 +72,12 @@ const FILE_MARKDOWN_PLUGINS = [remarkGfm];
 export function FileEditorPane({
   api,
   workspace,
-  sessionId,
   worktree,
   tabs,
   onActivate,
   onClose,
   onRevealDirectory,
-  onAddSuggestionToDraft,
+  onSuggest,
   onOpenReference,
   onProjectGoalSaved,
 }: FileEditorPaneProps) {
@@ -88,22 +85,6 @@ export function FileEditorPane({
     (path, symbol, kind) => api.findRustReferences(workspace.id, path, symbol, kind),
     [api, workspace.id],
   );
-  const getCodeSuggestion: GetCodeSuggestion = (request) =>
-    api.getCodeSuggestion({ ...request, workspaceId: workspace.id });
-  const suggestionActions: SuggestionActions = {
-    plan: (request) =>
-      api.planCodeSuggestion({
-        ...request,
-        sessionId,
-        source: { ...request.source, workspaceId: workspace.id },
-      }),
-    build: (request) =>
-      api.buildCodeSuggestion({
-        ...request,
-        sessionId,
-        source: { ...request.source, workspaceId: workspace.id },
-      }),
-  };
   const projectGoal = useSuggestionProjectGoal(api, workspace.id, onProjectGoalSaved);
   const activePath = tabs.active;
   const lineMark = tabs.line;
@@ -251,9 +232,9 @@ export function FileEditorPane({
               <button
                 className="icon-button file-editor__suggestion-button"
                 type="button"
-                aria-label="Get suggestion"
+                aria-label="Get suggestions"
                 aria-keyshortcuts={api.platform === "darwin" ? "Meta+Shift+K" : "Control+Shift+K"}
-                title={`Get suggestion (${suggestionShortcut})`}
+                title={`Get suggestions (${suggestionShortcut})`}
                 disabled={!canSuggest}
                 onMouseDown={(event) => {
                   if (event.button === 0) event.preventDefault();
@@ -325,11 +306,9 @@ export function FileEditorPane({
           preview,
           showSource,
           findReferences,
-          getCodeSuggestion,
-          suggestionActions,
           requestSuggestion,
           projectGoalControl: projectGoal.control,
-          onAddSuggestionToDraft,
+          onSuggest,
           onOpenReference,
           showFilePreviewMenu: (path, selectionText, lineWrap) =>
             api.showFilePreviewMenu(workspace.id, path, selectionText, lineWrap),
@@ -381,11 +360,9 @@ function renderEditorBody({
   preview,
   showSource,
   findReferences,
-  getCodeSuggestion,
-  suggestionActions,
   requestSuggestion,
   projectGoalControl,
-  onAddSuggestionToDraft,
+  onSuggest,
   onOpenReference,
   showFilePreviewMenu,
   viewerError,
@@ -397,11 +374,9 @@ function renderEditorBody({
   readonly preview: WorkspaceFilePreview | null;
   readonly showSource: boolean;
   readonly findReferences: FindRustReferences;
-  readonly getCodeSuggestion: GetCodeSuggestion;
-  readonly suggestionActions: SuggestionActions;
   readonly requestSuggestion: Ref<() => void>;
   readonly projectGoalControl: ReactNode;
-  readonly onAddSuggestionToDraft: (text: string) => void;
+  readonly onSuggest: (source: Omit<CodeSuggestionRequest, "workspaceId">) => void;
   readonly onOpenReference: (reference: RustReference) => void;
   readonly showFilePreviewMenu: (
     path: string,
@@ -437,11 +412,9 @@ function renderEditorBody({
           lineMark={lineMark}
           path={activePath}
           findReferences={findReferences}
-          getCodeSuggestion={getCodeSuggestion}
-          suggestionActions={suggestionActions}
           requestSuggestion={requestSuggestion}
           projectGoalControl={projectGoalControl}
-          onAddSuggestionToDraft={onAddSuggestionToDraft}
+          onSuggest={onSuggest}
           onOpenReference={onOpenReference}
           showFilePreviewMenu={showFilePreviewMenu}
         />
@@ -472,11 +445,9 @@ function SourceView({
   content,
   lineMark,
   findReferences,
-  getCodeSuggestion,
-  suggestionActions,
   requestSuggestion,
   projectGoalControl,
-  onAddSuggestionToDraft,
+  onSuggest,
   onOpenReference,
   showFilePreviewMenu,
 }: {
@@ -484,11 +455,9 @@ function SourceView({
   readonly content: string;
   readonly lineMark: FileLineMark | null;
   readonly findReferences: FindRustReferences;
-  readonly getCodeSuggestion: GetCodeSuggestion;
-  readonly suggestionActions: SuggestionActions;
   readonly requestSuggestion: Ref<() => void>;
   readonly projectGoalControl: ReactNode;
-  readonly onAddSuggestionToDraft: (text: string) => void;
+  readonly onSuggest: (source: Omit<CodeSuggestionRequest, "workspaceId">) => void;
   readonly onOpenReference: (reference: RustReference) => void;
   readonly showFilePreviewMenu: (
     path: string,
@@ -511,7 +480,6 @@ function SourceView({
   const firstMarkedRef = useRef<HTMLDivElement | null>(null);
   const activeLine = useRef<number | undefined>(undefined);
   const pointerLine = useRef<number | undefined>(undefined);
-  const requestFromCard = useRef<(target: CodeHoverTarget) => void>(null);
 
   useImperativeHandle(requestSuggestion, () => () => {
     const source = hover.sourceRef.current;
@@ -524,10 +492,18 @@ function SourceView({
       pointerLine.current ??
       lineMark?.start ??
       lines.findIndex((line) => line.trim()) + 1;
-    const row = source.querySelector<HTMLElement>(`[data-line="${currentLine}"]`);
-    if (!row) return;
-    const target = selection ?? { kind: "code", name: "", line: currentLine, endLine: currentLine };
-    if (hover.pinSuggestion(row, target)) requestFromCard.current?.(target);
+    if (currentLine < 1 || currentLine > lines.length) return;
+    const hovered = hover.hovered?.line === currentLine ? hover.hovered : undefined;
+    const target: CodeHoverTarget = selection ??
+      hovered ??
+      hover.declarations.get(currentLine) ?? {
+        kind: "code",
+        name: "",
+        line: currentLine,
+        endLine: currentLine,
+      };
+    hover.dismiss();
+    onSuggest(suggestionSource(path, lines, target));
   });
   useEffect(() => {
     const line = firstMarkedRef.current;
@@ -634,11 +610,8 @@ function SourceView({
         openReference={onOpenReference}
         path={path}
         lines={lines}
-        getCodeSuggestion={getCodeSuggestion}
-        suggestionActions={suggestionActions}
-        requestRef={requestFromCard}
         projectGoalControl={projectGoalControl}
-        onAddSuggestionToDraft={onAddSuggestionToDraft}
+        onSuggest={onSuggest}
       />
       {menuError ? (
         <p className="file-editor__truncated" role="status">

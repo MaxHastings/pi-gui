@@ -12,7 +12,7 @@ import {
 } from "../helpers/electron-app";
 import { startScriptedOpenAiServer } from "../helpers/scripted-openai-server";
 
-test("offers scoped suggestions from nearby code and the project goal", async ({}, info) => {
+test("uses the main pane to suggest and plan while keeping the source visible", async ({}, info) => {
   const small = {
     scope: "small",
     title: "Spot full table scans",
@@ -55,7 +55,9 @@ test("offers scoped suggestions from nearby code and the project goal", async ({
       return { text: buildReply };
     }
     if (typeof content === "string" && content.startsWith('{"context":')) {
-      if (content.includes(secondAnswer)) return { text: JSON.stringify({ state: "ready", step }) };
+      if (content.includes(secondAnswer) || content.includes(small.title)) {
+        return { text: JSON.stringify({ state: "ready", step }) };
+      }
       if (content.includes(firstAnswer)) {
         planFailures += 1;
         if (planFailures === 1) return { text: "malformed response" };
@@ -161,7 +163,11 @@ test("offers scoped suggestions from nearby code and the project goal", async ({
     const tree = page.getByTestId("file-workbench-tree");
     const line = page.getByTestId("file-workbench-preview").locator('[data-line="1"]');
     const card = page.getByRole("complementary", { name: "Code actions" });
-    const getSuggestion = card.getByRole("button", { name: "Get suggestion" });
+    const getSuggestion = card.getByRole("button", { name: "Get suggestions" });
+    const suggestions = page.getByRole("region", { name: "Suggestions", exact: true });
+    const ideas = suggestions.getByLabel("Suggested ideas");
+    const backToThread = suggestions.getByRole("button", { name: "Back to thread" });
+    const workflow = suggestions.getByRole("region", { name: "Plan this suggestion" });
 
     await tree.getByRole("button", { name: "queries.sql", exact: true }).click();
     await line.hover({ position: { x: 26, y: 6 } });
@@ -184,17 +190,20 @@ test("offers scoped suggestions from nearby code and the project goal", async ({
     await page.mouse.move(buttonX, buttonY, { steps: 8 });
     await page.mouse.down();
     await page.mouse.up();
-    await expect(card.getByRole("button", { name: "Getting suggestion…" })).toBeDisabled();
+    await expect(suggestions.getByRole("status")).toHaveText("Getting suggestions…");
+    await expect(composer).toBeHidden();
+    await expect(line).toBeInViewport();
+    const suggestionsBounds = await suggestions.boundingBox();
+    const codeBounds = await page.getByTestId("file-workbench-preview").boundingBox();
+    if (!suggestionsBounds || !codeBounds) throw new Error("Both panes must be visible");
+    expect(suggestionsBounds.x + suggestionsBounds.width).toBeLessThanOrEqual(codeBounds.x);
     finishReply();
-    await expect(card.getByText(small.title)).toBeVisible();
-    await expect(card.getByText(small.description)).toBeVisible();
-    const scopePicker = card.getByRole("group", { name: "Suggestion size" });
-    await expect(scopePicker.getByRole("button")).toHaveText(["Small", "Medium", "Big"]);
-    await scopePicker.getByRole("button", { name: "Big" }).click();
-    await expect(card.getByText(big.title)).toBeVisible();
-    await scopePicker.getByRole("button", { name: "Medium" }).click();
-    await expect(card.getByText(medium.title)).toBeVisible();
-    await expect(card.getByText(medium.description)).toBeVisible();
+    await expect(ideas.getByRole("button")).toHaveCount(3);
+    for (const idea of [small, medium, big]) {
+      await expect(ideas.getByRole("button", { name: new RegExp(idea.title) })).toContainText(
+        idea.description,
+      );
+    }
     const request = server.requests.at(conversationRequests);
     expect(request?.messages.at(-1)?.content).toContain(query);
     expect(request?.messages.map(({ role }) => role)).toEqual(["developer", "user"]);
@@ -210,14 +219,16 @@ test("offers scoped suggestions from nearby code and the project goal", async ({
     expect(request?.toolNames).toEqual([]);
     await page.screenshot({ path: info.outputPath("suggestion.png") });
 
-    await card.getByRole("button", { name: "Add to draft" }).click();
+    await ideas.getByRole("button", { name: new RegExp(medium.title) }).click();
+    await expect(workflow.getByRole("heading", { name: firstQuestion })).toBeVisible();
+    await workflow.getByRole("button", { name: "Add to draft" }).click();
     await expect(composer).toBeFocused();
     await expect(composer).toHaveValue(
       `Keep this draft.\n\nExplore this suggestion at queries.sql:1.\n\n${medium.title}\n${medium.description}`,
     );
     await expect(page.locator(".timeline-item--user")).toHaveCount(1);
     await expect(page.locator(".timeline-item--assistant")).toHaveCount(1);
-    expect(server.requests).toHaveLength(conversationRequests + 1);
+    expect(server.requests).toHaveLength(conversationRequests + 2);
 
     await tree.getByRole("button", { name: "main.py", exact: true }).click();
     const hoverPython = () => line.hover({ position: { x: 26, y: 6 } });
@@ -261,19 +272,24 @@ test("offers scoped suggestions from nearby code and the project goal", async ({
 
     await hoverPython();
     await getSuggestion.click();
-    await expect(card.getByRole("status")).toHaveText("Couldn’t get a suggestion. Try again.");
-    await getSuggestion.click();
-    await expect(card.getByRole("status")).toHaveText("No suggestion for this code.");
-    await expect(card.getByRole("button", { name: "Add to draft" })).toHaveCount(0);
-    await getSuggestion.click();
-    await expect(card.getByRole("button", { name: "Add to draft" })).toBeVisible();
-    await expect(scopePicker).toHaveCount(0);
+    const retrySuggestions = suggestions.getByRole("button", { name: "Retry" });
+    await expect(suggestions.getByRole("alert")).toContainText("Couldn’t get a suggestion");
+    await retrySuggestions.click();
+    await expect(suggestions.getByRole("status")).toHaveText("No suggestion for this code.");
+    await expect(ideas.getByRole("button")).toHaveCount(0);
+    await retrySuggestions.click();
+    await expect(ideas.getByRole("button")).toHaveCount(1);
     const pythonRequest = server.requests.at(-1)?.messages.at(-1)?.content;
     expect(pythonRequest).toContain(pythonCode);
     expect(pythonRequest).toContain(JSON.stringify({ projectGoal }).slice(1, -1));
     expect(pythonRequest).not.toContain("Repository-only example");
     expect(pythonRequest).not.toContain("Keep operations documented");
 
+    await ideas.getByRole("button", { name: new RegExp(small.title) }).click();
+    await expect(workflow.getByRole("heading", { name: step.outcome })).toBeFocused();
+    await expect(workflow.locator(".suggestions-pane__choice")).toHaveCount(0);
+    await expect(page.locator(".timeline-item--user")).toHaveCount(1);
+    await backToThread.click();
     const preview = page.getByTestId("file-workbench-preview");
     await preview.evaluate((source) => {
       const first = source.querySelector('[data-line="1"]');
@@ -290,42 +306,45 @@ test("offers scoped suggestions from nearby code and the project goal", async ({
     });
 
     const toolbar = page.getByTestId("file-editor").locator(".file-editor__actions");
-    await toolbar.getByRole("button", { name: "Get suggestion" }).click();
-    const closeSuggestion = card.getByRole("button", { name: "Close suggestion" });
-    await expect(closeSuggestion).toBeFocused();
-    await expect(card.getByRole("button", { name: "Add to draft" })).toBeVisible();
+    await toolbar.getByRole("button", { name: "Get suggestions" }).click();
+    await expect(ideas.getByRole("button")).toHaveCount(1);
     const selectionRequest = server.requests.at(-1)?.messages.at(-1)?.content ?? "";
     expect(selectionRequest).toContain(JSON.stringify(`${pythonCode}\nmode`));
-    await card.getByText("Context used", { exact: true }).click();
-    const context = card.locator(".file-reference-card__context");
+    await suggestions.getByText("Context used", { exact: true }).click();
+    const context = suggestions.locator(".suggestions-pane__context");
     await expect(context.locator("pre")).toHaveText(`${pythonCode}\nmode`);
     await expect(context).toContainText(projectGoal);
-    await closeSuggestion.click();
+    await backToThread.click();
 
     const thirdLine = preview.locator('[data-line="3"]');
     await thirdLine.click();
     await page.keyboard.press(process.platform === "darwin" ? "Meta+Shift+K" : "Control+Shift+K");
-    await expect(closeSuggestion).toBeFocused();
-    await expect(card.getByRole("button", { name: "Add to draft" })).toBeVisible();
+    await expect(ideas.getByRole("button")).toHaveCount(1);
     const shortcutRequest = server.requests.at(-1)?.messages.at(-1)?.content ?? "";
     expect(shortcutRequest).toContain('"anchor":{"path":"main.py","line":3');
     await page.keyboard.press("Escape");
-    await expect(card).toHaveCount(0);
+    await expect(suggestions).toHaveCount(0);
 
     await tree.getByRole("button", { name: "queries.sql", exact: true }).click();
     await line.hover({ position: { x: 26, y: 6 } });
     await getSuggestion.click();
-    await scopePicker.getByRole("button", { name: "Big" }).click();
-    await card.getByRole("button", { name: "Work through this" }).click();
-    const workflow = card.getByRole("region", { name: "Plan this suggestion" });
+    await expect(ideas.getByRole("button")).toHaveCount(3);
+    await page.keyboard.press("3");
     await expect(workflow.getByRole("heading", { name: firstQuestion })).toBeFocused();
-    await expect(workflow.locator(".file-reference-card__choices button")).toHaveCount(3);
+    await expect(workflow.locator(".suggestions-pane__choice")).toHaveCount(3);
+    await expect(workflow.getByText("Choose an answer to continue.")).toBeVisible();
     await expect(page.locator(".timeline-item--user")).toHaveCount(1);
-    await workflow.getByRole("button", { name: firstAnswer }).click();
+    await expect(composer).toBeHidden();
+    await expect(line).toBeInViewport();
+    await page.screenshot({ path: info.outputPath("suggestion-question.png") });
+    await page.keyboard.press("1");
     await expect(workflow.getByRole("alert")).toContainText("Couldn’t get the next step");
     await workflow.getByRole("button", { name: "Retry" }).click();
     await expect(workflow.getByRole("heading", { name: secondQuestion })).toBeFocused();
     await expect(workflow.getByRole("heading", { name: firstQuestion })).toHaveCount(0);
+    await expect(workflow.locator(".suggestions-pane__choice")).toHaveCount(2);
+    await page.keyboard.press("3");
+    await expect(workflow.getByRole("heading", { name: secondQuestion })).toBeFocused();
     await workflow.getByRole("button", { name: secondAnswer }).click();
     await expect(workflow.getByRole("heading", { name: step.outcome })).toBeFocused();
     await expect(workflow).toContainText(step.verify);
@@ -340,7 +359,25 @@ test("offers scoped suggestions from nearby code and the project goal", async ({
     expect(planningContent).not.toContain(historyReply);
     await page.screenshot({ path: info.outputPath("suggestion-ready.png") });
     const keptDraft = await composer.inputValue();
+
+    // At narrow macOS window sizes Files becomes a dock above the window edge, without covering decisions.
+    await app.electronApp.evaluate(({ BrowserWindow }) => {
+      BrowserWindow.getAllWindows()[0]?.setBounds({ x: 40, y: 40, width: 640, height: 850 });
+    });
+    await expect.poll(() => page.evaluate(() => window.innerWidth)).toBeLessThanOrEqual(670);
+    const drawerBackdrop = page.getByTestId("sidebar-drawer-backdrop");
+    await expect(drawerBackdrop).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(drawerBackdrop).toHaveCount(0);
+    await expect(line).toBeInViewport();
+    const narrowSuggestions = await suggestions.boundingBox();
+    const narrowCode = await preview.boundingBox();
+    if (!narrowSuggestions || !narrowCode)
+      throw new Error("Both panes must be visible on a narrow window");
+    expect(narrowSuggestions.y + narrowSuggestions.height).toBeLessThanOrEqual(narrowCode.y);
     await workflow.getByRole("button", { name: "Build this step" }).click();
+    await expect(workflow.getByRole("status")).toContainText("Run finished");
+    await backToThread.click();
     await expect(page.locator(".timeline-item--assistant").getByText(buildReply)).toBeVisible();
     await expect(page.locator(".timeline-item--user")).toHaveCount(2);
     await expect(composer).toHaveValue(keptDraft);

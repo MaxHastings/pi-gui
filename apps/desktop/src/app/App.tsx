@@ -24,6 +24,8 @@ import { ComposerPanel } from "../features/conversation/composer-panel";
 import { DiffPanel } from "../features/workbench/diff-panel";
 import type { DiffPanelFileRequest } from "../features/workbench/diff-panel-types";
 import { FileWorkbench } from "../features/workbench/file-workbench";
+import { SuggestionsPane, useSuggestionsPane } from "../features/workbench/suggestions-pane";
+import { SchemaSkewNotice, StartupDiagnostics } from "./desktop-notices";
 import { useWorkbench } from "../features/workbench/use-workbench";
 import {
   ExtensionViewPanel,
@@ -396,6 +398,11 @@ export default function App() {
       composerRef.current?.focus();
     });
   };
+  const suggestions = useSuggestionsPane(
+    sidePanelAvailable ? selectedSessionKey : "",
+    setComposerDraft,
+    focusComposer,
+  );
   const handleViewFileInDiff = useCallback((path: string) => {
     const workspace = selectedWorkspaceRef.current;
     if (!workspace) return;
@@ -786,6 +793,7 @@ export default function App() {
   const mainClassName = [
     "main",
     sidePanelVisible ? "main--with-side-panel" : "",
+    suggestions.entry ? "main--suggestions" : "",
     snapshot.startupDiagnostics.length > 0 ? "main--with-startup-diagnostics" : "",
   ]
     .filter(Boolean)
@@ -1050,22 +1058,7 @@ export default function App() {
           ) : null}
         </Topbar>
 
-        {snapshot.startupDiagnostics.length > 0 ? (
-          <div className="startup-diagnostics" role="status" data-testid="startup-diagnostics">
-            <strong>Some saved workspaces could not be refreshed.</strong>
-            <span>
-              {snapshot.startupDiagnostics
-                .map((diagnostic) => {
-                  const workspaceName = diagnostic.workspacePath
-                    ?.split(/[\\/]/)
-                    .filter(Boolean)
-                    .at(-1);
-                  return workspaceName ? `${workspaceName} is unavailable.` : diagnostic.message;
-                })
-                .join(" ")}
-            </span>
-          </div>
-        ) : null}
+        <StartupDiagnostics entries={snapshot.startupDiagnostics} />
 
         <>
           {snapshot.activeView === "scheduled" ? (
@@ -1147,137 +1140,138 @@ export default function App() {
             )
           ) : selectedWorkspace && selectedSession ? (
             <>
-              <section className="canvas canvas--thread">
-                <div className="conversation conversation--thread">
-                  {showSchemaSkewNotice ? (
-                    <div
-                      className="schema-skew-notice"
-                      role="status"
-                      data-testid="schema-skew-notice"
-                    >
-                      <span className="schema-skew-notice__text">
-                        This session was written by a newer version of pi — some content may not
-                        display. Update pi-gui (or open it with the pi CLI) to see everything.
-                      </span>
-                      <button
-                        type="button"
-                        className="schema-skew-notice__dismiss"
-                        aria-label="Dismiss notice"
-                        onClick={() => dismissSchemaSkewNotice(selectedSessionKey)}
-                      >
-                        Dismiss
-                      </button>
-                    </div>
-                  ) : null}
-
-                  <ConversationTimeline
-                    key={selectedSessionKey}
-                    transcript={pins.timeline}
-                    running={selectedSessionRunning}
-                    isTranscriptLoading={isTranscriptLoading}
-                    transcriptFailed={transcriptFailed}
-                    onRetryTranscript={desktop.retry}
-                    viewport={viewport}
-                    threadSearch={threadSearch}
-                    onViewFileInDiff={handleViewFileInDiff}
-                    onOpenTurnChange={turnChanges.openTurnChange}
-                    onOpenWorkspaceFileLine={handleOpenWorkspaceFileLine}
-                    onExtensionAction={runExtensionCardAction}
-                    extensionToolLabels={extensionToolLabels}
-                    workspacePath={selectedWorkspace.path}
-                    onForkFromMessage={
-                      selectedSession.status === "running" ? undefined : openForkModal
-                    }
-                    scheduledOrigins={scheduledOrigins}
-                    annotations={transcriptAnnotations}
-                    platform={api?.platform ?? "linux"}
-                  />
-                </div>
-              </section>
-              {scheduledBinding ? (
-                <ScheduledTaskChip
-                  task={scheduledBinding}
-                  onOpen={() => setScheduledEditor({ mode: "edit", taskId: scheduledBinding.id })}
+              {suggestions.entry && (
+                <SuggestionsPane
+                  key={suggestions.entry.key}
+                  api={api}
+                  sessionId={selectedSession.id}
+                  source={suggestions.entry.source}
+                  onClose={suggestions.close}
+                  onAddToDraft={suggestions.addToDraft}
+                  onOpenSource={workbench.openFile}
                 />
-              ) : null}
-              <ComposerPanel
-                key={selectedSessionKey}
-                preparingTaskDraft={extensionHostActions.preparingTaskDraft}
-                activeSlashCommand={slashMenu.activeSlashFlow?.command}
-                activeSlashCommandMeta={slashMenu.activeSlashFlow?.command?.description}
-                attachments={composerAttachments}
-                queuedMessages={queuedComposerMessages}
-                editingQueuedMessageId={editingQueuedMessageId}
-                composerDraft={composerDraft}
-                composerRef={composerRef}
-                runtime={selectedModelRuntime}
-                usage={
-                  selectedSessionKey
-                    ? snapshot?.sessionUsageBySession[selectedSessionKey]
-                    : undefined
-                }
-                extensionFlags={snapshot.extensionFlagsBySession[selectedSessionKey]}
-                provider={resolvedSessionProvider}
-                modelId={resolvedSessionModelId}
-                thinkingLevel={resolvedSessionThinkingLevel}
-                onClearSlashCommand={slashMenu.resetSlashUi}
-                onComposerKeyDown={handleComposerKeyDown}
-                onComposerPaste={handleComposerPaste}
-                onComposerDrop={handleComposerDrop}
-                onPickAttachments={handlePickAttachments}
-                onRemoveAttachment={handleRemoveAttachment}
-                onEditQueuedMessage={handleEditQueuedMessage}
-                onCancelQueuedEdit={handleCancelQueuedEdit}
-                onRemoveQueuedMessage={handleRemoveQueuedMessage}
-                onSteerQueuedMessage={handleSteerQueuedMessage}
-                onSelectSlashCommand={(command) => {
-                  slashMenu.applySlashCommandSelection(command, "click");
-                }}
-                onSelectSlashOption={(option) => {
-                  slashMenu.applySlashOptionSelection(option);
-                }}
-                onSetModel={handleSetSessionModel}
-                onSetThinking={handleSetSessionThinking}
-                modelOnboarding={selectedSessionModelOnboarding}
-                onOpenModelSettings={(section) =>
-                  openSettings(selectedWorkspace?.rootWorkspaceId ?? selectedWorkspace?.id, section)
-                }
-                onSubmit={() => submitComposerDraft()}
-                onSubmitDictation={(draft) => submitComposerDraft({ draft })}
-                onStop={stopCurrentRun}
-                selectedSession={selectedSession}
-                lastError={snapshot.lastError}
-                selectedSlashCommand={
-                  slashMenu.activeSlashOptionCommand ?? slashMenu.selectedSlashCommand
-                }
-                selectedSlashOption={slashMenu.selectedSlashOption}
-                slashOptionEmptyState={slashMenu.slashOptionEmptyState}
-                setComposerDraft={setComposerDraft}
-                showSlashOptionMenu={slashMenu.showSlashOptionMenu}
-                showSlashMenu={slashMenu.showSlashMenu}
-                slashOptions={slashMenu.slashOptions}
-                slashSections={slashMenu.slashSections}
-                showMentionMenu={mentionMenu.showMentionMenu}
-                mentionOptions={mentionMenu.mentionOptions}
-                selectedMentionIndex={mentionMenu.selectedIndex}
-                onSelectMention={mentionMenu.insertMention}
-                onEnableMentionExtension={mentionMenu.enableMentionExtension}
-                pinnedCards={
-                  <PinnedCards
-                    pins={pins.visiblePins}
-                    collapsedPinIds={pins.collapsedPinIds}
-                    onToggle={pins.togglePin}
-                    onDismiss={pins.dismissPin}
-                    onAction={runExtensionCardAction}
+              )}
+              <div className="thread-surface" inert={Boolean(suggestions.entry)}>
+                <section className="canvas canvas--thread">
+                  <div className="conversation conversation--thread">
+                    {showSchemaSkewNotice && (
+                      <SchemaSkewNotice
+                        onDismiss={() => dismissSchemaSkewNotice(selectedSessionKey)}
+                      />
+                    )}
+
+                    <ConversationTimeline
+                      key={selectedSessionKey}
+                      transcript={pins.timeline}
+                      running={selectedSessionRunning}
+                      isTranscriptLoading={isTranscriptLoading}
+                      transcriptFailed={transcriptFailed}
+                      onRetryTranscript={desktop.retry}
+                      viewport={viewport}
+                      threadSearch={threadSearch}
+                      onViewFileInDiff={handleViewFileInDiff}
+                      onOpenTurnChange={turnChanges.openTurnChange}
+                      onOpenWorkspaceFileLine={handleOpenWorkspaceFileLine}
+                      onExtensionAction={runExtensionCardAction}
+                      extensionToolLabels={extensionToolLabels}
+                      workspacePath={selectedWorkspace.path}
+                      onForkFromMessage={
+                        selectedSession.status === "running" ? undefined : openForkModal
+                      }
+                      scheduledOrigins={scheduledOrigins}
+                      annotations={transcriptAnnotations}
+                      platform={api?.platform ?? "linux"}
+                    />
+                  </div>
+                </section>
+                {scheduledBinding ? (
+                  <ScheduledTaskChip
+                    task={scheduledBinding}
+                    onOpen={() => setScheduledEditor({ mode: "edit", taskId: scheduledBinding.id })}
                   />
-                }
-                extensionDock={shownExtensionDock.dock}
-                extensionDockExpanded={isSelectedExtensionDockExpanded}
-                onToggleExtensionDock={handleToggleExtensionDock}
-                onDismissExtensionDock={shownExtensionDock.dismiss}
-                extensionNotices={selectedExtensionUi?.notices}
-                annotations={transcriptAnnotations}
-              />
+                ) : null}
+                <ComposerPanel
+                  key={selectedSessionKey}
+                  preparingTaskDraft={extensionHostActions.preparingTaskDraft}
+                  activeSlashCommand={slashMenu.activeSlashFlow?.command}
+                  activeSlashCommandMeta={slashMenu.activeSlashFlow?.command?.description}
+                  attachments={composerAttachments}
+                  queuedMessages={queuedComposerMessages}
+                  editingQueuedMessageId={editingQueuedMessageId}
+                  composerDraft={composerDraft}
+                  composerRef={composerRef}
+                  runtime={selectedModelRuntime}
+                  usage={
+                    selectedSessionKey
+                      ? snapshot?.sessionUsageBySession[selectedSessionKey]
+                      : undefined
+                  }
+                  extensionFlags={snapshot.extensionFlagsBySession[selectedSessionKey]}
+                  provider={resolvedSessionProvider}
+                  modelId={resolvedSessionModelId}
+                  thinkingLevel={resolvedSessionThinkingLevel}
+                  onClearSlashCommand={slashMenu.resetSlashUi}
+                  onComposerKeyDown={handleComposerKeyDown}
+                  onComposerPaste={handleComposerPaste}
+                  onComposerDrop={handleComposerDrop}
+                  onPickAttachments={handlePickAttachments}
+                  onRemoveAttachment={handleRemoveAttachment}
+                  onEditQueuedMessage={handleEditQueuedMessage}
+                  onCancelQueuedEdit={handleCancelQueuedEdit}
+                  onRemoveQueuedMessage={handleRemoveQueuedMessage}
+                  onSteerQueuedMessage={handleSteerQueuedMessage}
+                  onSelectSlashCommand={(command) => {
+                    slashMenu.applySlashCommandSelection(command, "click");
+                  }}
+                  onSelectSlashOption={(option) => {
+                    slashMenu.applySlashOptionSelection(option);
+                  }}
+                  onSetModel={handleSetSessionModel}
+                  onSetThinking={handleSetSessionThinking}
+                  modelOnboarding={selectedSessionModelOnboarding}
+                  onOpenModelSettings={(section) =>
+                    openSettings(
+                      selectedWorkspace?.rootWorkspaceId ?? selectedWorkspace?.id,
+                      section,
+                    )
+                  }
+                  onSubmit={() => submitComposerDraft()}
+                  onSubmitDictation={(draft) => submitComposerDraft({ draft })}
+                  onStop={stopCurrentRun}
+                  selectedSession={selectedSession}
+                  lastError={snapshot.lastError}
+                  selectedSlashCommand={
+                    slashMenu.activeSlashOptionCommand ?? slashMenu.selectedSlashCommand
+                  }
+                  selectedSlashOption={slashMenu.selectedSlashOption}
+                  slashOptionEmptyState={slashMenu.slashOptionEmptyState}
+                  setComposerDraft={setComposerDraft}
+                  showSlashOptionMenu={slashMenu.showSlashOptionMenu}
+                  showSlashMenu={slashMenu.showSlashMenu}
+                  slashOptions={slashMenu.slashOptions}
+                  slashSections={slashMenu.slashSections}
+                  showMentionMenu={mentionMenu.showMentionMenu}
+                  mentionOptions={mentionMenu.mentionOptions}
+                  selectedMentionIndex={mentionMenu.selectedIndex}
+                  onSelectMention={mentionMenu.insertMention}
+                  onEnableMentionExtension={mentionMenu.enableMentionExtension}
+                  pinnedCards={
+                    <PinnedCards
+                      pins={pins.visiblePins}
+                      collapsedPinIds={pins.collapsedPinIds}
+                      onToggle={pins.togglePin}
+                      onDismiss={pins.dismissPin}
+                      onAction={runExtensionCardAction}
+                    />
+                  }
+                  extensionDock={shownExtensionDock.dock}
+                  extensionDockExpanded={isSelectedExtensionDockExpanded}
+                  onToggleExtensionDock={handleToggleExtensionDock}
+                  onDismissExtensionDock={shownExtensionDock.dismiss}
+                  extensionNotices={selectedExtensionUi?.notices}
+                  annotations={transcriptAnnotations}
+                />
+              </div>
               {activeExtensionDialog ? (
                 <ExtensionDialog
                   dialog={activeExtensionDialog}
@@ -1395,9 +1389,8 @@ export default function App() {
                       key={selectedSessionKey}
                       api={api}
                       onTabsChange={workbench.setFiles}
-                      setComposerDraft={setComposerDraft}
-                      focusComposer={focusComposer}
-                      session={selectedSession}
+                      onSuggest={suggestions.open}
+                      sessionStatus={selectedSession.status}
                       tabs={workbench.view.files.tabs}
                       worktree={filesWorktree}
                       workspace={filesWorkspace}
