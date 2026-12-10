@@ -28,20 +28,24 @@ export async function buildProjectSuggestionContext(
   isRunning = false,
   queued: readonly string[] = [],
 ): Promise<ProjectSuggestionContext> {
-  const recentReply = messages
+  const userRequests = messages.filter((message) => message.role === "user" && message.text.trim());
+  const latestRequest = isRunning ? userRequests.at(-1) : undefined;
+  // Assistant messages between tool calls can finish while the user's request is still running.
+  const inProgressRequest =
+    latestRequest && /^continue[.!]?$/i.test(latestRequest.text.trim())
+      ? (userRequests.filter((message) => !/^continue[.!]?$/i.test(message.text.trim())).at(-1) ??
+        latestRequest)
+      : latestRequest;
+  const completed = inProgressRequest
+    ? messages.slice(0, messages.lastIndexOf(inProgressRequest))
+    : messages;
+  const recentReply = completed
     .filter(
       (message) =>
         message.role === "assistant" && message.id !== activeAssistantId && message.text.trim(),
     )
     .at(-1);
-  const replyIndex = recentReply ? messages.lastIndexOf(recentReply) : -1;
-  const inProgressRequest = isRunning
-    ? messages
-        .slice(replyIndex + 1)
-        .filter((message) => message.role === "user" && message.text.trim())
-        .at(-1)
-    : undefined;
-  const before = recentReply ? messages.slice(0, replyIndex) : messages;
+  const before = recentReply ? completed.slice(0, completed.lastIndexOf(recentReply)) : completed;
   const recentRequest = before
     .filter((message) => message.role === "user" && message.text.trim())
     .at(-1);
