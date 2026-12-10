@@ -9,7 +9,7 @@ import {
 } from "../platform/files/suggestion-project-goal";
 import {
   buildCodeSuggestionPrompt,
-  parseCodeSuggestion,
+  parseCodeSuggestions,
 } from "../platform/files/code-suggestion-context";
 import { JsonCatalogStore } from "@pi-gui/catalogs/node";
 import { sessionKey } from "@pi-gui/session-driver";
@@ -1000,8 +1000,8 @@ export class DesktopAppStore {
           message: "The selected model is unavailable. Check your provider settings.",
         };
       }
-      const suggestion = parseCodeSuggestion(response);
-      return suggestion ? { state: "suggestion", suggestion } : { state: "none" };
+      const suggestions = parseCodeSuggestions(response);
+      return suggestions.length ? { state: "suggestion", suggestions } : { state: "none" };
     } catch {
       return { state: "unavailable", message: "Couldn’t get a suggestion. Try again." };
     }

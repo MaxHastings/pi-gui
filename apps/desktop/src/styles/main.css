@@ -513,6 +513,30 @@
   line-height: 1.5;
 }
 
+.file-reference-card__scopes {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+
+.file-reference-card__scopes button {
+  padding: 3px 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--muted-soft);
+  font: inherit;
+  cursor: pointer;
+}
+
+.file-reference-card__scopes button[aria-pressed="true"],
+.file-reference-card__scopes button:hover {
+  background: var(--surface-muted);
+  color: var(--ink);
+}
+
 .file-reference-card__actions {
   display: flex;
   align-items: center;

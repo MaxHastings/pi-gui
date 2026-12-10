@@ -12,9 +12,22 @@ import {
 } from "../helpers/electron-app";
 import { startScriptedOpenAiServer } from "../helpers/scripted-openai-server";
 
-test("drafts a suggestion from nearby code with low thinking", async ({}, info) => {
-  const title = "Spot full table scans";
-  const description = "Compare query plans before and after indexing the filter columns.";
+test("offers scoped suggestions from nearby code and the project goal", async ({}, info) => {
+  const small = {
+    scope: "small",
+    title: "Spot full table scans",
+    description: "Compare query plans before and after indexing the filter columns.",
+  };
+  const medium = {
+    scope: "medium",
+    title: "Return recent accounts first",
+    description: "Sort and paginate recent active accounts in the search query.",
+  };
+  const big = {
+    scope: "big",
+    title: "Search accounts by activity",
+    description: "Start by adding an activity filter to the account search interface.",
+  };
   const historyPrompt = "Help support teams find active accounts quickly.";
   const historyReply = "Keep search fast while preserving the existing filters.";
   const threadTitle = "Improve account search";
@@ -31,8 +44,9 @@ test("drafts a suggestion from nearby code with low thinking", async ({}, info) 
       pythonResponses += 1;
       if (pythonResponses <= 2)
         return { text: pythonResponses === 1 ? "invalid response" : "null" };
+      return { text: JSON.stringify([small]) };
     }
-    return { text: JSON.stringify({ title, description }), finishAfter };
+    return { text: JSON.stringify([big, small, medium]), finishAfter };
   });
 
   let app: DesktopHarness | undefined;
@@ -60,7 +74,6 @@ test("drafts a suggestion from nearby code with low thinking", async ({}, info) 
       "```",
       "",
     ].join("\n");
-    await writeFile(agentsPath, originalInstructions);
     await seedAgentDir(agentDir, { withOpenAiAuth: false, withDefaultModel: false });
     await writeFile(
       join(agentDir, "settings.json"),
@@ -134,8 +147,15 @@ test("drafts a suggestion from nearby code with low thinking", async ({}, info) 
     await page.mouse.up();
     await expect(card.getByRole("button", { name: "Getting suggestion…" })).toBeDisabled();
     finishReply();
-    await expect(card.getByText(title)).toBeVisible();
-    await expect(card.getByText(description)).toBeVisible();
+    await expect(card.getByText(small.title)).toBeVisible();
+    await expect(card.getByText(small.description)).toBeVisible();
+    const scopePicker = card.getByRole("group", { name: "Suggestion size" });
+    await expect(scopePicker.getByRole("button")).toHaveText(["Small", "Medium", "Big"]);
+    await scopePicker.getByRole("button", { name: "Big" }).click();
+    await expect(card.getByText(big.title)).toBeVisible();
+    await scopePicker.getByRole("button", { name: "Medium" }).click();
+    await expect(card.getByText(medium.title)).toBeVisible();
+    await expect(card.getByText(medium.description)).toBeVisible();
     const request = server.requests.at(conversationRequests);
     expect(request?.messages.at(-1)?.content).toContain(query);
     expect(request?.messages.map(({ role }) => role)).toEqual(["developer", "user"]);
@@ -145,16 +165,16 @@ test("drafts a suggestion from nearby code with low thinking", async ({}, info) 
     expect(request?.reasoningEffort).toBe("low");
     expect(request?.messages.at(-1)?.content).not.toContain("Keep this draft.");
     const instructions = request?.messages.find(({ role }) => role === "developer")?.content;
-    expect(instructions).toContain("Return only JSON with title");
-    expect(instructions).toContain("Lead the title with the outcome");
-    expect(instructions).toContain("propose a smaller complete experiment or return null");
+    expect(instructions).toContain("Return only a JSON array");
+    expect(instructions).toContain("Lead each title with what someone can see, do, or verify");
+    expect(instructions).toContain("Omit any scope the excerpt doesn't support");
     expect(request?.toolNames).toEqual([]);
     await page.screenshot({ path: info.outputPath("suggestion.png") });
 
     await card.getByRole("button", { name: "Add to draft" }).click();
     await expect(composer).toBeFocused();
     await expect(composer).toHaveValue(
-      `Keep this draft.\n\nExplore this suggestion at queries.sql:1.\n\n${title}\n${description}`,
+      `Keep this draft.\n\nExplore this suggestion at queries.sql:1.\n\n${medium.title}\n${medium.description}`,
     );
     await expect(page.locator(".timeline-item--user")).toHaveCount(1);
     await expect(page.locator(".timeline-item--assistant")).toHaveCount(1);
@@ -163,6 +183,8 @@ test("drafts a suggestion from nearby code with low thinking", async ({}, info) 
     await tree.getByRole("button", { name: "main.py", exact: true }).click();
     const hoverPython = () => line.hover({ position: { x: 26, y: 6 } });
     await hoverPython();
+    const agentsFile = tree.getByRole("button", { name: "AGENTS.md", exact: true });
+    await expect(agentsFile).toHaveCount(0);
     await card.getByRole("button", { name: "Add project goal" }).click();
     const dialog = page.getByRole("dialog", { name: "Project goal" });
     const editor = dialog.getByRole("textbox", { name: "Project goal" });
@@ -174,7 +196,8 @@ test("drafts a suggestion from nearby code with low thinking", async ({}, info) 
     await expect(dialog).toHaveCount(0);
     await expect
       .poll(() => readFile(agentsPath, "utf8"))
-      .toBe(`${originalInstructions}\n## Product direction\n\n${initialGoal}\n`);
+      .toBe(`## Product direction\n\n${initialGoal}\n`);
+    await expect(agentsFile).toBeVisible();
 
     await hoverPython();
     await card.getByRole("button", { name: "Using project goal" }).click();
@@ -205,6 +228,7 @@ test("drafts a suggestion from nearby code with low thinking", async ({}, info) 
     await expect(card.getByRole("button", { name: "Add to draft" })).toHaveCount(0);
     await getSuggestion.click();
     await expect(card.getByRole("button", { name: "Add to draft" })).toBeVisible();
+    await expect(scopePicker).toHaveCount(0);
     const pythonRequest = server.requests.at(-1)?.messages.at(-1)?.content;
     expect(pythonRequest).toContain(pythonCode);
     expect(pythonRequest).toContain(JSON.stringify({ projectGoal }).slice(1, -1));

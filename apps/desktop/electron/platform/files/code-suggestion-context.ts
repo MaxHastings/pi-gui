@@ -1,7 +1,9 @@
-import type {
-  CodeLocation,
-  CodeSuggestion,
-  CodeSuggestionRequest,
+import {
+  CODE_SUGGESTION_SCOPES,
+  type CodeLocation,
+  type CodeSuggestion,
+  type CodeSuggestionRequest,
+  type CodeSuggestionScope,
 } from "../../../contracts/code-suggestion";
 import { readWorkspaceFile } from "./app-store-files";
 
@@ -50,22 +52,28 @@ function excerpt(
   };
 }
 
-export function parseCodeSuggestion(text: string): CodeSuggestion | null {
+export function parseCodeSuggestions(text: string): readonly CodeSuggestion[] {
   const raw = text.trim();
   const json = /^\x60\x60\x60(?:json)?\s*([\s\S]*?)\s*\x60\x60\x60$/i.exec(raw)?.[1] ?? raw;
   const value: unknown = JSON.parse(json);
-  if (value === null) return null;
-  if (!value || typeof value !== "object" || Array.isArray(value))
-    throw new Error("The model returned an invalid suggestion.");
-  const fields = value as Record<string, unknown>;
-  const required = (key: string, max: number) => {
-    const field = fields[key];
-    if (typeof field !== "string" || !field.trim() || field.trim().length > max)
-      throw new Error("The model returned an invalid suggestion.");
-    return field.trim();
-  };
-  return {
-    title: required("title", 90),
-    description: required("description", 320),
-  };
+  if (value === null || (Array.isArray(value) && value.length === 0)) return [];
+  if (!Array.isArray(value) || value.length > CODE_SUGGESTION_SCOPES.length) {
+    throw new Error("The model returned invalid suggestions.");
+  }
+
+  const byScope = new Map<CodeSuggestionScope, CodeSuggestion>();
+  for (const entry of value as unknown[]) {
+    if (!entry || typeof entry !== "object") continue;
+    const { scope, title, description } = entry as Record<string, unknown>;
+    if (scope !== "small" && scope !== "medium" && scope !== "big") continue;
+    if (byScope.has(scope) || typeof title !== "string" || typeof description !== "string")
+      continue;
+    const cleanTitle = title.trim();
+    const cleanDescription = description.trim();
+    if (!cleanTitle || cleanTitle.length > 90 || !cleanDescription || cleanDescription.length > 320)
+      continue;
+    byScope.set(scope, { scope, title: cleanTitle, description: cleanDescription });
+  }
+  if (!byScope.size) throw new Error("The model returned invalid suggestions.");
+  return CODE_SUGGESTION_SCOPES.flatMap((scope) => byScope.get(scope) ?? []);
 }

@@ -15,12 +15,16 @@ import {
   type RustReference,
   type RustReferenceResult,
 } from "../../../contracts/rust-references";
-import type { CodeSuggestionResult, GetCodeSuggestion } from "../../../contracts/code-suggestion";
+import type {
+  CodeSuggestionResult,
+  CodeSuggestionScope,
+  GetCodeSuggestion,
+} from "../../../contracts/code-suggestion";
 import { HighlightedLine } from "../../ui/highlighted-line";
 import { extensionToLanguage } from "../../ui/syntax-highlight";
 import { fileNameFromPath } from "./file-workbench-state";
 
-interface RustHoverSymbol {
+interface CodeHoverTarget {
   readonly name: string;
   readonly line: number;
   readonly endLine: number;
@@ -33,12 +37,18 @@ interface PointerPosition {
 }
 
 interface Hover {
-  readonly symbol: RustHoverSymbol;
+  readonly symbol: CodeHoverTarget;
   readonly left: number;
   readonly width: number;
   readonly top?: number;
   readonly bottom?: number;
 }
+
+const SUGGESTION_SCOPE_LABELS: Readonly<Record<CodeSuggestionScope, string>> = {
+  small: "Small",
+  medium: "Medium",
+  big: "Big",
+};
 
 const DWELL_MS = 400;
 const LEAVE_MS = 220;
@@ -53,7 +63,7 @@ export function useCodeHover(path: string, content: string, findReferences: Find
     [content, isRust],
   );
   const declarations = useMemo(
-    () => (isRust ? rustStructLines(codeLines) : new Map<number, RustHoverSymbol>()),
+    () => (isRust ? rustStructLines(codeLines) : new Map<number, CodeHoverTarget>()),
     [codeLines, isRust],
   );
   const [hover, setHover] = useState<Hover | null>(null);
@@ -240,6 +250,7 @@ export function CodeHoverCard({
     readonly key: string;
     readonly result?: CodeSuggestionResult;
   }>();
+  const [selectedScope, setSelectedScope] = useState<CodeSuggestionScope>();
   const popup = hover.popup;
   if (!popup) return null;
   const { symbol, left, top, bottom, width, result, failed } = popup;
@@ -249,13 +260,14 @@ export function CodeHoverCard({
   const key = JSON.stringify([symbol.line, symbol.name, codeLine]);
   const current = request?.key === key ? request : undefined;
   const pending = current !== undefined && current.result === undefined;
-  const suggestion =
-    current?.result?.state === "suggestion" ? current.result.suggestion : undefined;
+  const suggestions = current?.result?.state === "suggestion" ? current.result.suggestions : [];
+  const suggestion = suggestions.find(({ scope }) => scope === selectedScope) ?? suggestions[0];
   const showReferences = symbol.kind === "references" || Boolean(result?.matches.length);
 
   function requestSuggestion() {
     const active = { key };
     setRequest(active);
+    setSelectedScope(undefined);
     const complete = (result: CodeSuggestionResult) => {
       setRequest((current) => (current === active ? { key, result } : current));
     };
@@ -308,6 +320,24 @@ export function CodeHoverCard({
         {suggestion ? (
           <>
             <div className="file-reference-card__suggestion-label">Suggestion:</div>
+            {suggestions.length > 1 ? (
+              <div
+                className="file-reference-card__scopes"
+                role="group"
+                aria-label="Suggestion size"
+              >
+                {suggestions.map(({ scope }) => (
+                  <button
+                    type="button"
+                    key={scope}
+                    aria-pressed={scope === suggestion.scope}
+                    onClick={() => setSelectedScope(scope)}
+                  >
+                    {SUGGESTION_SCOPE_LABELS[scope]}
+                  </button>
+                ))}
+              </div>
+            ) : null}
             <strong>{suggestion.title}</strong>
             <p>{suggestion.description}</p>
           </>
@@ -415,9 +445,9 @@ function rustSymbolAtPointer(
   }
 }
 
-function rustStructLines(lines: readonly string[]): ReadonlyMap<number, RustHoverSymbol> {
-  const declarations = new Map<number, RustHoverSymbol>();
-  let current: Pick<RustHoverSymbol, "name" | "line"> | undefined;
+function rustStructLines(lines: readonly string[]): ReadonlyMap<number, CodeHoverTarget> {
+  const declarations = new Map<number, CodeHoverTarget>();
+  let current: Pick<CodeHoverTarget, "name" | "line"> | undefined;
   let depth = 0;
   for (const [index, line] of lines.entries()) {
     if (!current && line.includes("{")) {

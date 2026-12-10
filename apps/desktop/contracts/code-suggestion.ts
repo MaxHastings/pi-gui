@@ -10,13 +10,18 @@ export interface CodeSuggestionRequest extends CodeLocation {
   readonly symbol?: string;
 }
 
+export const CODE_SUGGESTION_SCOPES = ["small", "medium", "big"] as const;
+
+export type CodeSuggestionScope = (typeof CODE_SUGGESTION_SCOPES)[number];
+
 export interface CodeSuggestion {
+  readonly scope: CodeSuggestionScope;
   readonly title: string;
   readonly description: string;
 }
 
 export type CodeSuggestionResult =
-  | { readonly state: "suggestion"; readonly suggestion: CodeSuggestion }
+  | { readonly state: "suggestion"; readonly suggestions: readonly CodeSuggestion[] }
   | { readonly state: "none" }
   | { readonly state: "unavailable"; readonly message: string };
 
