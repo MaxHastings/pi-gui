@@ -1357,6 +1357,7 @@ export class DesktopAppStore {
             this.getQueuedComposerMessages(target)
               .map(({ text }) => text)
               .filter(Boolean),
+            this.sessionState.lastRunOutcomeBySession.get(key),
           );
       return { workspace, model: { provider, modelId }, context };
     }

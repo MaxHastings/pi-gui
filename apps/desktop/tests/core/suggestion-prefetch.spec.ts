@@ -86,6 +86,14 @@ test("prefetches the next step and each visible branch without recording unseen 
   const profile = await makeUserDataDir();
   const agentDir = join(profile, "agent");
   const workspace = await makeGitWorkspace("suggestion-prefetch");
+  await writeFile(
+    join(workspace, "main.ts"),
+    "import { openAlbum } from './album';\nopenAlbum();\n",
+  );
+  const albumPath = join(workspace, "album.ts");
+  await writeFile(albumPath, "export function openAlbum() { return 'placeholder'; }\n");
+  await execFileAsync("git", ["-C", workspace, "add", "--", "main.ts", "album.ts"]);
+  await execFileAsync("git", ["-C", workspace, "commit", "-m", "Add photo entry point"]);
   await seedAgentDir(agentDir);
   await writeFile(
     join(agentDir, "settings.json"),
@@ -165,10 +173,16 @@ test("prefetches the next step and each visible branch without recording unseen 
     await expect(history).not.toContainText("Show photos from the last month");
 
     await history.getByRole("button", { name: "Close history" }).click();
+    await writeFile(
+      albumPath,
+      "export function openAlbum() { return 'working thumbnail grid'; }\n",
+    );
     await page.getByRole("button", { name: "Next step", exact: true }).click();
     await pane.getByRole("button", { name: /Search by camera/ }).click();
     await pane.getByRole("button", { name: answers[0]!, exact: true }).click();
     await expect(pane.getByRole("button", { name: "Build this step" })).toBeVisible();
+    expect(projectRequests().at(-1)).toContain("working thumbnail grid");
+    expect(projectRequests().at(-1)).not.toContain("return 'placeholder'");
     await composer.fill(workPrompt);
     await composer.press("Enter");
     await expect(page.getByTestId("timeline-working")).toBeVisible();
@@ -187,6 +201,8 @@ test("prefetches the next step and each visible branch without recording unseen 
     await expect(pane.getByRole("button", { name: /Show recent photos/ })).toBeVisible();
     await pane.getByText("Context used", { exact: true }).click();
     await expect(pane.getByText("Work in progress", { exact: true })).toBeVisible();
+    await expect(pane.getByText("Working tree · album.ts", { exact: true })).toBeVisible();
+    expect(projectRequests().at(-1)).toContain("openAlbum();");
     expect(projectRequests().at(-1)).toContain(`"inProgressRequest":"${workPrompt}"`);
     expect(projectRequests().at(-1)).toContain(queuedPrompt);
     await expect(pane.getByText("Try now", { exact: true })).toBeVisible();

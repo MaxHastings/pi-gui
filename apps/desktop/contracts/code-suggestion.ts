@@ -51,9 +51,16 @@ export interface ProjectSuggestionContext extends ProjectSuggestionSource {
   readonly projectGoal?: string;
   readonly recentRequest?: string;
   readonly recentReply?: string;
+  readonly recentFeedback?: string;
+  readonly lastRunOutcome?: "completed" | "stopped" | "failed" | "incomplete";
   readonly inProgressRequest?: string;
   readonly queuedRequests?: readonly string[];
-  readonly files: readonly { readonly path: string; readonly excerpt: string }[];
+  readonly changedFiles?: readonly { readonly path: string; readonly status: string }[];
+  readonly files: readonly {
+    readonly path: string;
+    readonly excerpt: string;
+    readonly source?: "working-tree" | "entry-point" | "recent-commit" | "documentation";
+  }[];
 }
 
 export type SuggestionContext =

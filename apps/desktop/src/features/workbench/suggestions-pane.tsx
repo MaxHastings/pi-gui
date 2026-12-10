@@ -584,9 +584,26 @@ export function SuggestionsPane({
                         <pre>{context.recentReply}</pre>
                       </>
                     )}
-                    {context.files.map(({ path, excerpt }) => (
+                    {context.recentFeedback && (
+                      <>
+                        <p>Recent user feedback</p>
+                        <pre>{context.recentFeedback}</pre>
+                      </>
+                    )}
+                    {context.lastRunOutcome && <p>Last run · {context.lastRunOutcome}</p>}
+                    {context.changedFiles?.length ? (
+                      <>
+                        <p>Uncommitted source changes</p>
+                        <pre>
+                          {context.changedFiles
+                            .map(({ path, status }) => `${status}  ${path}`)
+                            .join("\n")}
+                        </pre>
+                      </>
+                    ) : null}
+                    {context.files.map(({ path, excerpt, source }) => (
                       <div key={path}>
-                        <p>{path}</p>
+                        <p>{source === "working-tree" ? `Working tree · ${path}` : path}</p>
                         <pre>{excerpt}</pre>
                       </div>
                     ))}

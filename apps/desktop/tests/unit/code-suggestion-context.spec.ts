@@ -1,6 +1,8 @@
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { mkdir, mkdtemp, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import { expect, test } from "@playwright/test";
 import type { SessionTranscriptMessage } from "@pi-gui/session-driver";
 import { buildCodeSuggestionContext } from "../../electron/platform/files/code-suggestion-context";
@@ -37,6 +39,109 @@ test("a large source file contributes the enclosing definition and a bounded rel
   expect(context?.anchor.text).not.toContain("Separate feature 0");
   expect(context?.relatedSource).toMatchObject({ path: "accounts.test.js" });
   expect(context?.relatedSource?.text).toContain("expect(parseAccount('{}')).toEqual({});");
+});
+
+test("working checkout evidence includes staged and unstaged content, untracked source, and the real entry point", async () => {
+  const workspace = await mkdtemp(join(tmpdir(), "pi-gui-project-evidence-"));
+  const git = promisify(execFile);
+  await git("git", ["init", "-q", workspace]);
+  const src = join(workspace, "src");
+  await mkdir(src);
+  await writeFile(join(workspace, "README.md"), "The library is a placeholder.");
+  await writeFile(join(workspace, ".gitignore"), "ignored.ts\n");
+  await writeFile(join(src, "main.ts"), "import { openAlbum } from './album';\nopenAlbum();");
+  const album = join(src, "album.ts");
+  const sourceLines = Array.from({ length: 100 }, (_, i) => `// Existing library function ${i}`);
+  await writeFile(album, sourceLines.join("\n"));
+  await writeFile(join(src, "removed.ts"), "export const obsolete = true;");
+  await git("git", ["-C", workspace, "add", "--all"]);
+  await git("git", [
+    "-C",
+    workspace,
+    "-c",
+    "user.name=Test",
+    "-c",
+    "user.email=test@example.test",
+    "commit",
+    "-qm",
+    "Baseline",
+  ]);
+  sourceLines[45] = "export const albumMode = 'staged placeholder';";
+  await writeFile(album, sourceLines.join("\n"));
+  await git("git", ["-C", workspace, "add", "src/album.ts"]);
+  sourceLines[45] = "export const albumMode = 'working thumbnail grid';";
+  await writeFile(album, sourceLines.join("\n"));
+  await unlink(join(src, "removed.ts"));
+  await writeFile(join(src, "preview.ts"), "export const preview = 'opens selected photo';");
+  await writeFile(join(src, "ignored.ts"), "export const ignored = true;");
+
+  const context = await buildProjectSuggestionContext(
+    workspace,
+    { kind: "project", intent: "next-step" },
+    "Build a photo library.",
+    [
+      {
+        id: "feedback",
+        kind: "message",
+        role: "user",
+        createdAt: new Date(0).toISOString(),
+        text: "The photo grid works but I cannot navigate it with the keyboard.",
+      },
+      {
+        id: "step",
+        kind: "message",
+        role: "user",
+        createdAt: new Date(1).toISOString(),
+        text: "Implement the agreed next step only. Run the quality checks.",
+      },
+      {
+        id: "partial",
+        kind: "message",
+        role: "assistant",
+        createdAt: new Date(2).toISOString(),
+        text: "I am going to run the checks.",
+      },
+    ],
+    undefined,
+    false,
+    [],
+    "stopped",
+  );
+  expect(context.lastRunOutcome).toBe("stopped");
+  expect(context.recentFeedback).toContain("cannot navigate");
+  expect(context.changedFiles).toEqual(
+    expect.arrayContaining([
+      { path: "src/album.ts", status: "modified" },
+      { path: "src/preview.ts", status: "untracked" },
+      { path: "src/removed.ts", status: "deleted" },
+    ]),
+  );
+  expect(context.files).toEqual(
+    expect.arrayContaining([
+      {
+        path: "src/main.ts",
+        source: "entry-point",
+        excerpt: expect.stringContaining("openAlbum();"),
+      },
+      {
+        path: "src/album.ts",
+        source: "working-tree",
+        excerpt: expect.stringContaining("working thumbnail grid"),
+      },
+      {
+        path: "src/preview.ts",
+        source: "working-tree",
+        excerpt: expect.stringContaining("opens selected photo"),
+      },
+      {
+        path: "README.md",
+        source: "documentation",
+        excerpt: expect.stringContaining("placeholder"),
+      },
+    ]),
+  );
+  expect(JSON.stringify(context)).not.toContain("staged placeholder");
+  expect(JSON.stringify(context)).not.toContain("ignored.ts");
 });
 
 test("project suggestions keep the active request across tool replies and a resume", async () => {
