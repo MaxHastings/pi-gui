@@ -223,6 +223,8 @@ export function FileEditorPane({
           markdown,
           preview,
           showSource,
+          showFilePreviewMenu: (path, selectionText, lineWrap) =>
+            api.showFilePreviewMenu(workspace.id, path, selectionText, lineWrap),
           viewerError,
           viewerLoading,
         })}
@@ -291,6 +293,7 @@ function renderEditorBody({
   markdown,
   preview,
   showSource,
+  showFilePreviewMenu,
   viewerError,
   viewerLoading,
 }: {
@@ -299,6 +302,11 @@ function renderEditorBody({
   readonly markdown: boolean;
   readonly preview: WorkspaceFilePreview | null;
   readonly showSource: boolean;
+  readonly showFilePreviewMenu: (
+    path: string,
+    selectionText: string,
+    lineWrap: boolean,
+  ) => Promise<boolean>;
   readonly viewerError: string | null;
   readonly viewerLoading: boolean;
 }): ReactNode {
@@ -322,7 +330,13 @@ function renderEditorBody({
       {markdown && !showSource ? (
         <FileMarkdown text={preview.content} />
       ) : (
-        <SourceView content={preview.content} lineMark={lineMark} path={activePath} />
+        <SourceView
+          key={activePath}
+          content={preview.content}
+          lineMark={lineMark}
+          path={activePath}
+          showFilePreviewMenu={showFilePreviewMenu}
+        />
       )}
       {preview.truncated ? (
         <div className="file-editor__truncated" role="status">
@@ -343,15 +357,31 @@ function FileMarkdown({ text }: { readonly text: string }) {
   );
 }
 
+const LINE_WRAP_KEY = "pi-gui.file-preview-line-wrap";
+
 function SourceView({
   path,
   content,
   lineMark,
+  showFilePreviewMenu,
 }: {
   readonly path: string;
   readonly content: string;
   readonly lineMark: FileLineMark | null;
+  readonly showFilePreviewMenu: (
+    path: string,
+    selectionText: string,
+    lineWrap: boolean,
+  ) => Promise<boolean>;
 }) {
+  const [lineWrap, setLineWrap] = useState(() => {
+    try {
+      return localStorage.getItem(LINE_WRAP_KEY) !== "false";
+    } catch {
+      return true;
+    }
+  });
+  const [menuError, setMenuError] = useState<string | null>(null);
   const language = extensionToLanguage(path);
   const lines = content.split("\n");
   const highlightActive = language !== undefined && lines.length <= MAX_HIGHLIGHTED_LINES;
@@ -363,27 +393,68 @@ function SourceView({
     }
   }, [content, lineMark, path]);
   return (
-    <pre
-      className="file-editor__source file-workbench__preview"
-      data-testid="file-workbench-preview"
-    >
-      {lines.map((line, index) => {
-        const lineNumber = index + 1;
-        const marked =
-          lineMark !== null && lineNumber >= lineMark.start && lineNumber <= lineMark.end;
-        return (
-          <div
-            className={marked ? "file-editor__line file-editor__line--marked" : "file-editor__line"}
-            data-line={lineNumber}
-            data-testid={marked ? "file-line-mark" : undefined}
-            key={lineNumber}
-            ref={marked && lineNumber === lineMark?.start ? firstMarkedRef : undefined}
-          >
-            {highlightActive ? <HighlightedLine content={line} language={language} /> : line || " "}
-          </div>
-        );
-      })}
-    </pre>
+    <>
+      <pre
+        className={`file-editor__source file-workbench__preview${lineWrap ? "" : " file-editor__source--no-wrap"}`}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          setMenuError(null);
+          const selection = window.getSelection();
+          const selectionText =
+            selection &&
+            !selection.isCollapsed &&
+            event.currentTarget.contains(selection.anchorNode) &&
+            event.currentTarget.contains(selection.focusNode)
+              ? selection.toString()
+              : "";
+          void showFilePreviewMenu(path, selectionText, lineWrap)
+            .then((toggle) => {
+              if (!toggle) return;
+              const next = !lineWrap;
+              setLineWrap(next);
+              try {
+                localStorage.setItem(LINE_WRAP_KEY, String(next));
+              } catch {
+                // The preference still applies to this preview when storage is unavailable.
+              }
+            })
+            .catch((error: unknown) => {
+              setMenuError(
+                error instanceof Error ? error.message : "Couldn’t complete the file action.",
+              );
+            });
+        }}
+        data-testid="file-workbench-preview"
+      >
+        {lines.map((line, index) => {
+          const lineNumber = index + 1;
+          const marked =
+            lineMark !== null && lineNumber >= lineMark.start && lineNumber <= lineMark.end;
+          return (
+            <div
+              className={
+                marked ? "file-editor__line file-editor__line--marked" : "file-editor__line"
+              }
+              data-line={lineNumber}
+              data-testid={marked ? "file-line-mark" : undefined}
+              key={lineNumber}
+              ref={marked && lineNumber === lineMark?.start ? firstMarkedRef : undefined}
+            >
+              {highlightActive ? (
+                <HighlightedLine content={line} language={language} />
+              ) : (
+                line || " "
+              )}
+            </div>
+          );
+        })}
+      </pre>
+      {menuError ? (
+        <p className="file-editor__truncated" role="status">
+          {menuError}
+        </p>
+      ) : null}
+    </>
   );
 }
 

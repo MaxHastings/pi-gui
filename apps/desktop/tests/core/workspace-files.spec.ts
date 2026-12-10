@@ -33,7 +33,11 @@ async function expectConversationFileExplorerSplit(window: Page): Promise<void> 
   await expect(window.locator(".diff-panel")).toHaveCount(0);
 }
 
-async function expectFileCopyFeedback(window: Page, editor: Locator): Promise<void> {
+async function expectFileCopyFeedback(
+  window: Page,
+  editor: Locator,
+  content: string,
+): Promise<void> {
   type PendingCopy = { readonly text: string; readonly complete: (succeeds: boolean) => void };
   type ClipboardFixture = typeof globalThis & { pendingCopy?: PendingCopy };
   await window.evaluate(() => {
@@ -62,13 +66,13 @@ async function expectFileCopyFeedback(window: Page, editor: Locator): Promise<vo
     );
 
   await copyFile.click();
-  await expect.poll(pendingText).toBe("export const ready = true;\n");
+  await expect.poll(pendingText).toBe(content);
   await expect(status).toBeEmpty();
   await complete(true);
   await expect(status).toHaveText("Copied");
 
   await copyFile.click();
-  await expect.poll(pendingText).toBe("export const ready = true;\n");
+  await expect.poll(pendingText).toBe(content);
   await expect(status).toBeEmpty();
   await complete(false);
   await expect(status).toHaveText("Couldn’t copy");
@@ -79,12 +83,11 @@ test("Files workbench puts the explorer to the right of an open file pane", asyn
   test.setTimeout(45_000);
   const userDataDir = await makeUserDataDir();
   const workspacePath = await makeWorkspace("plain-files-workspace");
+  const relativePath = join("src", "nested", "app.ts");
+  const filePath = join(workspacePath, relativePath);
+  const content = `export const ready = true;\n// ${"long line ".repeat(90)}\n`;
   await mkdir(join(workspacePath, "src", "nested"), { recursive: true });
-  await writeFile(
-    join(workspacePath, "src", "nested", "app.ts"),
-    "export const ready = true;\n",
-    "utf8",
-  );
+  await writeFile(filePath, content, "utf8");
 
   const harness = await launchDesktop(userDataDir, {
     initialWorkspaces: [workspacePath],
@@ -154,17 +157,81 @@ test("Files workbench puts the explorer to the right of an open file pane", asyn
     await expect(editor.getByTestId("file-workbench-tab")).toHaveCount(1);
     await expect(breadcrumb.locator('[aria-current="page"]')).toHaveText("app.ts");
     await expect(editor.getByTestId("file-workbench-preview")).toContainText("export const ready");
-    await expectFileCopyFeedback(window, editor);
+    await expectFileCopyFeedback(window, editor, content);
 
-    // Observe the native menu without changing the user's clipboard in the core lane.
-    await harness.electronApp.evaluate(({ Menu }) => {
-      const state = globalThis as typeof globalThis & { contextLabels: readonly string[] };
-      state.contextLabels = [];
-      Menu.prototype.popup = function (this: InstanceType<typeof Menu>) {
-        state.contextLabels = this.items.map((item) => item.label);
+    type MenuFixture = typeof globalThis & {
+      fileMenu: {
+        choice: string | null;
+        items: { label: string; enabled: boolean; checked: boolean }[];
+        copiedText?: string;
+        revealed?: string;
+        launched?: string;
       };
-    });
-    const firstLine = editor.getByTestId("file-workbench-preview").locator('[data-line="1"]');
+    };
+    const editorList = await window.evaluate(() => globalThis.window.piApp!.listEditors());
+    await harness.electronApp.evaluate(
+      ({ BrowserWindow, clipboard, Menu, shell }, absolutePath) => {
+        const state = ((globalThis as MenuFixture).fileMenu = { choice: null, items: [] });
+        const owner = BrowserWindow.getAllWindows()[0]!;
+        clipboard.writeText = (text) => {
+          state.copiedText = text;
+        };
+        shell.showItemInFolder = (path) => {
+          state.revealed = path;
+        };
+        const childProcess = process.getBuiltinModule("node:child_process")!;
+        const events = process.getBuiltinModule("node:events")!;
+        const spawn = childProcess.spawn;
+        childProcess.spawn = ((...args: Parameters<typeof spawn>) => {
+          if (!Array.isArray(args[1]) || !args[1].includes(absolutePath)) {
+            return Reflect.apply(spawn, childProcess, args) as ReturnType<typeof spawn>;
+          }
+          state.launched = absolutePath;
+          const child = new events.EventEmitter() as unknown as ReturnType<typeof spawn>;
+          child.unref = () => undefined;
+          queueMicrotask(() => {
+            child.emit("spawn");
+            child.emit("exit", 0, null);
+          });
+          return child;
+        }) as typeof spawn;
+        Menu.prototype.popup = function (this: InstanceType<typeof Menu>, options) {
+          state.items = this.items
+            .filter((item) => item.type !== "separator")
+            .map(({ label, enabled, checked }) => ({ label, enabled, checked }));
+          const chosen = this.items.find((item) => item.label === state.choice && item.enabled);
+          if (chosen) Reflect.apply(chosen.click, chosen, [chosen, owner, {}]);
+          options?.callback?.();
+        };
+      },
+      filePath,
+    );
+    const menuState = () =>
+      harness.electronApp.evaluate(() => (globalThis as MenuFixture).fileMenu);
+    const preview = editor.getByTestId("file-workbench-preview");
+    const firstLine = preview.locator('[data-line="1"]');
+    const reveal = process.platform === "darwin" ? "Reveal in Finder" : "Reveal in File Manager";
+    const choose = async (choice: string | null) => {
+      await harness.electronApp.evaluate((_electron, label) => {
+        (globalThis as MenuFixture).fileMenu.choice = label;
+      }, choice);
+      await firstLine.click({ button: "right", position: { x: 12, y: 8 } });
+    };
+
+    await choose(null);
+    await expect
+      .poll(async () => (await menuState()).items.map(({ label }) => label))
+      .toEqual([
+        "Copy selection",
+        "Copy relative path",
+        reveal,
+        "Open in Editor",
+        "Toggle Line Wrap",
+      ]);
+    expect((await menuState()).items[0]?.enabled).toBe(false);
+    expect((await menuState()).items[3]?.enabled).toBe(editorList.editors.length > 0);
+    expect((await menuState()).items[4]?.checked).toBe(true);
+
     await firstLine.evaluate((line) => {
       const range = document.createRange();
       range.selectNodeContents(line);
@@ -172,15 +239,36 @@ test("Files workbench puts the explorer to the right of an open file pane", asyn
       selection.removeAllRanges();
       selection.addRange(range);
     });
-    await firstLine.click({ button: "right", position: { x: 12, y: 8 } });
+    await choose("Copy selection");
+    await expect
+      .poll(async () => (await menuState()).items[0])
+      .toMatchObject({
+        label: "Copy selection",
+        enabled: true,
+      });
+    await expect
+      .poll(async () => (await menuState()).copiedText)
+      .toBe("export const ready = true;");
+    await choose("Copy relative path");
+    await expect.poll(async () => (await menuState()).copiedText).toBe(relativePath);
+    await choose(reveal);
+    await expect.poll(async () => (await menuState()).revealed).toBe(filePath);
+    if (editorList.editors.length) {
+      await choose("Open in Editor");
+      await expect.poll(async () => (await menuState()).launched).toBe(filePath);
+    }
+    await choose("Toggle Line Wrap");
+    await expect(firstLine).toHaveCSS("white-space", "pre");
     await expect
       .poll(() =>
-        harness.electronApp.evaluate(
-          () =>
-            (globalThis as typeof globalThis & { contextLabels: readonly string[] }).contextLabels,
-        ),
+        editor
+          .locator(".file-editor__body")
+          .evaluate((body) => body.scrollWidth > body.clientWidth),
       )
-      .toEqual(["Copy"]);
+      .toBe(true);
+    await choose("Toggle Line Wrap");
+    await expect(firstLine).toHaveCSS("white-space", "pre-wrap");
+    expect((await menuState()).items[4]?.checked).toBe(false);
   } finally {
     await harness.close();
   }

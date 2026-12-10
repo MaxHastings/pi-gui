@@ -19,6 +19,7 @@ import {
 import type { DesktopAppStore } from "../application/app-store";
 import type { NotificationPermissionService } from "../platform/notification-permission";
 import type { EditorService } from "../platform/editors/editor-service";
+import { showFilePreviewMenu } from "../platform/files/file-preview-menu";
 import type { TerminalService } from "../platform/terminal-service";
 import type { ThemeManager } from "../platform/theme-manager";
 import type { WindowOwner } from "../windows/window-owner";
@@ -1127,6 +1128,26 @@ function registerWorkspaceFileIpc(
         throw new Error(`Unknown workspace: ${workspaceId}`);
       }
       await capabilities.revealWorkspaceFile(workspacePath, expectString(rawFilePath, "filePath"));
+    },
+  );
+  mainFrameHandler(windows)(
+    desktopIpc.showFilePreviewMenu,
+    (raw) => {
+      const input = expectRecord(raw, "file preview menu");
+      return {
+        workspaceId: expectNonEmptyString(input.workspaceId, "workspaceId"),
+        filePath: expectNonEmptyString(input.filePath, "filePath"),
+        selectionText: expectString(input.selectionText, "selectionText"),
+        lineWrap: expectBoolean(input.lineWrap, "lineWrap"),
+      };
+    },
+    ({ workspaceId, ...options }, { window }) => {
+      const workspacePath = workspace.getWorkspacePath(workspaceId);
+      if (!workspacePath) throw new Error(`Unknown workspace: ${workspaceId}`);
+      return showFilePreviewMenu(window, capabilities.editors, {
+        workspacePath,
+        ...options,
+      });
     },
   );
   ipcMain.handle(desktopIpc.getChangedFiles, async (event, rawWorkspaceId: unknown) => {

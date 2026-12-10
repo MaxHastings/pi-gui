@@ -605,6 +605,18 @@ contextBridge.exposeInMainWorld("piApp", {
     ) as Promise<WorkspaceFilePreview>,
   revealWorkspaceFile: (workspaceId: string, filePath: string) =>
     ipcRenderer.invoke(desktopIpc.revealWorkspaceFile, workspaceId, filePath) as Promise<void>,
+  showFilePreviewMenu: (
+    workspaceId: string,
+    filePath: string,
+    selectionText: string,
+    lineWrap: boolean,
+  ) =>
+    ipcRenderer.invoke(desktopIpc.showFilePreviewMenu, {
+      workspaceId,
+      filePath,
+      selectionText,
+      lineWrap,
+    }) as Promise<boolean>,
   getChangedFiles: (workspaceId: string) =>
     ipcRenderer.invoke(desktopIpc.getChangedFiles, workspaceId) as Promise<ChangedFilesResult>,
   getFileDiff: (workspaceId: string, filePath: string) =>
