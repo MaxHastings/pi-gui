@@ -210,7 +210,7 @@ export class PiSdkDriver implements SessionDriver {
         ].join(" "),
         model,
         signal,
-        thinkingLevel: "off",
+        thinkingLevel: "low",
         requireSuccessfulResponse: true,
       },
       { agentDir: this.agentDir },
