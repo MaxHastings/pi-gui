@@ -10,7 +10,13 @@ import type { WorkspaceRecord, WorktreeRecord } from "../../../contracts/desktop
 import type { PiDesktopApi } from "../../../contracts/ipc";
 import { FileEditorPane } from "./file-editor-pane";
 import { FileExplorer, type FileExplorerHandle } from "./file-explorer";
-import { activateFile, closeFile, openFile, type FileWorkbenchTabs } from "./file-workbench-state";
+import {
+  activateFile,
+  closeFile,
+  openFile,
+  openFileAtLine,
+  type FileWorkbenchTabs,
+} from "./file-workbench-state";
 
 interface FileWorkbenchProps {
   readonly api: PiDesktopApi;
@@ -96,6 +102,9 @@ export function FileWorkbench({
         workspace={workspace}
         onActivate={(path) => onTabsChange((current) => activateFile(current, path))}
         onClose={(path) => onTabsChange((current) => closeFile(current, path))}
+        onOpenReference={({ path, line }) =>
+          onTabsChange((current) => openFileAtLine(current, path, line))
+        }
         onRevealDirectory={(path) => explorerRef.current?.revealDirectory(path)}
       />
       <FileExplorer

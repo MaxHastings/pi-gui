@@ -19,6 +19,7 @@ import {
 import type { DesktopAppStore } from "../application/app-store";
 import type { NotificationPermissionService } from "../platform/notification-permission";
 import type { EditorService } from "../platform/editors/editor-service";
+import { findRustReferences } from "../platform/files/rust-references";
 import { showFilePreviewMenu } from "../platform/files/file-preview-menu";
 import type { TerminalService } from "../platform/terminal-service";
 import type { ThemeManager } from "../platform/theme-manager";
@@ -1130,6 +1131,23 @@ function registerWorkspaceFileIpc(
         throw new Error(`Unknown workspace: ${workspaceId}`);
       }
       await capabilities.revealWorkspaceFile(workspacePath, expectString(rawFilePath, "filePath"));
+    },
+  );
+  mainFrameHandler(windows)(
+    desktopIpc.findRustReferences,
+    (raw) => {
+      const input = expectRecord(raw, "Rust reference request");
+      return {
+        workspaceId: expectNonEmptyString(input.workspaceId, "workspaceId"),
+        sourcePath: expectNonEmptyString(input.sourcePath, "sourcePath"),
+        symbol: expectNonEmptyString(input.symbol, "symbol"),
+      };
+    },
+    ({ workspaceId, sourcePath, symbol }) => {
+      const workspacePath = workspace.getWorkspacePath(workspaceId);
+      return workspacePath
+        ? findRustReferences(workspacePath, sourcePath, symbol)
+        : { matches: [], limited: false };
     },
   );
   mainFrameHandler(windows)(

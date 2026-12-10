@@ -1,3 +1,4 @@
+import type { RustReferenceResult } from "./rust-references";
 import type { DictationEvent } from "./dictation";
 import type {
   ExtensionViewOpenFile,
@@ -230,6 +231,7 @@ export const desktopIpc = {
   minimizeWindow: "pi-gui:minimize-window",
   closeWindow: "pi-gui:close-window",
   listWorkspaceFiles: "pi-gui:list-workspace-files",
+  findRustReferences: "pi-gui:find-rust-references",
   readWorkspaceFile: "pi-gui:read-workspace-file",
   revealWorkspaceFile: "pi-gui:reveal-workspace-file",
   showFilePreviewMenu: "pi-gui:show-file-preview-menu",
@@ -920,6 +922,11 @@ export interface PiDesktopApi {
     options?: { readonly force?: boolean },
   ): Promise<string[]>;
   readWorkspaceFile(workspaceId: string, filePath: string): Promise<WorkspaceFilePreview>;
+  findRustReferences(
+    workspaceId: string,
+    sourcePath: string,
+    symbol: string,
+  ): Promise<RustReferenceResult>;
   revealWorkspaceFile(workspaceId: string, filePath: string): Promise<void>;
   /** Returns true when the user chose to toggle line wrapping. */
   showFilePreviewMenu(

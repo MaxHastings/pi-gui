@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { WorkspaceRecord, WorktreeRecord } from "../../../contracts/desktop-state";
 import type { PiDesktopApi, WorkspaceFilePreview } from "../../../contracts/ipc";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { CheckIcon, CloseIcon, CopyIcon, WorktreeIcon } from "../../ui/icons";
 import { useCopyText } from "../../ui/use-copy-text";
+import type { RustReference, RustReferenceResult } from "../../../contracts/rust-references";
+import { RustReferenceCard, useRustReferenceHover } from "./rust-reference-hover";
 import { HighlightedLine } from "../../ui/highlighted-line";
 import { MAX_HIGHLIGHTED_LINES, extensionToLanguage } from "../../ui/syntax-highlight";
 import {
@@ -23,6 +25,7 @@ interface FileEditorPaneProps {
   readonly onActivate: (path: string) => void;
   readonly onClose: (path: string) => void;
   readonly onRevealDirectory: (path: string) => void;
+  readonly onOpenReference: (reference: RustReference) => void;
 }
 
 const FILE_MARKDOWN_COMPONENTS = {
@@ -55,7 +58,12 @@ export function FileEditorPane({
   onActivate,
   onClose,
   onRevealDirectory,
+  onOpenReference,
 }: FileEditorPaneProps) {
+  const findReferences = useCallback(
+    (path: string, symbol: string) => api.findRustReferences(workspace.id, path, symbol),
+    [api, workspace.id],
+  );
   const activePath = tabs.active;
   const lineMark = tabs.line;
   const [preview, setPreview] = useState<WorkspaceFilePreview | null>(null);
@@ -224,6 +232,8 @@ export function FileEditorPane({
           markdown,
           preview,
           showSource,
+          findReferences,
+          onOpenReference,
           showFilePreviewMenu: (path, selectionText, lineWrap) =>
             api.showFilePreviewMenu(workspace.id, path, selectionText, lineWrap),
           viewerError,
@@ -272,6 +282,8 @@ function renderEditorBody({
   markdown,
   preview,
   showSource,
+  findReferences,
+  onOpenReference,
   showFilePreviewMenu,
   viewerError,
   viewerLoading,
@@ -281,6 +293,8 @@ function renderEditorBody({
   readonly markdown: boolean;
   readonly preview: WorkspaceFilePreview | null;
   readonly showSource: boolean;
+  readonly findReferences: (path: string, symbol: string) => Promise<RustReferenceResult>;
+  readonly onOpenReference: (reference: RustReference) => void;
   readonly showFilePreviewMenu: (
     path: string,
     selectionText: string,
@@ -314,6 +328,8 @@ function renderEditorBody({
           content={preview.content}
           lineMark={lineMark}
           path={activePath}
+          findReferences={findReferences}
+          onOpenReference={onOpenReference}
           showFilePreviewMenu={showFilePreviewMenu}
         />
       )}
@@ -342,11 +358,15 @@ function SourceView({
   path,
   content,
   lineMark,
+  findReferences,
+  onOpenReference,
   showFilePreviewMenu,
 }: {
   readonly path: string;
   readonly content: string;
   readonly lineMark: FileLineMark | null;
+  readonly findReferences: (path: string, symbol: string) => Promise<RustReferenceResult>;
+  readonly onOpenReference: (reference: RustReference) => void;
   readonly showFilePreviewMenu: (
     path: string,
     selectionText: string,
@@ -360,6 +380,7 @@ function SourceView({
       return true;
     }
   });
+  const hover = useRustReferenceHover(path, content, findReferences);
   const [menuError, setMenuError] = useState<string | null>(null);
   const language = extensionToLanguage(path);
   const lines = content.split("\n");
@@ -375,8 +396,21 @@ function SourceView({
     <>
       <pre
         className={`file-editor__source file-workbench__preview${lineWrap ? "" : " file-editor__source--no-wrap"}`}
+        ref={hover.sourceRef}
+        onPointerOver={hover.onPointerOver}
+        onPointerLeave={hover.leave}
+        onPointerDown={hover.dismiss}
+        onFocus={hover.onFocus}
+        onBlur={hover.leave}
+        onKeyDown={(event) => {
+          if (event.key === "ArrowDown" && hover.cardRef.current?.querySelector("button")) {
+            event.preventDefault();
+            hover.cardRef.current.querySelector("button")?.focus();
+          }
+        }}
         onContextMenu={(event) => {
           event.preventDefault();
+          hover.dismiss();
           setMenuError(null);
           const selection = window.getSelection();
           const selectionText =
@@ -407,6 +441,7 @@ function SourceView({
       >
         {lines.map((line, index) => {
           const lineNumber = index + 1;
+          const declaration = hover.declarations.get(lineNumber);
           const marked =
             lineMark !== null && lineNumber >= lineMark.start && lineNumber <= lineMark.end;
           return (
@@ -414,6 +449,8 @@ function SourceView({
               className={
                 marked ? "file-editor__line file-editor__line--marked" : "file-editor__line"
               }
+              data-reference-hover={declaration && declaration === hover.hovered ? "" : undefined}
+              tabIndex={declaration?.line === lineNumber ? 0 : undefined}
               data-line={lineNumber}
               data-testid={marked ? "file-line-mark" : undefined}
               key={lineNumber}
@@ -428,6 +465,7 @@ function SourceView({
           );
         })}
       </pre>
+      <RustReferenceCard hover={hover} openReference={onOpenReference} />
       {menuError ? (
         <p className="file-editor__truncated" role="status">
           {menuError}

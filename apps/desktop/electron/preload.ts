@@ -595,6 +595,12 @@ contextBridge.exposeInMainWorld("piApp", {
       readonly state: DesktopAppState;
       readonly result: NavigateSessionTreeResult;
     }>,
+  findRustReferences: (workspaceId: string, sourcePath: string, symbol: string) =>
+    ipcRenderer.invoke(desktopIpc.findRustReferences, {
+      workspaceId,
+      sourcePath,
+      symbol,
+    }) as ReturnType<PiDesktopApi["findRustReferences"]>,
   listWorkspaceFiles: (workspaceId: string, options?: { readonly force?: boolean }) =>
     ipcRenderer.invoke(desktopIpc.listWorkspaceFiles, workspaceId, options) as Promise<string[]>,
   readWorkspaceFile: (workspaceId: string, filePath: string) =>
