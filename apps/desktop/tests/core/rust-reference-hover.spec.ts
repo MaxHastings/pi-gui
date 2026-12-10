@@ -36,13 +36,17 @@ test("hovering a Rust struct shows code matches and opens the selected line", as
       "/* GpuMesh /* GpuMesh */ GpuMesh */",
       'const NAME: &str = r#"GpuMesh \"GpuMesh\""#;',
       "struct GpuMeshBackup;",
-      "struct CubeScene {",
+      "pub struct CubeScene {",
       "    mesh: Option<GpuMesh>,",
       "}",
       "fn upload() {",
       "    let mesh = GpuMesh::cube();",
       "}",
     ].join("\n"),
+  );
+  await writeFile(
+    join(workspace, "src", "main.rs"),
+    "fn main() {\n    let scene = cube::CubeScene::new();\n}\n",
   );
   const app = await launchDesktop(profile, {
     initialWorkspaces: [workspace],
@@ -84,6 +88,23 @@ test("hovering a Rust struct shows code matches and opens the selected line", as
     await expect(preview.getByTestId("file-line-mark")).toHaveAttribute("data-line", "7");
     await expect(preview.getByTestId("file-line-mark")).toContainText("mesh: Option<GpuMesh>");
     await expect(card).toHaveCount(0);
+
+    // Starting with main.rs in the tree requires no prior jump or open definition.
+    await tree.getByRole("button", { name: "main.rs", exact: true }).click();
+    const mainUse = preview.locator('[data-line="2"]').getByText("CubeScene", { exact: true });
+    await mainUse.hover();
+    await window
+      .getByRole("complementary", { name: "Rust definitions for CubeScene" })
+      .getByRole("button", { name: /pub struct CubeScene/ })
+      .click();
+    await expect(preview.getByTestId("file-line-mark")).toContainText("pub struct CubeScene");
+    const meshUse = preview.locator('[data-line="7"]').getByText("GpuMesh", { exact: true });
+    await meshUse.hover();
+    await window
+      .getByRole("complementary", { name: "Rust definitions for GpuMesh" })
+      .getByRole("button", { name: /pub struct GpuMesh/ })
+      .click();
+    await expect(preview.getByTestId("file-line-mark")).toContainText("pub struct GpuMesh");
   } finally {
     await app.close();
   }

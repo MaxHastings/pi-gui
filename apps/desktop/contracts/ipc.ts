@@ -1,4 +1,4 @@
-import type { RustReferenceResult } from "./rust-references";
+import type { RustLookupKind, RustReferenceResult } from "./rust-references";
 import type { DictationEvent } from "./dictation";
 import type {
   ExtensionViewOpenFile,
@@ -926,6 +926,7 @@ export interface PiDesktopApi {
     workspaceId: string,
     sourcePath: string,
     symbol: string,
+    kind: RustLookupKind,
   ): Promise<RustReferenceResult>;
   revealWorkspaceFile(workspaceId: string, filePath: string): Promise<void>;
   /** Returns true when the user chose to toggle line wrapping. */

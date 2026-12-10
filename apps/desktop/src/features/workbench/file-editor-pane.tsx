@@ -5,7 +5,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { CheckIcon, CloseIcon, CopyIcon, WorktreeIcon } from "../../ui/icons";
 import { useCopyText } from "../../ui/use-copy-text";
-import type { RustReference, RustReferenceResult } from "../../../contracts/rust-references";
+import type { FindRustReferences, RustReference } from "../../../contracts/rust-references";
 import { RustReferenceCard, useRustReferenceHover } from "./rust-reference-hover";
 import { HighlightedLine } from "../../ui/highlighted-line";
 import { MAX_HIGHLIGHTED_LINES, extensionToLanguage } from "../../ui/syntax-highlight";
@@ -60,8 +60,8 @@ export function FileEditorPane({
   onRevealDirectory,
   onOpenReference,
 }: FileEditorPaneProps) {
-  const findReferences = useCallback(
-    (path: string, symbol: string) => api.findRustReferences(workspace.id, path, symbol),
+  const findReferences = useCallback<FindRustReferences>(
+    (path, symbol, kind) => api.findRustReferences(workspace.id, path, symbol, kind),
     [api, workspace.id],
   );
   const activePath = tabs.active;
@@ -293,7 +293,7 @@ function renderEditorBody({
   readonly markdown: boolean;
   readonly preview: WorkspaceFilePreview | null;
   readonly showSource: boolean;
-  readonly findReferences: (path: string, symbol: string) => Promise<RustReferenceResult>;
+  readonly findReferences: FindRustReferences;
   readonly onOpenReference: (reference: RustReference) => void;
   readonly showFilePreviewMenu: (
     path: string,
@@ -365,7 +365,7 @@ function SourceView({
   readonly path: string;
   readonly content: string;
   readonly lineMark: FileLineMark | null;
-  readonly findReferences: (path: string, symbol: string) => Promise<RustReferenceResult>;
+  readonly findReferences: FindRustReferences;
   readonly onOpenReference: (reference: RustReference) => void;
   readonly showFilePreviewMenu: (
     path: string,
@@ -397,7 +397,7 @@ function SourceView({
       <pre
         className={`file-editor__source file-workbench__preview${lineWrap ? "" : " file-editor__source--no-wrap"}`}
         ref={hover.sourceRef}
-        onPointerOver={hover.onPointerOver}
+        onPointerMove={hover.onPointerMove}
         onPointerLeave={hover.leave}
         onPointerDown={hover.dismiss}
         onFocus={hover.onFocus}
@@ -449,7 +449,12 @@ function SourceView({
               className={
                 marked ? "file-editor__line file-editor__line--marked" : "file-editor__line"
               }
-              data-reference-hover={declaration && declaration === hover.hovered ? "" : undefined}
+              data-reference-hover={
+                (hover.hovered === declaration && declaration !== undefined) ||
+                (hover.hovered?.kind === "definitions" && hover.hovered.line === lineNumber)
+                  ? ""
+                  : undefined
+              }
               tabIndex={declaration?.line === lineNumber ? 0 : undefined}
               data-line={lineNumber}
               data-testid={marked ? "file-line-mark" : undefined}

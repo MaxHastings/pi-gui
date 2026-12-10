@@ -1,19 +1,23 @@
 import { useEffect, useMemo, useRef, useState, type FocusEvent, type PointerEvent } from "react";
 import {
   rustCodeOnly,
+  rustStructName,
+  type FindRustReferences,
+  type RustLookupKind,
   type RustReference,
   type RustReferenceResult,
 } from "../../../contracts/rust-references";
 import { fileNameFromPath } from "./file-workbench-state";
 
-interface RustStruct {
+interface RustHoverSymbol {
   readonly name: string;
   readonly line: number;
   readonly endLine: number;
+  readonly kind: RustLookupKind;
 }
 
 interface Hover {
-  readonly symbol: RustStruct;
+  readonly symbol: RustHoverSymbol;
   readonly left: number;
   readonly width: number;
   readonly top?: number;
@@ -29,12 +33,14 @@ const CARD_HEIGHT = 220;
 export function useRustReferenceHover(
   path: string,
   content: string,
-  findReferences: (path: string, symbol: string) => Promise<RustReferenceResult>,
+  findReferences: FindRustReferences,
 ) {
-  const declarations = useMemo(
-    () => (path.endsWith(".rs") ? rustStructLines(content) : new Map<number, RustStruct>()),
-    [content, path],
+  const isRust = path.endsWith(".rs");
+  const codeLines = useMemo(
+    () => (isRust ? rustCodeOnly(content).split("\n") : []),
+    [content, isRust],
   );
+  const declarations = useMemo(() => rustStructLines(codeLines), [codeLines]);
   const [hover, setHover] = useState<Hover | null>(null);
   const [response, setResponse] = useState<{
     readonly target: Hover;
@@ -49,13 +55,15 @@ export function useRustReferenceHover(
     if (!hover) return;
     let cancelled = false;
     const timer = window.setTimeout(() => {
-      setResponse({ target: hover });
-      void findReferences(path, hover.symbol.name).then(
+      const { kind, name } = hover.symbol;
+      if (kind === "references") setResponse({ target: hover });
+      void findReferences(path, name, kind).then(
         (result) => {
-          if (!cancelled) setResponse({ target: hover, result });
+          if (!cancelled && (kind === "references" || result.matches.length))
+            setResponse({ target: hover, result });
         },
         () => {
-          if (!cancelled) setResponse({ target: hover, failed: true });
+          if (!cancelled && kind === "references") setResponse({ target: hover, failed: true });
         },
       );
     }, DWELL_MS);
@@ -66,7 +74,7 @@ export function useRustReferenceHover(
   }, [findReferences, hover, path]);
 
   useEffect(() => {
-    if (!declarations.size) return;
+    if (!isRust) return;
     const scroll = sourceRef.current?.closest(".file-editor__body");
     function dismiss() {
       setHover(null);
@@ -81,7 +89,7 @@ export function useRustReferenceHover(
       window.removeEventListener("keydown", onKeyDown);
       window.clearTimeout(leaveTimer.current);
     };
-  }, [declarations.size]);
+  }, [isRust]);
 
   function cancelLeave() {
     window.clearTimeout(leaveTimer.current);
@@ -96,16 +104,33 @@ export function useRustReferenceHover(
     leaveTimer.current = window.setTimeout(() => setHover(null), LEAVE_MS);
   }
 
-  function enter(target: EventTarget, pointerX?: number) {
+  function enter(target: EventTarget, pointer?: { x: number; y: number }) {
     const row = target instanceof Element ? target.closest<HTMLElement>("[data-line]") : null;
     const editor = sourceRef.current?.closest(".file-editor__body");
-    const symbol = row ? declarations.get(Number(row.dataset.line)) : undefined;
-    if (!row || !editor || !symbol) {
+    if (!row || !editor) {
+      leave();
+      return;
+    }
+    const line = Number(row.dataset.line);
+    const declaration = declarations.get(line);
+    const usage = pointer
+      ? rustSymbolAtPointer(row, codeLines[line - 1] ?? "", pointer)
+      : undefined;
+    const symbol =
+      usage && usage !== declaration?.name
+        ? { name: usage, line, endLine: line, kind: "definitions" as const }
+        : declaration;
+    if (!symbol) {
       leave();
       return;
     }
     cancelLeave();
-    if (hover?.symbol === symbol) return;
+    if (
+      hover?.symbol.name === symbol.name &&
+      hover.symbol.line === symbol.line &&
+      hover.symbol.kind === symbol.kind
+    )
+      return;
     const bounds = editor.getBoundingClientRect();
     const first = sourceRef.current?.querySelector(`[data-line="${symbol.line}"]`) ?? row;
     const last = sourceRef.current?.querySelector(`[data-line="${symbol.endLine}"]`) ?? row;
@@ -117,7 +142,7 @@ export function useRustReferenceHover(
       window.innerWidth - 16,
     );
     if (width <= 0) return;
-    const left = Math.max(8, Math.min(pointerX ?? bounds.left + 8, bounds.right - width - 8));
+    const left = Math.max(8, Math.min(pointer?.x ?? bounds.left + 8, bounds.right - width - 8));
     const fitsBelow =
       bounds.bottom - end >= CARD_HEIGHT || bounds.bottom - end >= start - bounds.top;
     setHover({
@@ -128,18 +153,18 @@ export function useRustReferenceHover(
     });
   }
 
-  function onPointerOver(event: PointerEvent<HTMLPreElement>) {
+  function onPointerMove(event: PointerEvent<HTMLPreElement>) {
     if (
-      declarations.size &&
+      isRust &&
       event.pointerType === "mouse" &&
       !event.buttons &&
       window.getSelection()?.isCollapsed !== false
     )
-      enter(event.target, event.clientX);
+      enter(event.target, { x: event.clientX, y: event.clientY });
   }
 
   function onFocus(event: FocusEvent<HTMLPreElement>) {
-    if (declarations.size) enter(event.target);
+    if (isRust) enter(event.target);
   }
 
   return {
@@ -151,7 +176,7 @@ export function useRustReferenceHover(
     dismiss,
     leave,
     cancelLeave,
-    onPointerOver,
+    onPointerMove,
     onFocus,
   };
 }
@@ -170,7 +195,7 @@ export function RustReferenceCard({
     <aside
       ref={hover.cardRef}
       className="file-reference-card"
-      aria-label={`Rust matches for ${symbol.name}`}
+      aria-label={`Rust ${symbol.kind === "definitions" ? "definitions" : "matches"} for ${symbol.name}`}
       style={{ left, top, bottom, width }}
       onPointerEnter={hover.cancelLeave}
       onPointerLeave={() => {
@@ -183,7 +208,9 @@ export function RustReferenceCard({
     >
       <header className="file-reference-card__header">
         <strong>{symbol.name}</strong>
-        <span>Matches in other Rust files</span>
+        <span>
+          {symbol.kind === "definitions" ? "Struct declarations" : "Matches in other Rust files"}
+        </span>
       </header>
       {failed ? <p role="status">Couldn’t look up matches.</p> : null}
       {!result && !failed ? <p role="status">Looking up matches…</p> : null}
@@ -209,20 +236,38 @@ export function RustReferenceCard({
   );
 }
 
-function rustStructLines(source: string): ReadonlyMap<number, RustStruct> {
-  const lines = rustCodeOnly(source).split("\n");
-  const declarations = new Map<number, RustStruct>();
-  let current: Omit<RustStruct, "endLine"> | undefined;
+function rustSymbolAtPointer(
+  row: HTMLElement,
+  line: string,
+  pointer: { x: number; y: number },
+): string | undefined {
+  if (!/[A-Z]/.test(line)) return;
+  const caret = document.caretRangeFromPoint(pointer.x, pointer.y);
+  if (!caret || !row.contains(caret.startContainer)) return;
+  const range = document.createRange();
+  range.selectNodeContents(row);
+  range.setEnd(caret.startContainer, caret.startOffset);
+  const offset = range.toString().length;
+  for (const token of line.matchAll(
+    /(?<![\p{ID_Continue}])[A-Z][A-Za-z0-9_]{0,127}(?![\p{ID_Continue}])/gu,
+  )) {
+    if (offset >= token.index && offset <= token.index + token[0].length) return token[0];
+  }
+}
+
+function rustStructLines(lines: readonly string[]): ReadonlyMap<number, RustHoverSymbol> {
+  const declarations = new Map<number, RustHoverSymbol>();
+  let current: Pick<RustHoverSymbol, "name" | "line"> | undefined;
   let depth = 0;
   for (const [index, line] of lines.entries()) {
-    const name = !current
-      ? /^\s*(?:pub(?:\([^)]*\))?\s+)?struct\s+([A-Z][A-Za-z0-9_]{0,127})\b[^;{]*\{/.exec(line)?.[1]
-      : undefined;
-    if (name) current = { name, line: index + 1 };
+    if (!current && line.includes("{")) {
+      const name = rustStructName(line);
+      if (name) current = { name, line: index + 1 };
+    }
     if (!current) continue;
     for (const brace of line.matchAll(/[{}]/g)) depth += brace[0] === "{" ? 1 : -1;
     if (depth <= 0) {
-      const declaration = { ...current, endLine: index + 1 };
+      const declaration = { ...current, endLine: index + 1, kind: "references" as const };
       for (let number = declaration.line; number <= declaration.endLine; number += 1)
         declarations.set(number, declaration);
       current = undefined;

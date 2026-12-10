@@ -1141,12 +1141,13 @@ function registerWorkspaceFileIpc(
         workspaceId: expectNonEmptyString(input.workspaceId, "workspaceId"),
         sourcePath: expectNonEmptyString(input.sourcePath, "sourcePath"),
         symbol: expectNonEmptyString(input.symbol, "symbol"),
+        kind: input.kind === "definitions" ? ("definitions" as const) : ("references" as const),
       };
     },
-    ({ workspaceId, sourcePath, symbol }) => {
+    ({ workspaceId, sourcePath, symbol, kind }) => {
       const workspacePath = workspace.getWorkspacePath(workspaceId);
       return workspacePath
-        ? findRustReferences(workspacePath, sourcePath, symbol)
+        ? findRustReferences(workspacePath, sourcePath, symbol, kind)
         : { matches: [], limited: false };
     },
   );

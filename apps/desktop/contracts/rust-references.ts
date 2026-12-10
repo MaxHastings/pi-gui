@@ -9,6 +9,18 @@ export interface RustReferenceResult {
   readonly limited: boolean;
 }
 
+export type RustLookupKind = "references" | "definitions";
+
+export type FindRustReferences = (
+  path: string,
+  symbol: string,
+  kind: RustLookupKind,
+) => Promise<RustReferenceResult>;
+
+export function rustStructName(line: string): string | undefined {
+  return /^\s*(?:pub(?:\([^)]*\))?\s+)?struct\s+([A-Z][A-Za-z0-9_]{0,127})\b/.exec(line)?.[1];
+}
+
 /** Preserve source offsets while blanking Rust comments and string or character literals. */
 export function rustCodeOnly(source: string): string {
   // Lifetimes such as 'a have no closing quote. Raw strings close with the same number of hashes.

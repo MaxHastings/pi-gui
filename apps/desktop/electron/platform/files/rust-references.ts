@@ -2,6 +2,8 @@ import { lstat } from "node:fs/promises";
 import path from "node:path";
 import {
   rustCodeOnly,
+  rustStructName,
+  type RustLookupKind,
   type RustReference,
   type RustReferenceResult,
 } from "../../../contracts/rust-references";
@@ -15,12 +17,16 @@ export async function findRustReferences(
   workspacePath: string,
   sourcePath: string,
   symbol: string,
+  kind: RustLookupKind = "references",
 ): Promise<RustReferenceResult> {
   if (!/^[A-Z][A-Za-z0-9_]{0,127}$/.test(symbol) || !sourcePath.endsWith(".rs")) {
     return { matches: [], limited: false };
   }
   const rustFiles = (await listWorkspaceFiles(workspacePath)).filter(
-    (file) => file !== sourcePath && file.endsWith(".rs") && !file.split("/").includes("target"),
+    (file) =>
+      (kind === "definitions" || file !== sourcePath) &&
+      file.endsWith(".rs") &&
+      !file.split("/").includes("target"),
   );
   const matches: RustReference[] = [];
   let limited = rustFiles.length > MAX_FILES;
@@ -41,7 +47,10 @@ export async function findRustReferences(
       const code = rustCodeOnly(preview.content).split("\n");
       const lines = preview.content.split("\n");
       for (let index = 0; index < code.length; index += 1) {
-        if (!identifier.test(code[index] ?? "")) continue;
+        const line = code[index] ?? "";
+        const found =
+          kind === "definitions" ? rustStructName(line) === symbol : identifier.test(line);
+        if (!found) continue;
         if (matches.length === MAX_MATCHES) return { matches, limited: true };
         matches.push({
           path: preview.path,
