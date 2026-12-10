@@ -36,7 +36,7 @@ test("uses the active conversation and hovered code to draft a suggestion", asyn
     const agentDir = join(profile, "agent");
     const workspace = await makeWorkspace("code-suggestion");
     const query = "SELECT id FROM users WHERE active AND created_at > $1;";
-    await writeFile(join(workspace, "queries.sql"), query);
+    await writeFile(join(workspace, "queries.sql"), `${query}\nSELECT id FROM audit_log;`);
     await writeFile(join(workspace, "main.ts"), "export const enabled = true;");
     await seedAgentDir(agentDir, { withOpenAiAuth: false, withDefaultModel: false });
     await writeFile(
@@ -81,7 +81,22 @@ test("uses the active conversation and hovered code to draft a suggestion", asyn
     await line.hover({ position: { x: 26, y: 6 } });
     await expect(getSuggestion).toBeVisible();
     expect(server.requests).toHaveLength(conversationRequests);
-    await getSuggestion.click();
+    const rowBounds = await line.boundingBox();
+    const buttonBounds = await getSuggestion.boundingBox();
+    if (!rowBounds || !buttonBounds) throw new Error("Missing source row or suggestion button");
+
+    // Moving through the next source row used to replace the open hover card.
+    const buttonX = buttonBounds.x + buttonBounds.width / 2;
+    const buttonY = buttonBounds.y + buttonBounds.height / 2;
+    const startX = rowBounds.x + 26;
+    const startY = rowBounds.y + 6;
+    const crossingY = rowBounds.y + rowBounds.height + 2;
+    const progress = (crossingY - startY) / (buttonY - startY);
+    await page.mouse.move(startX + (buttonX - startX) * progress, crossingY, { steps: 8 });
+    await expect(line).toHaveAttribute("data-reference-hover", "");
+    await page.mouse.move(buttonX, buttonY, { steps: 8 });
+    await page.mouse.down();
+    await page.mouse.up();
     await expect(card.getByText(title)).toBeVisible();
     await expect(card.getByText(description)).toBeVisible();
     const request = server.requests.at(conversationRequests);

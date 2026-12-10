@@ -17,6 +17,11 @@ interface RustHoverSymbol {
   readonly kind: RustLookupKind | "code";
 }
 
+interface PointerPosition {
+  readonly x: number;
+  readonly y: number;
+}
+
 interface Hover {
   readonly symbol: RustHoverSymbol;
   readonly left: number;
@@ -54,6 +59,7 @@ export function useRustReferenceHover(
   const sourceRef = useRef<HTMLPreElement>(null);
   const cardRef = useRef<HTMLElement>(null);
   const leaveTimer = useRef<number | undefined>(undefined);
+  const pointerOrigin = useRef<PointerPosition | undefined>(undefined);
 
   useEffect(() => {
     if (!hover) return;
@@ -94,20 +100,33 @@ export function useRustReferenceHover(
     };
   }, []);
 
-  function cancelLeave() {
-    window.clearTimeout(leaveTimer.current);
-  }
   function dismiss() {
     cancelLeave();
     setHover(null);
   }
   function leave() {
-    if (!hover) return;
-    cancelLeave();
-    leaveTimer.current = window.setTimeout(() => setHover(null), LEAVE_MS);
+    if (!hover || leaveTimer.current !== undefined) return;
+    leaveTimer.current = window.setTimeout(() => {
+      leaveTimer.current = undefined;
+      setHover(null);
+    }, LEAVE_MS);
   }
 
-  function enter(target: EventTarget, pointer?: { x: number; y: number }) {
+  function cancelLeave() {
+    window.clearTimeout(leaveTimer.current);
+    leaveTimer.current = undefined;
+  }
+
+  function enter(target: EventTarget, pointer?: PointerPosition) {
+    if (
+      pointer &&
+      hover &&
+      response?.target === hover &&
+      isOnPathToCard(pointerOrigin.current, cardRef.current, hover.top !== undefined, pointer)
+    ) {
+      cancelLeave();
+      return;
+    }
     const row = target instanceof Element ? target.closest<HTMLElement>("[data-line]") : null;
     const editor = sourceRef.current?.closest(".file-editor__body");
     if (!row || !editor) {
@@ -134,8 +153,10 @@ export function useRustReferenceHover(
       hover?.symbol.name === symbol.name &&
       hover.symbol.line === symbol.line &&
       hover.symbol.kind === symbol.kind
-    )
+    ) {
+      if (pointer) pointerOrigin.current = pointer;
       return;
+    }
     const bounds = editor.getBoundingClientRect();
     const first = sourceRef.current?.querySelector(`[data-line="${symbol.line}"]`) ?? row;
     const last = sourceRef.current?.querySelector(`[data-line="${symbol.endLine}"]`) ?? row;
@@ -150,6 +171,7 @@ export function useRustReferenceHover(
     const left = Math.max(8, Math.min(pointer?.x ?? bounds.left + 8, bounds.right - width - 8));
     const fitsBelow =
       bounds.bottom - end >= CARD_HEIGHT || bounds.bottom - end >= start - bounds.top;
+    pointerOrigin.current = pointer;
     setHover({
       symbol,
       left,
@@ -257,7 +279,8 @@ export function RustReferenceCard({
       }}
       onFocus={hover.cancelLeave}
       onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) hover.leave();
+        const card = event.currentTarget;
+        if (!card.contains(event.relatedTarget) && !card.matches(":hover")) hover.leave();
       }}
     >
       {showReferences ? (
@@ -331,10 +354,29 @@ export function RustReferenceCard({
   );
 }
 
+/** Keep the active code target while the pointer crosses intervening rows toward the card. */
+function isOnPathToCard(
+  origin: PointerPosition | undefined,
+  card: HTMLElement | null,
+  cardBelow: boolean,
+  pointer: PointerPosition,
+): boolean {
+  if (!origin || !card) return false;
+  const bounds = card.getBoundingClientRect();
+  const edge = cardBelow ? bounds.top : bounds.bottom;
+  if (edge === origin.y) return false;
+
+  const progress = (pointer.y - origin.y) / (edge - origin.y);
+  if (progress <= 0 || progress > 1) return false;
+  const left = origin.x + (bounds.left - origin.x) * progress;
+  const right = origin.x + (bounds.right - origin.x) * progress;
+  return pointer.x >= left - 8 && pointer.x <= right + 8;
+}
+
 function rustSymbolAtPointer(
   row: HTMLElement,
   line: string,
-  pointer: { x: number; y: number },
+  pointer: PointerPosition,
 ): string | undefined {
   if (!/[A-Z]/.test(line)) return;
   const caret = document.caretRangeFromPoint(pointer.x, pointer.y);
