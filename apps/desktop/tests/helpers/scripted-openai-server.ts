@@ -9,6 +9,7 @@ export interface ScriptedChatMessage {
 export interface ScriptedChatRequest {
   readonly messages: readonly ScriptedChatMessage[];
   readonly toolNames: readonly string[];
+  readonly thinkingEnabled?: boolean;
 }
 
 /** One model reply: plain text, or a single tool call that pi runs before asking again. */
@@ -40,8 +41,12 @@ export async function startScriptedOpenAiServer(
       const payload = JSON.parse(body) as {
         messages?: { role: string; content: unknown }[];
         tools?: { function?: { name?: string } }[];
+        enable_thinking?: boolean;
       };
       const scripted: ScriptedChatRequest = {
+        ...(typeof payload.enable_thinking === "boolean"
+          ? { thinkingEnabled: payload.enable_thinking }
+          : {}),
         messages: (payload.messages ?? []).map((message) => ({
           role: message.role,
           content: contentText(message.content),

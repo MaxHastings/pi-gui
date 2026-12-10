@@ -12,12 +12,16 @@ import {
 } from "../helpers/electron-app";
 import { startScriptedOpenAiServer } from "../helpers/scripted-openai-server";
 
-test("uses the active conversation and hovered code to draft a suggestion", async ({}, info) => {
+test("drafts a suggestion from nearby code with thinking off", async ({}, info) => {
   const title = "Compare a composite index";
   const description = "Compare query plans before and after indexing the filter columns.";
   const historyPrompt = "Help support teams find active accounts quickly.";
   const historyReply = "Keep search fast while preserving the existing filters.";
   const threadTitle = "Improve account search";
+  let finishReply = () => {};
+  const finishAfter = new Promise<void>((resolve) => {
+    finishReply = resolve;
+  });
   let tsResponses = 0;
   const server = await startScriptedOpenAiServer(({ messages }) => {
     const content = messages.at(-1)?.content;
@@ -27,7 +31,7 @@ test("uses the active conversation and hovered code to draft a suggestion", asyn
       tsResponses += 1;
       return { text: tsResponses === 1 ? "invalid response" : "null" };
     }
-    return { text: JSON.stringify({ title, description }) };
+    return { text: JSON.stringify({ title, description }), finishAfter };
   });
 
   let app: DesktopHarness | undefined;
@@ -36,12 +40,19 @@ test("uses the active conversation and hovered code to draft a suggestion", asyn
     const agentDir = join(profile, "agent");
     const workspace = await makeWorkspace("code-suggestion");
     const query = "SELECT id FROM users WHERE active AND created_at > $1;";
-    await writeFile(join(workspace, "queries.sql"), `${query}\nSELECT id FROM audit_log;`);
+    await writeFile(
+      join(workspace, "queries.sql"),
+      `${query}\nSELECT id FROM audit_log;\n\n\n\nSELECT token FROM unrelated_table;`,
+    );
     await writeFile(join(workspace, "main.ts"), "export const enabled = true;");
     await seedAgentDir(agentDir, { withOpenAiAuth: false, withDefaultModel: false });
     await writeFile(
       join(agentDir, "settings.json"),
-      JSON.stringify({ defaultProvider: "scripted", defaultModel: "scripted" }),
+      JSON.stringify({
+        defaultProvider: "scripted",
+        defaultModel: "scripted",
+        defaultThinkingLevel: "high",
+      }),
     );
     await writeFile(
       join(agentDir, "models.json"),
@@ -51,7 +62,7 @@ test("uses the active conversation and hovered code to draft a suggestion", asyn
             baseUrl: server.baseUrl,
             api: "openai-completions",
             apiKey: "unused",
-            models: [{ id: "scripted" }],
+            models: [{ id: "scripted", reasoning: true, compat: { thinkingFormat: "qwen" } }],
           },
         },
       }),
@@ -70,6 +81,7 @@ test("uses the active conversation and hovered code to draft a suggestion", asyn
     await expect(page.locator(".timeline-item--assistant").getByText(historyReply)).toBeVisible();
     await expect(page.getByTestId("timeline-working")).toHaveCount(0);
     const conversationRequests = server.requests.length;
+    expect(server.requests.at(-1)?.thinkingEnabled).toBe(true);
     await composer.fill("Keep this draft.");
     await selectSidePanel(page, "Files");
     const tree = page.getByTestId("file-workbench-tree");
@@ -80,6 +92,7 @@ test("uses the active conversation and hovered code to draft a suggestion", asyn
     await tree.getByRole("button", { name: "queries.sql", exact: true }).click();
     await line.hover({ position: { x: 26, y: 6 } });
     await expect(getSuggestion).toBeVisible();
+    await expect(card.locator(".file-reference-card__source")).toHaveText(query);
     expect(server.requests).toHaveLength(conversationRequests);
     const rowBounds = await line.boundingBox();
     const buttonBounds = await getSuggestion.boundingBox();
@@ -97,16 +110,17 @@ test("uses the active conversation and hovered code to draft a suggestion", asyn
     await page.mouse.move(buttonX, buttonY, { steps: 8 });
     await page.mouse.down();
     await page.mouse.up();
+    await expect(card.getByRole("button", { name: "Getting suggestion…" })).toBeDisabled();
+    finishReply();
     await expect(card.getByText(title)).toBeVisible();
     await expect(card.getByText(description)).toBeVisible();
     const request = server.requests.at(conversationRequests);
     expect(request?.messages.at(-1)?.content).toContain(query);
-    expect(request?.messages.slice(-3, -1)).toEqual([
-      { role: "user", content: historyPrompt },
-      { role: "assistant", content: historyReply },
-    ]);
+    expect(request?.messages.map(({ role }) => role)).toEqual(["developer", "user"]);
+    expect(request?.messages.at(-1)?.content).not.toContain("unrelated_table");
+    expect(request?.thinkingEnabled).toBe(false);
     expect(request?.messages.at(-1)?.content).not.toContain("Keep this draft.");
-    expect(request?.messages.find(({ role }) => role === "system")?.content).toContain(
+    expect(request?.messages.find(({ role }) => role === "developer")?.content).toContain(
       "title and description strings",
     );
     expect(request?.toolNames).toEqual([]);
@@ -130,6 +144,7 @@ test("uses the active conversation and hovered code to draft a suggestion", asyn
     await expect(card.getByRole("button", { name: "Add to draft" })).toHaveCount(0);
     expect(server.requests.at(-1)?.messages.at(-1)?.content).toContain("export const enabled");
   } finally {
+    finishReply();
     try {
       await app?.close();
     } finally {

@@ -948,14 +948,16 @@ export class DesktopAppStore {
     }
     try {
       const response = await this.driver.generateCodeSuggestion(
-        target,
         workspace,
         prompt,
         { provider, modelId },
         signal,
       );
       if (signal.aborted) {
-        return { state: "unavailable", message: "The suggestion timed out. Try again." };
+        return {
+          state: "unavailable",
+          message: "The selected model didn’t finish the suggestion within 90 seconds.",
+        };
       }
       if (response === null) {
         return {

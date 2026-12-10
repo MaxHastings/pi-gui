@@ -8,6 +8,8 @@ import {
   type RustReferenceResult,
 } from "../../../contracts/rust-references";
 import type { CodeSuggestionResult, GetCodeSuggestion } from "../../../contracts/code-suggestion";
+import { HighlightedLine } from "../../ui/highlighted-line";
+import { extensionToLanguage } from "../../ui/syntax-highlight";
 import { fileNameFromPath } from "./file-workbench-state";
 
 interface RustHoverSymbol {
@@ -158,10 +160,16 @@ export function useRustReferenceHover(
       return;
     }
     const bounds = editor.getBoundingClientRect();
-    const first = sourceRef.current?.querySelector(`[data-line="${symbol.line}"]`) ?? row;
-    const last = sourceRef.current?.querySelector(`[data-line="${symbol.endLine}"]`) ?? row;
-    const start = first.getBoundingClientRect().top;
-    const end = last.getBoundingClientRect().bottom;
+    // Keep short declarations visible as a unit. For larger blocks, stay near the hovered row.
+    const spanIsSmall = symbol.endLine - symbol.line < 5;
+    const first = spanIsSmall
+      ? sourceRef.current?.querySelector(`[data-line="${symbol.line}"]`)
+      : row;
+    const last = spanIsSmall
+      ? sourceRef.current?.querySelector(`[data-line="${symbol.endLine}"]`)
+      : row;
+    const start = (first ?? row).getBoundingClientRect().top;
+    const end = (last ?? row).getBoundingClientRect().bottom;
     const width = Math.min(
       CARD_WIDTH,
       Math.max(MIN_CARD_WIDTH, bounds.width - 16),
@@ -230,6 +238,8 @@ export function RustReferenceCard({
   if (!popup) return null;
   const { symbol, left, top, bottom, width, result, failed } = popup;
   const codeLine = lines[symbol.line - 1] ?? "";
+  const codePreview = codeLine.trim().slice(0, 160);
+  const language = extensionToLanguage(path);
   const key = JSON.stringify([symbol.line, symbol.name, codeLine]);
   const current = request?.key === key ? request : undefined;
   const pending = current !== undefined && current.result === undefined;
@@ -283,34 +293,11 @@ export function RustReferenceCard({
         if (!card.contains(event.relatedTarget) && !card.matches(":hover")) hover.leave();
       }}
     >
-      {showReferences ? (
-        <header className="file-reference-card__header">
-          <strong>{symbol.name}</strong>
-          <span>
-            {symbol.kind === "definitions" ? "Struct declarations" : "Matches in other Rust files"}
-          </span>
-        </header>
-      ) : null}
-      {showReferences && failed ? <p role="status">Couldn’t look up matches.</p> : null}
-      {showReferences && !result && !failed ? <p role="status">Looking up matches…</p> : null}
-      {showReferences && result && !result.matches.length ? <p>No matches found.</p> : null}
-      {result?.matches.map((reference) => (
-        <button
-          key={`${reference.path}:${reference.line}`}
-          type="button"
-          className="file-reference-card__match"
-          onClick={() => {
-            hover.dismiss();
-            openReference(reference);
-          }}
-        >
-          <span title={reference.path}>
-            {fileNameFromPath(reference.path)}:{reference.line}
-          </span>
-          <code title={reference.snippet}>{reference.snippet}</code>
-        </button>
-      ))}
-      {showReferences && result?.limited ? <p>Showing a limited search.</p> : null}
+      <header className="file-reference-card__header">
+        <code className="file-reference-card__source">
+          {language ? <HighlightedLine content={codePreview} language={language} /> : codePreview}
+        </code>
+      </header>
       <section className="file-reference-card__suggestion" aria-label="Suggestion">
         {suggestion ? (
           <>
@@ -336,7 +323,7 @@ export function RustReferenceCard({
               type="button"
               className="file-reference-card__action"
               disabled={pending}
-              title="Use this thread’s history and the hovered code"
+              title="Use the hovered code and nearby lines"
               onClick={requestSuggestion}
             >
               {pending ? "Getting suggestion…" : "Get suggestion"}
@@ -350,6 +337,33 @@ export function RustReferenceCard({
           </>
         )}
       </section>
+      {showReferences ? (
+        <section className="file-reference-card__references">
+          <div className="file-reference-card__references-label">
+            {symbol.kind === "definitions" ? "Struct declarations" : "Matches in other Rust files"}
+          </div>
+          {failed ? <p role="status">Couldn’t look up matches.</p> : null}
+          {!result && !failed ? <p role="status">Looking up matches…</p> : null}
+          {result && !result.matches.length ? <p>No matches found.</p> : null}
+          {result?.matches.map((reference) => (
+            <button
+              key={`${reference.path}:${reference.line}`}
+              type="button"
+              className="file-reference-card__match"
+              onClick={() => {
+                hover.dismiss();
+                openReference(reference);
+              }}
+            >
+              <span title={reference.path}>
+                {fileNameFromPath(reference.path)}:{reference.line}
+              </span>
+              <code title={reference.snippet}>{reference.snippet}</code>
+            </button>
+          ))}
+          {result?.limited ? <p>Showing a limited search.</p> : null}
+        </section>
+      ) : null}
     </aside>
   );
 }

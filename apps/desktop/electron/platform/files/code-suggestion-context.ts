@@ -5,7 +5,7 @@ import type {
 } from "../../../contracts/code-suggestion";
 import { readWorkspaceFile } from "./app-store-files";
 
-const MAX_EXCERPT_CHARS = 3_200;
+const MAX_EXCERPT_CHARS = 1_600;
 
 interface Excerpt extends CodeLocation {
   readonly startLine: number;
@@ -19,7 +19,7 @@ export async function buildCodeSuggestionPrompt(
   const preview = await readWorkspaceFile(workspacePath, request.path);
   const lines = preview.content.split("\n");
   if (preview.binary || lines[request.line - 1] !== request.codeLine) return null;
-  const anchor = excerpt(lines, request, 8, Math.min(request.endLine, request.line + 22));
+  const anchor = excerpt(lines, request, 4, Math.min(request.endLine, request.line + 12));
   return JSON.stringify({
     anchor,
     endLine: request.endLine,

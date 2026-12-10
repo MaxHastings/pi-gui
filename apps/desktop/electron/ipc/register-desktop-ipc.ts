@@ -1177,7 +1177,7 @@ function registerWorkspaceFileIpc(
         };
       const controller = new AbortController();
       const abort = () => controller.abort();
-      const timeout = setTimeout(abort, 30_000);
+      const timeout = setTimeout(abort, 90_000);
       pendingSuggestions.add(contents);
       contents.once("destroyed", abort);
       contents.once("render-process-gone", abort);
