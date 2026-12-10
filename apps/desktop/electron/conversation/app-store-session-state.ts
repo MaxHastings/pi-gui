@@ -7,12 +7,13 @@ import type {
 } from "../../contracts/desktop-state";
 import { hasUnseenSessionUpdate, previewFromTranscript } from "../application/app-store-utils";
 import { NEW_THREAD_PLACEHOLDER_TITLE } from "./thread-title-constants";
+import type { RunMetrics } from "./app-store-timeline";
 
 export function applySessionEventState(
   state: DesktopAppState,
   event: SessionDriverEvent,
   transcriptCache: Map<string, readonly TranscriptMessage[]>,
-  runningSinceBySession: Map<string, string>,
+  runMetricsBySession: ReadonlyMap<string, RunMetrics>,
   lastViewedAtBySession: Map<string, string>,
 ): DesktopAppState {
   const key = sessionKey(event.sessionRef);
@@ -36,7 +37,7 @@ export function applySessionEventState(
                     status: statusForEvent(session.status, event),
                     transcript,
                     preview,
-                    runningSince: runningSinceBySession.get(key),
+                    runActivity: runMetricsBySession.get(key)?.activity,
                     lastViewedAt,
                   })
                 : session,
@@ -57,7 +58,7 @@ export function updateSessionRecord(
     readonly status?: SessionRecord["status"];
     readonly transcript: readonly TranscriptMessage[];
     readonly preview: string | undefined;
-    readonly runningSince: string | undefined;
+    readonly runActivity: SessionRecord["runActivity"];
     readonly lastViewedAt: string | undefined;
   },
 ): SessionRecord {
@@ -77,7 +78,7 @@ export function updateSessionRecord(
     archivedAt: options.snapshot?.archivedAt ?? session.archivedAt,
     preview: options.preview ?? options.snapshot?.preview ?? session.preview,
     status: nextStatus,
-    runningSince: options.runningSince,
+    runActivity: options.runActivity,
     hasUnseenUpdate: hasUnseenSessionUpdate(
       nextStatus,
       updatedAt,

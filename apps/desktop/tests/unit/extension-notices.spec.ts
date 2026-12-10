@@ -58,7 +58,6 @@ test("only error notices add a transcript row", () => {
     activeAssistantMessageBySession: new Map(),
     pendingAssistantMessageBySession: new Map(),
     extensionToolLabels: () => new Map(),
-    runningSinceBySession: new Map(),
     runMetricsBySession: new Map(),
   };
 

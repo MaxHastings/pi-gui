@@ -13,7 +13,7 @@ export interface ScriptedChatRequest {
 
 /** One model reply: plain text, or a single tool call that pi runs before asking again. */
 export type ScriptedReply =
-  | { readonly text: string }
+  | { readonly text: string; readonly finishAfter?: Promise<void> }
   | { readonly tool: string; readonly args: Readonly<Record<string, unknown>> };
 
 export interface ScriptedOpenAiServer {
@@ -27,7 +27,7 @@ export interface ScriptedOpenAiServer {
  * real pi agent loop runs real tools without a provider login.
  */
 export async function startScriptedOpenAiServer(
-  reply: (request: ScriptedChatRequest) => ScriptedReply,
+  reply: (request: ScriptedChatRequest) => ScriptedReply | Promise<ScriptedReply>,
 ): Promise<ScriptedOpenAiServer> {
   const requests: ScriptedChatRequest[] = [];
   let calls = 0;
@@ -51,39 +51,45 @@ export async function startScriptedOpenAiServer(
         ),
       };
       requests.push(scripted);
-      const next = reply(scripted);
-      response.writeHead(200, { "Content-Type": "text/event-stream" });
-      const chunk = (delta: unknown, finishReason: string | null) =>
-        response.write(
-          `data: ${JSON.stringify({
-            id: "scripted",
-            object: "chat.completion.chunk",
-            model: "scripted",
-            choices: [{ index: 0, delta, finish_reason: finishReason }],
-          })}\n\n`,
-        );
-      if ("tool" in next) {
-        calls += 1;
-        chunk(
-          {
-            role: "assistant",
-            tool_calls: [
+      Promise.resolve()
+        .then(() => reply(scripted))
+        .then(async (next) => {
+          if (response.destroyed) return;
+          response.writeHead(200, { "Content-Type": "text/event-stream" });
+          const chunk = (delta: unknown, finishReason: string | null) =>
+            response.write(
+              `data: ${JSON.stringify({
+                id: "scripted",
+                object: "chat.completion.chunk",
+                model: "scripted",
+                choices: [{ index: 0, delta, finish_reason: finishReason }],
+              })}\n\n`,
+            );
+          if ("tool" in next) {
+            calls += 1;
+            chunk(
               {
-                index: 0,
-                id: `scripted-call-${calls}`,
-                type: "function",
-                function: { name: next.tool, arguments: JSON.stringify(next.args) },
+                role: "assistant",
+                tool_calls: [
+                  {
+                    index: 0,
+                    id: `scripted-call-${calls}`,
+                    type: "function",
+                    function: { name: next.tool, arguments: JSON.stringify(next.args) },
+                  },
+                ],
               },
-            ],
-          },
-          null,
-        );
-        chunk({}, "tool_calls");
-      } else {
-        chunk({ role: "assistant", content: next.text }, null);
-        chunk({}, "stop");
-      }
-      response.end("data: [DONE]\n\n");
+              null,
+            );
+            chunk({}, "tool_calls");
+          } else {
+            chunk({ role: "assistant", content: next.text }, null);
+            await next.finishAfter;
+            chunk({}, "stop");
+          }
+          response.end("data: [DONE]\n\n");
+        })
+        .catch((error: unknown) => response.destroy(error instanceof Error ? error : undefined));
     });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));

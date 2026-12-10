@@ -34,8 +34,7 @@ export function buildDisplayTimelineItems(
   transcript: readonly TimelineTranscriptItem[],
   options: {
     readonly lastTurnRunning?: boolean;
-    /** When the running turn started; shown as elapsed time on the "Working" line. */
-    readonly runningSince?: string;
+    readonly runningLabel?: string;
     readonly turnChanges?: readonly TurnChangeSummary[];
   } = {},
 ): readonly DisplayTimelineItem[] {
@@ -115,7 +114,11 @@ export function buildDisplayTimelineItems(
     }
   }
   if (options.lastTurnRunning) {
-    result.push({ kind: "working", id: "working-indicator", startedAt: options.runningSince });
+    result.push({
+      kind: "working",
+      id: "working-indicator",
+      label: options.runningLabel ?? "Working…",
+    });
   }
   return result;
 }

@@ -19,7 +19,6 @@ function fixture() {
     activeAssistantMessageBySession: new Map(),
     pendingAssistantMessageBySession: new Map(),
     extensionToolLabels: () => new Map(),
-    runningSinceBySession: new Map(),
     runMetricsBySession: new Map(),
   };
   const send = (event: SessionDriverEvent) => applyTimelineEvent(transcript, event, state);
@@ -53,8 +52,11 @@ test("events that leave the transcript alone keep the same array", () => {
     request: { kind: "notify", requestId: "notify-1", message: "Saved", level: "info" },
   });
   h.send({ type: "assistantMessageEnded", sessionRef, timestamp });
-  // Running updates only start the run timer; the renderer draws the Working line.
+  // Running updates can change activity without creating a transcript row.
   h.send({ type: "sessionUpdated", sessionRef, timestamp, snapshot: runningSnapshot });
+  const activity = h.state.runMetricsBySession.get(key)?.activity;
+  appendAssistantDelta(h.transcript, h.state.activeAssistantMessageBySession, sessionRef, "");
+  h.send({ type: "assistantDelta", sessionRef, timestamp, text: "" });
   h.send({
     type: "sessionUpdated",
     sessionRef,
@@ -63,7 +65,8 @@ test("events that leave the transcript alone keep the same array", () => {
   });
 
   expect(h.transcript.get(key)).toBe(before);
-  expect(h.state.runningSinceBySession.get(key)).toBe(timestamp);
+  expect(h.state.runMetricsBySession.get(key)?.activity).toBe(activity);
+  expect(h.state.runMetricsBySession.get(key)?.startedAt).toBe(timestamp);
 });
 
 test("an unknown session gets no empty transcript entry from an event that adds nothing", () => {

@@ -32,12 +32,12 @@ test("a run sent after Stop times and counts from its own start", () => {
     activeAssistantMessageBySession: new Map(),
     pendingAssistantMessageBySession: new Map(),
     extensionToolLabels: () => new Map(),
-    runningSinceBySession: new Map(),
     runMetricsBySession: new Map(),
   };
   const apply = (event: SessionDriverEvent) => applyTimelineEvent(transcript, event, state);
 
   apply(sessionUpdated("2026-10-02T10:00:00.000Z", "running", "run-1"));
+  expect(state.runMetricsBySession.get(key)?.activity).toEqual({ response: "waiting", tools: [] });
   apply({
     type: "toolStarted",
     sessionRef,
@@ -47,11 +47,35 @@ test("a run sent after Stop times and counts from its own start", () => {
     input: { command: "sleep 30" },
   });
   apply(sessionUpdated("2026-10-02T10:00:05.000Z", "running", "run-1"));
-  expect(state.runningSinceBySession.get(key)).toBe("2026-10-02T10:00:00.000Z");
+  expect(state.runMetricsBySession.get(key)?.startedAt).toBe("2026-10-02T10:00:00.000Z");
+
+  apply({
+    type: "toolStarted",
+    sessionRef,
+    timestamp: "2026-10-02T10:00:05.000Z",
+    toolName: "read",
+    callId: "call-2",
+    input: { path: "example.txt" },
+  });
+  expect(state.runMetricsBySession.get(key)?.activity.tools.map((tool) => tool.name)).toEqual([
+    "bash",
+    "read",
+  ]);
+  apply({
+    type: "toolFinished",
+    sessionRef,
+    timestamp: "2026-10-02T10:00:05.000Z",
+    callId: "call-1",
+    success: false,
+  });
+  expect(state.runMetricsBySession.get(key)?.activity.tools.map((tool) => tool.name)).toEqual([
+    "read",
+  ]);
 
   // Stop settles the run with only an idle update.
   apply(sessionUpdated("2026-10-02T10:00:06.000Z", "idle"));
+  expect(state.runMetricsBySession.has(key)).toBe(false);
   apply(sessionUpdated("2026-10-02T10:05:00.000Z", "running", "run-2"));
-  expect(state.runningSinceBySession.get(key)).toBe("2026-10-02T10:05:00.000Z");
+  expect(state.runMetricsBySession.get(key)?.startedAt).toBe("2026-10-02T10:05:00.000Z");
   expect(state.runMetricsBySession.get(key)).toMatchObject({ runId: "run-2", toolCount: 0 });
 });

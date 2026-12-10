@@ -17,7 +17,6 @@ function fixture() {
     activeAssistantMessageBySession: new Map(),
     pendingAssistantMessageBySession: new Map(),
     extensionToolLabels: () => new Map(),
-    runningSinceBySession: new Map(),
     runMetricsBySession: new Map(),
   };
   const send = (event: SessionDriverEvent) => applyTimelineEvent(transcript, event, state);
@@ -33,6 +32,7 @@ test("persisted source identity attaches to its ended live row without replacing
   const h = fixture();
   h.state.runMetricsBySession.set(key, {
     startedAt: timestamp,
+    activity: { response: "streaming", tools: [] },
     toolCount: 3,
     searchCount: 1,
     fileCount: 2,

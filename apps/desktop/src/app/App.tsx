@@ -15,7 +15,7 @@ import { DesktopStartupSurface, toStartupSurfaceState } from "./desktop-recovery
 import { buildFileWorkbenchContexts } from "./file-workbench-contexts";
 import { canTogglePrimarySidebar } from "./app-shell-utils";
 import { useDesktopCommands } from "./use-desktop-commands";
-import { useRunningLabel } from "../features/conversation/hooks/use-running-label";
+import { runActivityLabel } from "../features/conversation/run-activity-label";
 import { useTimelineViewport } from "../features/conversation/hooks/use-timeline-viewport";
 import { buildDisplayTimelineItems } from "../features/conversation/timeline-turns";
 import { useTurnChanges } from "../features/conversation/hooks/use-turn-changes";
@@ -208,9 +208,7 @@ export default function App() {
   });
   const queuedComposerMessages = snapshot?.queuedComposerMessages ?? [];
   const editingQueuedMessageId = snapshot?.editingQueuedMessageId;
-  const runningLabel = useRunningLabel(
-    selectedSession?.status === "running" ? selectedSession.runningSince : undefined,
-  );
+  const runningLabel = runActivityLabel(selectedSession?.runActivity);
   const selectedSessionKey =
     selectedWorkspace && selectedSession ? `${selectedWorkspace.id}:${selectedSession.id}` : "";
   const workbenchTarget = useMemo(
@@ -291,10 +289,10 @@ export default function App() {
     () =>
       buildDisplayTimelineItems(pins.timeline, {
         lastTurnRunning: selectedSessionRunning,
-        runningSince: selectedSessionRunning ? selectedSession?.runningSince : undefined,
+        runningLabel,
         turnChanges: turnChanges.turns,
       }),
-    [pins.timeline, selectedSessionRunning, selectedSession?.runningSince, turnChanges.turns],
+    [pins.timeline, selectedSessionRunning, runningLabel, turnChanges.turns],
   );
   const viewport = useTimelineViewport({
     sessionKey: selectedSessionKey,

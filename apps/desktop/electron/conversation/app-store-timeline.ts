@@ -1,7 +1,7 @@
 import { isCardEntryItem, sessionKey } from "@pi-gui/session-driver";
 import type { SessionTranscriptItem, SessionTranscriptPin } from "@pi-gui/session-driver";
 import type { SessionDriverEvent, SessionQueuedMessage, SessionRef } from "@pi-gui/session-driver";
-import type { TranscriptMessage } from "../../contracts/desktop-state";
+import type { RunActivity, TranscriptMessage } from "../../contracts/desktop-state";
 import {
   extensionToolRowLabel,
   toolInputSummary,
@@ -29,6 +29,7 @@ export interface RunMetrics {
   readonly startedAt: string;
   /** The run these counts belong to; a Stop settles a run without runCompleted. */
   readonly runId?: string;
+  activity: RunActivity;
   toolCount: number;
   searchCount: number;
   fileCount: number;
@@ -36,7 +37,6 @@ export interface RunMetrics {
 
 interface TimelineRuntimeState {
   readonly runMetricsBySession: Map<string, RunMetrics>;
-  readonly runningSinceBySession: Map<string, string>;
   readonly activeAssistantMessageBySession: Map<string, string>;
   readonly pendingAssistantMessageBySession: Map<string, string>;
   /** Labels of the tools the session's folder extensions registered. */
@@ -126,6 +126,7 @@ export function appendAssistantDelta(
   sessionRef: SessionRef,
   text: string,
 ): void {
+  if (!text) return;
   const key = sessionKey(sessionRef);
   const transcript = [...(transcriptCache.get(key) ?? [])];
   const activeId = activeAssistantMessageBySession.get(key);
@@ -164,17 +165,19 @@ export function applyTimelineEvent(
   event: SessionDriverEvent,
   state: TimelineRuntimeState,
 ): void {
+  const key = sessionKey(event.sessionRef);
+  const currentMetrics = state.runMetricsBySession.get(key);
   if (event.type === "assistantDelta") {
+    if (event.text) setRunResponse(currentMetrics, "streaming");
     return;
   }
 
-  const key = sessionKey(event.sessionRef);
   const previous = transcriptCache.get(key);
   const transcript = [...(previous ?? [])];
-  const currentMetrics = state.runMetricsBySession.get(key);
 
   switch (event.type) {
     case "assistantMessageEnded": {
+      setRunResponse(currentMetrics, "working");
       const activeId = state.activeAssistantMessageBySession.get(key);
       if (activeId) state.pendingAssistantMessageBySession.set(key, activeId);
       else state.pendingAssistantMessageBySession.delete(key);
@@ -197,18 +200,16 @@ export function applyTimelineEvent(
       );
       break;
     case "sessionUpdated":
-      // A Stop publishes only idle, so a new run id (not a missing start) begins a new run.
-      if (
-        event.snapshot.status === "running" &&
-        event.snapshot.runningRunId &&
-        (!state.runningSinceBySession.has(key) ||
-          (currentMetrics?.runId !== undefined &&
-            currentMetrics.runId !== event.snapshot.runningRunId))
-      ) {
-        state.runningSinceBySession.set(key, event.timestamp);
+      if (event.snapshot.status !== "running") {
+        // Stop can settle with only an idle snapshot.
+        state.runMetricsBySession.delete(key);
+        return;
+      }
+      if (event.snapshot.runningRunId && currentMetrics?.runId !== event.snapshot.runningRunId) {
         state.runMetricsBySession.set(key, {
           startedAt: event.timestamp,
           runId: event.snapshot.runningRunId,
+          activity: { response: "waiting", tools: [] },
           toolCount: 0,
           searchCount: 0,
           fileCount: 0,
@@ -216,6 +217,7 @@ export function applyTimelineEvent(
       }
       break;
     case "queuedMessageStarted":
+      setRunResponse(currentMetrics, "waiting");
       state.pendingAssistantMessageBySession.delete(key);
       clearActiveAssistantMessage(state.activeAssistantMessageBySession, event.sessionRef);
       appendQueuedUserMessage(transcriptCache, event.sessionRef, event.message);
@@ -224,10 +226,17 @@ export function applyTimelineEvent(
       clearActiveAssistantMessage(state.activeAssistantMessageBySession, event.sessionRef);
       const metrics = currentMetrics ?? {
         startedAt: event.timestamp,
+        activity: { response: "working", tools: [] },
         toolCount: 0,
         searchCount: 0,
         fileCount: 0,
       };
+      if (!metrics.activity.tools.some((tool) => tool.callId === event.callId)) {
+        metrics.activity = {
+          response: "working",
+          tools: [...metrics.activity.tools, { callId: event.callId, name: event.toolName }],
+        };
+      }
       metrics.toolCount += 1;
       const extensionLabel = state.extensionToolLabels(event.sessionRef).get(event.toolName);
       // Extension and thread tools count as tools: their names say nothing about files or searches.
@@ -263,7 +272,13 @@ export function applyTimelineEvent(
         event.text ?? progressLabel(event.progress),
       );
       break;
-    case "toolFinished":
+    case "toolFinished": {
+      if (currentMetrics) {
+        const tools = currentMetrics.activity.tools.filter((tool) => tool.callId !== event.callId);
+        if (tools.length !== currentMetrics.activity.tools.length) {
+          currentMetrics.activity = { ...currentMetrics.activity, tools };
+        }
+      }
       upsertToolRow(
         transcript,
         event.callId,
@@ -275,6 +290,7 @@ export function applyTimelineEvent(
         event.output,
       );
       break;
+    }
     case "runCompleted": {
       const metrics = currentMetrics;
       clearRunState(key, event.sessionRef, state);
@@ -422,10 +438,15 @@ function upsertToolRow(
   transcript.push(next);
 }
 
+function setRunResponse(metrics: RunMetrics | undefined, response: RunActivity["response"]): void {
+  if (metrics && metrics.activity.response !== response) {
+    metrics.activity = { ...metrics.activity, response };
+  }
+}
+
 function clearRunState(key: string, sessionRef: SessionRef, state: TimelineRuntimeState): void {
   clearActiveAssistantMessage(state.activeAssistantMessageBySession, sessionRef);
   state.pendingAssistantMessageBySession.delete(key);
-  state.runningSinceBySession.delete(key);
   state.runMetricsBySession.delete(key);
 }
 

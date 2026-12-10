@@ -79,7 +79,6 @@ test("a live extension tool call uses its label and counts as a tool, not a file
     activeAssistantMessageBySession: new Map(),
     pendingAssistantMessageBySession: new Map(),
     extensionToolLabels: () => labels,
-    runningSinceBySession: new Map(),
     runMetricsBySession: new Map(),
   };
   applyTimelineEvent(

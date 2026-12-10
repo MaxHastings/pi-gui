@@ -2449,7 +2449,7 @@ export class DesktopAppStore {
         worktreeEntries,
         sessionsSnapshot.sessions,
         this.sessionState.transcriptCache,
-        this.sessionState.runningSinceBySession,
+        this.sessionState.runMetricsBySession,
         this.sessionState.sessionConfigBySession,
         this.sessionState.lastViewedAtBySession,
         this.sessionState.lastInteractedAtBySession,
@@ -2835,7 +2835,7 @@ export class DesktopAppStore {
     if (
       !selected ||
       selected.workspaceId !== workspaceId ||
-      this.sessionState.runningSinceBySession.has(sessionKey(selected))
+      this.sessionState.runMetricsBySession.has(sessionKey(selected))
     ) {
       return;
     }
@@ -3559,7 +3559,6 @@ export class DesktopAppStore {
 
       applyTimelineEvent(this.sessionState.transcriptCache, event, {
         runMetricsBySession: this.sessionState.runMetricsBySession,
-        runningSinceBySession: this.sessionState.runningSinceBySession,
         activeAssistantMessageBySession: this.sessionState.activeAssistantMessageBySession,
         pendingAssistantMessageBySession: this.sessionState.pendingAssistantMessageBySession,
         extensionToolLabels: (ref) =>
@@ -3569,7 +3568,7 @@ export class DesktopAppStore {
         this.state,
         event,
         this.sessionState.transcriptCache,
-        this.sessionState.runningSinceBySession,
+        this.sessionState.runMetricsBySession,
         this.sessionState.lastViewedAtBySession,
       );
       if (event.type === "toolFinished") {
@@ -4832,7 +4831,7 @@ export class DesktopAppStore {
                       : undefined,
                   transcript,
                   preview,
-                  runningSince: this.sessionState.runningSinceBySession.get(key),
+                  runActivity: this.sessionState.runMetricsBySession.get(key)?.activity,
                   lastViewedAt,
                 });
               }),

@@ -81,12 +81,12 @@ export interface TimelineTurnChanges {
 
 /**
  * A derived, view-only "Working" line kept at the bottom of the turn that is still running, so
- * it stays under the latest tool row or reply text. `startedAt` is when the run began.
+ * it stays under the latest tool row or reply text.
  */
 export interface TimelineWorkingIndicator {
   readonly kind: "working";
   readonly id: "working-indicator";
-  readonly startedAt?: string;
+  readonly label: string;
 }
 
 export type DisplayTimelineItem =

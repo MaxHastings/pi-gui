@@ -141,14 +141,18 @@ test("a keyed card updated long after its turn does not stretch that turn's mark
   expect(marker?.durationMs).toBe(60_000);
 });
 
-test("the working line follows the running turn's newest row and carries the run start", () => {
+test("the working line follows the running turn's newest row and shows the current activity", () => {
   const transcript = [message("u1", "user", 0), message("a1", "assistant", 2), tool("t1", 5)];
   const items = buildDisplayTimelineItems(transcript, {
     lastTurnRunning: true,
-    runningSince: at(1),
+    runningLabel: "Running bash…",
   });
   expect(items.map((item) => item.id)).toEqual(["u1", "a1", "t1", "working-indicator"]);
-  expect(items.at(-1)).toEqual({ kind: "working", id: "working-indicator", startedAt: at(1) });
+  expect(items.at(-1)).toEqual({
+    kind: "working",
+    id: "working-indicator",
+    label: "Running bash…",
+  });
 
   const grown = buildDisplayTimelineItems([...transcript, tool("t2", 8)], {
     lastTurnRunning: true,

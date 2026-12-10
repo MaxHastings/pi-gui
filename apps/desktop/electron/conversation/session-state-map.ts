@@ -60,7 +60,6 @@ export class SessionStateMap {
   readonly sessionSubscriptions = new Map<string, () => void>();
   readonly activeAssistantMessageBySession = new Map<string, string>();
   readonly pendingAssistantMessageBySession = new Map<string, string>();
-  readonly runningSinceBySession = new Map<string, string>();
   readonly runMetricsBySession = new Map<string, RunMetrics>();
   readonly sessionCommandsBySession = new Map<string, RuntimeCommandRecord[]>();
   readonly sessionUsageBySession = new Map<string, SessionUsageSnapshot>();
@@ -107,7 +106,6 @@ export class SessionStateMap {
       this.sessionSubscriptions,
       this.activeAssistantMessageBySession,
       this.pendingAssistantMessageBySession,
-      this.runningSinceBySession,
       this.runMetricsBySession,
       this.sessionCommandsBySession,
       this.sessionUsageBySession,
@@ -160,7 +158,6 @@ export class SessionStateMap {
     this.sessionSubscriptions.delete(key);
     this.activeAssistantMessageBySession.delete(key);
     this.pendingAssistantMessageBySession.delete(key);
-    this.runningSinceBySession.delete(key);
     this.runMetricsBySession.delete(key);
     this.composerDraftsBySession.delete(key);
     this.composerAttachmentsBySession.delete(key);

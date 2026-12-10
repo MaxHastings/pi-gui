@@ -25,6 +25,7 @@ import {
   isShownToolImageData,
   isToolImageBlock,
 } from "../../contracts/tool-output-images";
+import type { RunMetrics } from "../conversation/app-store-timeline";
 
 export const LEGACY_TRANSCRIPT_HISTORY_LIMIT = 180;
 
@@ -121,7 +122,7 @@ export function buildWorkspaceRecords(
   worktrees: readonly WorktreeCatalogEntry[],
   sessions: readonly SessionCatalogEntry[],
   transcriptCache: Map<string, readonly TranscriptMessage[]>,
-  runningSinceBySession: Map<string, string>,
+  runMetricsBySession: ReadonlyMap<string, RunMetrics>,
   sessionConfigBySession: Map<string, SessionConfig>,
   lastViewedAtBySession: Map<string, string>,
   lastInteractedAtBySession: Map<string, string>,
@@ -150,7 +151,7 @@ export function buildWorkspaceRecords(
           buildSessionRecord(
             session,
             transcriptCache,
-            runningSinceBySession,
+            runMetricsBySession,
             sessionConfigBySession,
             lastViewedAtBySession,
             lastInteractedAtBySession,
@@ -248,7 +249,7 @@ function linkedWorktreeBranchName(
 function buildSessionRecord(
   session: SessionCatalogEntry,
   transcriptCache: Map<string, readonly TranscriptMessage[]>,
-  runningSinceBySession: Map<string, string>,
+  runMetricsBySession: ReadonlyMap<string, RunMetrics>,
   sessionConfigBySession: Map<string, SessionConfig>,
   lastViewedAtBySession: Map<string, string>,
   lastInteractedAtBySession: Map<string, string>,
@@ -270,7 +271,7 @@ function buildSessionRecord(
     archivedAt: session.archivedAt,
     preview,
     status: session.status,
-    runningSince: runningSinceBySession.get(key),
+    runActivity: runMetricsBySession.get(key)?.activity,
     hasUnseenUpdate: hasUnseenSessionUpdate(
       session.status,
       session.updatedAt,

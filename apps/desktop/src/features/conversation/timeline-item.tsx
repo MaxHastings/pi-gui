@@ -15,7 +15,6 @@ import type { ScheduledTaskOrigin } from "../../../contracts/scheduled-tasks";
 import { parseCrossProjectMessage } from "../../../contracts/thread-message";
 import { extensionToolRowLabel } from "../../../contracts/tool-labels";
 import { useExtensionToolLabel } from "../extensions/extension-tool-labels";
-import { useRunningLabel } from "./hooks/use-running-label";
 import {
   AnnotationMarkers,
   type AnnotationMarker,
@@ -502,10 +501,9 @@ function TimelineTurnMarkerItem({ item }: { readonly item: TimelineTurnMarker })
 }
 
 function TimelineWorkingItem({ item }: { readonly item: TimelineWorkingIndicator }) {
-  const label = useRunningLabel(item.startedAt);
   return (
-    <div className="timeline-working" data-testid="timeline-working">
-      <span className="timeline-working__label">{label}</span>
+    <div className="timeline-working" data-testid="timeline-working" role="status">
+      <span className="timeline-working__label">{item.label}</span>
     </div>
   );
 }

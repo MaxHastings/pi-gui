@@ -11,6 +11,11 @@ import type {
 } from "@pi-gui/session-driver/runtime-types";
 import type { SessionSchemaInfo } from "@pi-gui/session-driver";
 export type { SessionSchemaInfo } from "@pi-gui/session-driver";
+export interface RunActivity {
+  readonly response: "waiting" | "streaming" | "working";
+  readonly tools: readonly { readonly callId: string; readonly name: string }[];
+}
+
 export type SessionStatus = "idle" | "running" | "failed";
 export type { SessionRole, TimelineToolCall, TranscriptMessage } from "./timeline-types";
 import type { TranscriptMessage } from "./timeline-types";
@@ -110,7 +115,7 @@ export interface SessionRecord {
   readonly archivedAt?: string;
   readonly preview: string;
   readonly status: SessionStatus;
-  readonly runningSince?: string;
+  readonly runActivity?: RunActivity;
   readonly hasUnseenUpdate: boolean;
   readonly config?: SessionConfig;
 }

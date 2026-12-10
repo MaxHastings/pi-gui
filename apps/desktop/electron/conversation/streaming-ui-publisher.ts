@@ -14,8 +14,7 @@ export const STREAMING_UI_PUBLISH_INTERVAL_MS = 50;
  * #93 CPU path after #114. Defer those two; flush immediately on discrete events.
  *
  * `trackedRunId` is the last observed `snapshot.runningRunId` for this session.
- * A new run id (Send after Stop) is not deferred. Do not pass
- * `runningSinceBySession.has` — user cancel never clears that map.
+ * A new run id (Send after Stop) is not deferred.
  */
 export function shouldDeferStreamingUiPublish(
   event: SessionDriverEvent,
