@@ -7,7 +7,11 @@ import {
 import type { PiDesktopApi } from "../../../contracts/ipc";
 import { trapDialogFocus } from "../../ui/dialog-focus";
 
-export function useSuggestionProjectGoal(api: PiDesktopApi, workspaceId: string) {
+export function useSuggestionProjectGoal(
+  api: PiDesktopApi,
+  workspaceId: string,
+  onSaved: () => void,
+) {
   const [goal, setGoal] = useState<SuggestionProjectGoal>();
   const [editorOpen, setEditorOpen] = useState(false);
   const [draft, setDraft] = useState("");
@@ -55,6 +59,7 @@ export function useSuggestionProjectGoal(api: PiDesktopApi, workspaceId: string)
         setGoal(value);
         setBusy(false);
         setEditorOpen(false);
+        onSaved();
       },
       (failure: unknown) => {
         setBusy(false);

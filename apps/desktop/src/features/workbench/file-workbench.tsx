@@ -108,6 +108,7 @@ export function FileWorkbench({
           setComposerDraft((draft) => (draft.trim() ? `${draft}\n\n${text}` : text));
           focusComposer();
         }}
+        onProjectGoalSaved={() => refresh({ force: true })}
         onActivate={(path) => onTabsChange((current) => activateFile(current, path))}
         onClose={(path) => onTabsChange((current) => closeFile(current, path))}
         onOpenReference={({ path, line }) =>
