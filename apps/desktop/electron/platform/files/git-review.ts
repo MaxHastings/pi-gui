@@ -88,6 +88,7 @@ export interface GitReviewSnapshot {
   readonly baseLabel: string;
   readonly headOid: string | null;
   readonly baseOid: string | null;
+  readonly canReviewLatestCommit?: boolean;
   readonly coverage: ReviewCoverage;
   readonly files: readonly GitReviewFile[];
 }
@@ -412,12 +413,29 @@ async function defaultBase(cwd: string): Promise<string | null> {
   const preferred = remoteHeads.find((line) => line.startsWith(`refs/remotes/${remote}/HEAD `));
   const chosen = preferred ?? (remoteHeads.length === 1 ? remoteHeads[0] : undefined);
   if (chosen) return chosen.slice(chosen.indexOf(" ") + 1).trim() || null;
-  if (!branch) return null;
-  return (
-    (
-      await gitText(cwd, ["rev-parse", "--symbolic-full-name", "@{upstream}"]).catch(() => "")
-    ).trim() || null
-  );
+  const upstream = branch
+    ? (
+        await gitText(cwd, ["rev-parse", "--symbolic-full-name", "@{upstream}"]).catch(() => "")
+      ).trim()
+    : "";
+  if (upstream) return upstream;
+
+  const heads = (await gitText(cwd, ["for-each-ref", "--format=%(refname)", "refs/heads"]))
+    .trim()
+    .split("\n")
+    .filter(Boolean);
+  const configured = (
+    await gitText(cwd, ["config", "--get", "init.defaultBranch"]).catch(() => "")
+  ).trim();
+  const conventional = heads.filter((ref) => /^refs\/heads\/(main|master|trunk)$/.test(ref));
+  const localDefault =
+    heads.find((ref) => ref === `refs/heads/${configured}`) ??
+    (conventional.length === 1 ? conventional[0] : undefined);
+  if (localDefault && localDefault !== `refs/heads/${branch}`) return localDefault;
+  // On the local default itself (or in a single-branch repository), show the latest
+  // commit against its first parent. Comparing the branch to itself would always be empty.
+  if ((localDefault || heads.length === 1) && (await resolveRevision(cwd, "HEAD^"))) return "HEAD^";
+  return null;
 }
 
 export async function createGitReview(
@@ -591,7 +609,7 @@ export async function createGitReview(
       return issue(
         "unavailable",
         "missing-base",
-        "No repository default or tracking branch is configured. Choose a base reference.",
+        "No comparison base could be selected. Enter a branch or commit in Base, or use Uncommitted for working changes.",
       );
     let baseOid = await resolveRevision(
       checkoutPath,
@@ -699,6 +717,12 @@ export async function createGitReview(
         ? partial(`Only the first ${MAX_FILES} changed files are included.`)
         : COMPLETE,
     ]);
+    const canReviewLatestCommit =
+      scope.kind === "branch" &&
+      !scope.baseRef &&
+      changes.length === 0 &&
+      baseRef !== "HEAD^" &&
+      Boolean(await resolveRevision(checkoutPath, `${headOid}^`));
     return {
       state: "available",
       checkoutPath,
@@ -706,7 +730,13 @@ export async function createGitReview(
         scope.kind === "turn"
           ? { kind: "turn", checkpointId: scope.checkpointId }
           : { kind: "branch", baseRef },
-      baseLabel: scope.kind === "turn" ? "Captured turn" : baseRef,
+      baseLabel:
+        scope.kind === "turn"
+          ? "Captured turn"
+          : baseRef === "HEAD^"
+            ? "Previous commit (HEAD^)"
+            : baseRef,
+      ...(canReviewLatestCommit ? { canReviewLatestCommit } : {}),
       headOid,
       baseOid,
       coverage,

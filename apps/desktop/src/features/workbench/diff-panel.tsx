@@ -542,15 +542,50 @@ export function DiffPanel({
               role="status"
             >
               <p>{result.message}</p>
-              <button className="button" type="button" onClick={refresh}>
-                Retry
-              </button>
+              {result.code === "checkpoint-incomplete" ? (
+                <button
+                  className="button"
+                  type="button"
+                  onClick={() =>
+                    onSelectionChange({
+                      ...selection,
+                      selectedPath: null,
+                      scope: { kind: "uncommitted" },
+                    })
+                  }
+                >
+                  Review uncommitted changes
+                </button>
+              ) : (
+                <button className="button" type="button" onClick={refresh}>
+                  Retry
+                </button>
+              )}
             </div>
           ) : result.files.length === 0 ? (
             <div className="diff-panel__empty">
-              {result.coverage.state === "partial"
-                ? "No changes in the captured files."
-                : "No changes"}
+              <div>
+                {result.coverage.state === "partial"
+                  ? "No changes in the captured files."
+                  : "No changes"}
+              </div>
+              {result.canReviewLatestCommit ? (
+                <p>
+                  <button
+                    className="button"
+                    type="button"
+                    onClick={() =>
+                      onSelectionChange({
+                        ...selection,
+                        selectedPath: null,
+                        scope: { kind: "branch", baseRef: "HEAD^" },
+                      })
+                    }
+                  >
+                    Review latest commit
+                  </button>
+                </p>
+              ) : null}
             </div>
           ) : !selectedFile ? (
             <div className="diff-panel__empty">

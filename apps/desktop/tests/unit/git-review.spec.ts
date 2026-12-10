@@ -254,6 +254,41 @@ test("pins branch merge-base and HEAD while excluding staged, unstaged, and untr
   });
 });
 
+test("uses the local default on feature branches and the previous commit on the local default", async () => {
+  const cwd = await repository();
+  const initial = (await git(cwd, "rev-parse", "HEAD")).trim();
+  await writeFile(join(cwd, "file.txt"), "local commit\n");
+  await git(cwd, "commit", "-am", "local commit");
+  expect(await createGitReview(cwd, { kind: "branch" })).toMatchObject({
+    state: "available",
+    scope: { kind: "branch", baseRef: "HEAD^" },
+    baseOid: initial,
+    files: [{ path: "file.txt" }],
+  });
+
+  const trunk = (await git(cwd, "rev-parse", "HEAD")).trim();
+  await git(cwd, "switch", "-c", "feature");
+  await writeFile(join(cwd, "file.txt"), "feature commit\n");
+  await git(cwd, "commit", "-am", "feature commit");
+  expect(await createGitReview(cwd, { kind: "branch" })).toMatchObject({
+    state: "available",
+    scope: { kind: "branch", baseRef: "refs/heads/trunk" },
+    baseOid: trunk,
+  });
+
+  await git(cwd, "branch", "main", "trunk");
+  await git(cwd, "config", "init.defaultBranch", "");
+  expect(await createGitReview(cwd, { kind: "branch" })).toMatchObject({
+    state: "unavailable",
+    code: "missing-base",
+  });
+  await git(cwd, "config", "init.defaultBranch", "trunk");
+  expect(await createGitReview(cwd, { kind: "branch" })).toMatchObject({
+    state: "available",
+    scope: { kind: "branch", baseRef: "refs/heads/trunk" },
+  });
+});
+
 test("uses configured remote HEAD and reports missing or unrelated branch bases", async () => {
   const cwd = await repository();
   expect(await createGitReview(cwd, { kind: "branch" })).toMatchObject({

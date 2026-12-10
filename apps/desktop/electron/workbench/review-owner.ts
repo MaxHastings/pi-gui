@@ -194,6 +194,7 @@ export class ReviewOwner {
         baseLabel: snapshot.baseLabel,
         headOid: snapshot.headOid,
         baseOid: snapshot.baseOid,
+        ...(snapshot.canReviewLatestCommit ? { canReviewLatestCommit: true } : {}),
         ...(capturedAt ? { capturedAt } : {}),
         coverage: snapshot.coverage,
         files: snapshot.files.map((file) => ({

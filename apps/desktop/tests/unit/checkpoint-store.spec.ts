@@ -86,6 +86,40 @@ function boundary(
   };
 }
 
+test("reports a missing Git checkout and captures after initialization", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "pi-checkpoint-no-git-"));
+  const workspace = join(directory, "source");
+  await mkdir(workspace);
+  await writeFile(join(workspace, "initial.txt"), "workspace before Git\n");
+  const store = new TurnCheckpointStore(join(directory, "app-data"), { timeoutMs: 10_000 });
+
+  const signal = new AbortController().signal;
+  const opening = boundary(workspace, "git-init", "opening");
+  await store.recordBoundary(opening, signal);
+  await git(workspace, ["init", "--template=", "--initial-branch=main"]);
+  await store.recordBoundary(boundary(workspace, "git-init", "closing"), signal);
+
+  expect(await store.list(opening.sessionRef)).toMatchObject([
+    {
+      before: { state: "unavailable", code: "git-worktree-required" },
+      after: { state: "available", fileCount: 1 },
+    },
+  ]);
+  const target = { target: opening.sessionRef, checkoutId: opening.workspace.workspaceId };
+  expect(await store.resolve({ ...target, checkpointId: "git-init" })).toMatchObject({
+    state: "unavailable",
+    code: "checkpoint-incomplete",
+    message: expect.stringContaining("Git was unavailable"),
+  });
+
+  await store.recordBoundary(boundary(workspace, "next-turn", "opening"), signal);
+  await writeFile(join(workspace, "initial.txt"), "workspace after Git\n");
+  await store.recordBoundary(boundary(workspace, "next-turn", "closing"), signal);
+  expect(await store.resolve({ ...target, checkpointId: "next-turn" })).toMatchObject({
+    state: "available",
+  });
+});
+
 test("captures raw bytes, modes, symlink targets and deletions without changing source Git state", async () => {
   const { directory, workspace, store } = await fixture();
   await writeFile(join(workspace, "raw.txt"), "base\n");

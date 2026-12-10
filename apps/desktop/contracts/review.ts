@@ -57,6 +57,7 @@ export interface AvailableReview {
   readonly baseLabel: string;
   readonly headOid: string | null;
   readonly baseOid: string | null;
+  readonly canReviewLatestCommit?: boolean;
   readonly capturedAt?: string;
   readonly files: readonly ReviewFileEntry[];
   readonly coverage: ReviewCoverage;

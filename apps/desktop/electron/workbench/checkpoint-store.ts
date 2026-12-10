@@ -1089,13 +1089,33 @@ function git(
       {
         cwd,
         // Keep normal global/system exclude configuration, but never inherited Git repository overrides.
-        env: isolatedGitEnvironment(extraEnv),
+        env: isolatedGitEnvironment({ LC_ALL: "C", ...extraEnv }),
         encoding: "buffer",
         signal,
         killSignal: "SIGKILL",
         maxBuffer: 16 * 1024 * 1024,
       },
-      (error, stdout) => (error ? reject(error) : accept(stdout)),
+      (error, stdout, stderr) => {
+        if (!error) {
+          accept(stdout);
+        } else if (
+          args[0] === "rev-parse" &&
+          args[1] === "--show-toplevel" &&
+          error.code === 128 &&
+          /^fatal: (not a git repository|this operation must be run in a work tree)/.test(
+            stderr.toString("utf8"),
+          )
+        ) {
+          reject(
+            new CaptureError(
+              "git-worktree-required",
+              "Git was unavailable for this capture. Start a new turn from a Git checkout to capture before and after changes.",
+            ),
+          );
+        } else {
+          reject(error);
+        }
+      },
     );
     child.stdin?.on("error", () => undefined);
     child.stdin?.end(input);

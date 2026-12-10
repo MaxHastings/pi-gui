@@ -138,6 +138,7 @@ test("Branch compares committed revisions and reports a missing base explicitly"
   await initGitRepo(workspacePath);
   await writeFile(join(workspacePath, "result.txt"), "base revision\n");
   await commitAllInGitRepo(workspacePath, "Baseline");
+  await git(workspacePath, "branch", "-M", "main");
   await git(workspacePath, "branch", "release-base");
   await git(workspacePath, "switch", "-c", "feature-review");
   await writeFile(join(workspacePath, "result.txt"), "committed feature revision\n");
@@ -146,6 +147,29 @@ test("Branch compares committed revisions and reports a missing base explicitly"
   await writeFile(join(workspacePath, "scratch.txt"), "untracked scratch\n");
   const { harness, window, panel } = await openReview(workspacePath);
   try {
+    await chooseReviewScope(window, "Branch");
+    await expect(window.getByLabel("Base branch", { exact: true })).toHaveAttribute(
+      "placeholder",
+      "refs/heads/main",
+    );
+
+    // A configured remote default can truthfully compare clean. The empty view can
+    // still show the newest commit without changing the Git configuration.
+    await git(workspacePath, "update-ref", "refs/remotes/origin/main", "HEAD");
+    await git(
+      workspacePath,
+      "symbolic-ref",
+      "refs/remotes/origin/HEAD",
+      "refs/remotes/origin/main",
+    );
+    await panel.getByRole("button", { name: "Refresh", exact: true }).click();
+    await panel.getByRole("button", { name: "Review latest commit", exact: true }).click();
+    await expect(await reviewComparisonIdentity(window)).toContainText("Previous commit");
+    await window.keyboard.press("Escape");
+    await expect(panel.getByRole("region", { name: "Diff", exact: true })).toContainText(
+      "committed feature revision",
+    );
+
     await chooseBranch(window, "release-base");
     await expect(await reviewComparisonIdentity(window)).toContainText("release-base");
     await window.keyboard.press("Escape");
