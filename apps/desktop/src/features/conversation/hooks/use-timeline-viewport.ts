@@ -407,6 +407,17 @@ export function useTimelineViewport({
     model.current.userIntent = 0;
     schedule();
   }, [schedule]);
+  const navigateToRow = useCallback(
+    (rowId: string) => {
+      const current = model.current;
+      if (!current.layout.some((row) => row.item.id === rowId)) return;
+      current.state = { kind: "reading", anchor: { rowId, offsetWithinRow: 0 } };
+      current.pendingNavigation = true;
+      current.userIntent = 0;
+      schedule();
+    },
+    [schedule],
+  );
   const navigateToElement = useCallback(
     (element: HTMLElement) => {
       const pane = paneRef.current;
@@ -433,6 +444,7 @@ export function useTimelineViewport({
     measureRow,
     savePosition,
     jumpToLatest,
+    navigateToRow,
     navigateToElement,
     setSearchMode,
   };

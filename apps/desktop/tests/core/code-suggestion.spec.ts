@@ -607,6 +607,20 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     await expect(suggestions).toHaveCount(0);
     await expect(composer).toBeVisible();
     await expect(page.getByTestId("timeline-working")).toBeVisible();
+    const activeWork = page.getByRole("button", {
+      name: `Working on ${step.outcome}`,
+      exact: true,
+    });
+    const buildRequest = page.locator(".timeline-item--user").filter({
+      hasText: "Implement the agreed next step only.",
+    });
+    const timeline = page.getByTestId("timeline-pane");
+    await timeline.evaluate((pane) => pane.scrollTo(0, 0));
+    await expect.poll(() => timeline.evaluate((pane) => pane.scrollTop)).toBe(0);
+    // The narrow Files dock overlays the right side of the thread.
+    await activeWork.click({ position: { x: 24, y: 14 } });
+    await expect.poll(() => timeline.evaluate((pane) => pane.scrollTop)).toBeGreaterThan(0);
+    await expect(buildRequest).toBeInViewport();
     const olderPassage = page
       .locator(".timeline-item--assistant")
       .getByText("Camera tuning", { exact: true });
@@ -622,6 +636,7 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     finishBuild();
     await expect(page.getByTestId("queued-composer-message")).toHaveCount(0);
     await expect(page.getByTestId("timeline-working")).toHaveCount(0);
+    await expect(activeWork).toHaveCount(0);
     await expect(page.locator(".timeline-item--assistant").getByText(buildReply)).toBeVisible();
     await expect(page.locator(".timeline-item--user")).toHaveCount(3);
     await expect(page.getByTestId("transcript")).toContainText(queuedText);

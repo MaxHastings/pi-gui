@@ -128,6 +128,7 @@ export function ConversationTimeline({
   return (
     <MessageSuggestionActionContext.Provider value={onSuggest}>
       <ExtensionToolLabelsContext.Provider value={extensionToolLabels}>
+        {running && <ActiveWorkRow transcript={transcript} onJump={viewport.navigateToRow} />}
         <div className="timeline-surface" ref={surfaceRef}>
           <div className="timeline-column">
             {threadSearch.isOpen ? (
@@ -218,6 +219,50 @@ export function ConversationTimeline({
         </div>
       </ExtensionToolLabelsContext.Provider>
     </MessageSuggestionActionContext.Provider>
+  );
+}
+
+function ActiveWorkRow({
+  transcript,
+  onJump,
+}: {
+  readonly transcript: readonly TimelineTranscriptItem[];
+  readonly onJump: (messageId: string) => void;
+}) {
+  let request: Extract<TimelineTranscriptItem, { kind: "message" }> | undefined;
+  for (let index = transcript.length - 1; index >= 0; index--) {
+    const item = transcript[index];
+    if (
+      item?.kind === "message" &&
+      item.role === "user" &&
+      !/^continue[.!]?$/i.test(item.text.trim())
+    ) {
+      request = item;
+      break;
+    }
+  }
+  if (!request) return null;
+
+  const text = request.text.trim();
+  const firstLine = text.split("\n", 1)[0]?.trim();
+  const fromSuggestion =
+    /^(Implement the agreed next step only\.|Investigate the agreed issue only\.|Complete this independent task in this checkout only\.)/.test(
+      text,
+    );
+  const outcome = fromSuggestion ? text.match(/^Outcome: (.+)$/m)?.[1]?.trim() : undefined;
+  const title = outcome || firstLine || "Current request";
+  const label = title.length > 120 ? `${title.slice(0, 119).trimEnd()}…` : title;
+  return (
+    <button
+      type="button"
+      className="thread-active-work"
+      title="Jump to the active request"
+      onClick={() => onJump(request.id)}
+    >
+      <span className="thread-active-work__spinner" aria-hidden="true" />
+      <span>Working on</span>
+      <strong>{label}</strong>
+    </button>
   );
 }
 

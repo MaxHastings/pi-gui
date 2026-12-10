@@ -158,6 +158,51 @@
   transform: rotate(-90deg);
 }
 
+.thread-active-work {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 32px;
+  padding: 5px 12px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--muted-strong);
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+}
+
+.thread-active-work:hover {
+  background: var(--surface-muted);
+}
+
+.thread-active-work strong {
+  overflow: hidden;
+  color: var(--text-strong);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.thread-active-work__spinner {
+  flex: none;
+  width: 11px;
+  height: 11px;
+  border: 2px solid var(--border-heavy);
+  border-top-color: var(--status-running);
+  border-radius: var(--radius-pill);
+  animation: session-row-spin 900ms linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .thread-active-work__spinner {
+    animation: none;
+  }
+}
+
 .conversation--composer {
   position: relative;
   display: grid;
