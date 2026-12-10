@@ -13,7 +13,7 @@ import {
 import { startScriptedOpenAiServer } from "../helpers/scripted-openai-server";
 
 test("drafts a suggestion from nearby code with thinking off", async ({}, info) => {
-  const title = "Compare a composite index";
+  const title = "Spot full table scans";
   const description = "Compare query plans before and after indexing the filter columns.";
   const historyPrompt = "Help support teams find active accounts quickly.";
   const historyReply = "Keep search fast while preserving the existing filters.";
@@ -120,9 +120,10 @@ test("drafts a suggestion from nearby code with thinking off", async ({}, info) 
     expect(request?.messages.at(-1)?.content).not.toContain("unrelated_table");
     expect(request?.thinkingEnabled).toBe(false);
     expect(request?.messages.at(-1)?.content).not.toContain("Keep this draft.");
-    expect(request?.messages.find(({ role }) => role === "developer")?.content).toContain(
-      "title and description strings",
-    );
+    const instructions = request?.messages.find(({ role }) => role === "developer")?.content;
+    expect(instructions).toContain("Return only JSON with title");
+    expect(instructions).toContain("Lead the title with the outcome");
+    expect(instructions).toContain("propose a smaller complete experiment or return null");
     expect(request?.toolNames).toEqual([]);
     await page.screenshot({ path: info.outputPath("suggestion.png") });
 
