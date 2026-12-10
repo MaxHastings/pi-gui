@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
 import {
   createNamedThread,
   getDesktopState,
@@ -6,6 +6,18 @@ import {
   makeUserDataDir,
   makeWorkspace,
 } from "../helpers/electron-app";
+
+async function expectCenteredIcon(button: Locator): Promise<void> {
+  const offset = await button.evaluate((element) => {
+    const outer = element.getBoundingClientRect();
+    const icon = element.querySelector("svg")!.getBoundingClientRect();
+    return Math.hypot(
+      outer.left + outer.width / 2 - icon.left - icon.width / 2,
+      outer.top + outer.height / 2 - icon.top - icon.height / 2,
+    );
+  });
+  expect(offset).toBeLessThan(0.5);
+}
 
 test("archives a hovered thread into a restorable sidebar section", async () => {
   const userDataDir = await makeUserDataDir("pi-app-user-data-");
@@ -32,6 +44,8 @@ test("archives a hovered thread into a restorable sidebar section", async () => 
     await expect(timeLabel).toHaveCSS("opacity", "1");
 
     await activeRow.hover();
+    await expectCenteredIcon(activeRow.getByLabel("Pin Thread two"));
+    await expectCenteredIcon(archiveButton);
     await archiveButton.click();
     await expect(window.locator(".chat-header__title")).toHaveText("Thread one");
     const archivedGroup = window.locator(".archived-thread-group");
@@ -60,6 +74,7 @@ test("archives a hovered thread into a restorable sidebar section", async () => 
       .first();
     const restoreButton = archivedRow.getByLabel("Restore Thread two");
     await archivedRow.hover();
+    await expectCenteredIcon(restoreButton);
     await restoreButton.click();
 
     await expect(
