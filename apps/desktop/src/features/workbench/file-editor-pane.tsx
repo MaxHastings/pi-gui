@@ -3,7 +3,7 @@ import type { WorkspaceRecord, WorktreeRecord } from "../../../contracts/desktop
 import type { PiDesktopApi, WorkspaceFilePreview } from "../../../contracts/ipc";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { CloseIcon, CopyIcon, WorktreeIcon } from "../../ui/icons";
+import { CheckIcon, CloseIcon, CopyIcon, WorktreeIcon } from "../../ui/icons";
 import { HighlightedLine } from "../../ui/highlighted-line";
 import { MAX_HIGHLIGHTED_LINES, extensionToLanguage } from "../../ui/syntax-highlight";
 import {
@@ -162,21 +162,14 @@ export function FileEditorPane({
                 View source
               </button>
             ) : null}
-            <button
-              aria-label="Copy file"
-              className="icon-button"
-              disabled={!preview || preview.binary || Boolean(viewerError)}
-              type="button"
-              onClick={() => {
-                if (preview && !preview.binary) {
-                  void navigator.clipboard.writeText(preview.content).catch((error: unknown) => {
-                    console.error("[renderer] copy file failed", error);
-                  });
-                }
-              }}
-            >
-              <CopyIcon />
-            </button>
+            <FileCopyButton
+              key={activePath}
+              preview={
+                preview?.path === activePath && !preview.binary && !viewerLoading && !viewerError
+                  ? preview
+                  : null
+              }
+            />
             <button
               className="file-workbench__mode"
               disabled={!activePath}
@@ -235,6 +228,60 @@ export function FileEditorPane({
         })}
       </div>
     </section>
+  );
+}
+
+function FileCopyButton({ preview }: { readonly preview: WorkspaceFilePreview | null }) {
+  const [status, setStatus] = useState<{ readonly kind: "copying" | "copied" | "failed" } | null>(
+    null,
+  );
+  useEffect(() => {
+    if (!status || status.kind === "copying") return;
+    const timer = window.setTimeout(() => setStatus(null), 2200);
+    return () => window.clearTimeout(timer);
+  }, [status]);
+
+  const copyLabel = preview?.truncated ? "Copy file preview" : "Copy file";
+  const copied = status?.kind === "copied";
+  const feedback = copied
+    ? preview?.truncated
+      ? "Preview copied"
+      : "Copied"
+    : status?.kind === "failed"
+      ? "Couldn’t copy"
+      : "";
+
+  const copy = () => {
+    if (!preview || status?.kind === "copying") return;
+    setStatus({ kind: "copying" });
+    Promise.resolve()
+      .then(() => navigator.clipboard.writeText(preview.content))
+      .then(
+        () => setStatus({ kind: "copied" }),
+        (error: unknown) => {
+          console.error("[renderer] copy file failed", error);
+          setStatus({ kind: "failed" });
+        },
+      );
+  };
+
+  return (
+    <span className="file-editor__copy">
+      <button
+        aria-label={copyLabel}
+        aria-disabled={status?.kind === "copying" || undefined}
+        className="icon-button"
+        disabled={!preview}
+        title={copyLabel}
+        type="button"
+        onClick={copy}
+      >
+        {copied ? <CheckIcon /> : <CopyIcon />}
+      </button>
+      <span className="file-editor__copy-status" role="status">
+        {feedback}
+      </span>
+    </span>
   );
 }
 

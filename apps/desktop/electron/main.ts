@@ -494,17 +494,29 @@ function createWindow(): BrowserWindow {
     },
   });
 
-  window.webContents.on("context-menu", (_event, { hasImageContents, x, y }) => {
-    if (!hasImageContents) return;
-    Menu.buildFromTemplate([
-      {
-        label: "Copy Image",
-        click: () => {
-          if (!window.isDestroyed()) window.webContents.copyImageAt(x, y);
-        },
-      },
-    ]).popup({ window });
-  });
+  window.webContents.on(
+    "context-menu",
+    (_event, { editFlags, hasImageContents, selectionText, x, y }) => {
+      const items: MenuItemConstructorOptions[] = [];
+      if (editFlags.canCopy && selectionText) {
+        items.push({
+          label: "Copy",
+          click: () => {
+            if (!window.isDestroyed()) window.webContents.copy();
+          },
+        });
+      }
+      if (hasImageContents) {
+        items.push({
+          label: "Copy Image",
+          click: () => {
+            if (!window.isDestroyed()) window.webContents.copyImageAt(x, y);
+          },
+        });
+      }
+      if (items.length) Menu.buildFromTemplate(items).popup({ window });
+    },
+  );
   window.webContents.setWindowOpenHandler(({ url }) => {
     if (!isInAppNavigationUrl(url)) {
       openExternalWebUrl(url);

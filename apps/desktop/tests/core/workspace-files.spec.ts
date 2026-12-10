@@ -1,6 +1,6 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import {
   createNamedThread,
   launchDesktop,
@@ -31,6 +31,48 @@ async function expectConversationFileExplorerSplit(window: Page): Promise<void> 
   expect(editorBox.x + editorBox.width).toBeLessThanOrEqual(explorerBox.x + 2);
   expect(Math.abs(editorBox.y - explorerBox.y)).toBeLessThan(8);
   await expect(window.locator(".diff-panel")).toHaveCount(0);
+}
+
+async function expectFileCopyFeedback(window: Page, editor: Locator): Promise<void> {
+  type PendingCopy = { readonly text: string; readonly complete: (succeeds: boolean) => void };
+  type ClipboardFixture = typeof globalThis & { pendingCopy?: PendingCopy };
+  await window.evaluate(() => {
+    const state = globalThis as ClipboardFixture;
+    navigator.clipboard.writeText = (text) =>
+      new Promise<void>((resolve, reject) => {
+        state.pendingCopy = {
+          text,
+          complete: (succeeds) => {
+            delete state.pendingCopy;
+            if (succeeds) resolve();
+            else reject(new Error("Clipboard denied"));
+          },
+        };
+      });
+  });
+
+  const copyFile = editor.getByRole("button", { name: "Copy file", exact: true });
+  const status = editor.getByRole("status");
+  const pendingText = () =>
+    window.evaluate(() => (globalThis as ClipboardFixture).pendingCopy?.text);
+  const complete = (succeeds: boolean) =>
+    window.evaluate(
+      (allowed) => (globalThis as ClipboardFixture).pendingCopy?.complete(allowed),
+      succeeds,
+    );
+
+  await copyFile.click();
+  await expect.poll(pendingText).toBe("export const ready = true;\n");
+  await expect(status).toBeEmpty();
+  await complete(true);
+  await expect(status).toHaveText("Copied");
+
+  await copyFile.click();
+  await expect.poll(pendingText).toBe("export const ready = true;\n");
+  await expect(status).toBeEmpty();
+  await complete(false);
+  await expect(status).toHaveText("Couldn’t copy");
+  await expect(status).toBeEmpty();
 }
 
 test("Files workbench puts the explorer to the right of an open file pane", async () => {
@@ -112,6 +154,33 @@ test("Files workbench puts the explorer to the right of an open file pane", asyn
     await expect(editor.getByTestId("file-workbench-tab")).toHaveCount(1);
     await expect(breadcrumb.locator('[aria-current="page"]')).toHaveText("app.ts");
     await expect(editor.getByTestId("file-workbench-preview")).toContainText("export const ready");
+    await expectFileCopyFeedback(window, editor);
+
+    // Observe the native menu without changing the user's clipboard in the core lane.
+    await harness.electronApp.evaluate(({ Menu }) => {
+      const state = globalThis as typeof globalThis & { contextLabels: readonly string[] };
+      state.contextLabels = [];
+      Menu.prototype.popup = function (this: InstanceType<typeof Menu>) {
+        state.contextLabels = this.items.map((item) => item.label);
+      };
+    });
+    const firstLine = editor.getByTestId("file-workbench-preview").locator('[data-line="1"]');
+    await firstLine.evaluate((line) => {
+      const range = document.createRange();
+      range.selectNodeContents(line);
+      const selection = document.getSelection()!;
+      selection.removeAllRanges();
+      selection.addRange(range);
+    });
+    await firstLine.click({ button: "right", position: { x: 12, y: 8 } });
+    await expect
+      .poll(() =>
+        harness.electronApp.evaluate(
+          () =>
+            (globalThis as typeof globalThis & { contextLabels: readonly string[] }).contextLabels,
+        ),
+      )
+      .toEqual(["Copy"]);
   } finally {
     await harness.close();
   }

@@ -89,6 +89,7 @@ export function FileWorkbench({
       data-testid="file-workbench"
     >
       <FileEditorPane
+        key={workspace.id}
         api={api}
         tabs={tabs}
         worktree={worktree}

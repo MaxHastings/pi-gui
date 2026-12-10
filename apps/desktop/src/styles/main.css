@@ -296,6 +296,30 @@
   flex: 0 0 auto;
 }
 
+.file-editor__copy {
+  position: relative;
+  display: inline-flex;
+}
+
+.file-editor__copy-status {
+  position: absolute;
+  inset-inline-end: 0;
+  top: calc(100% + 4px);
+  z-index: 2;
+  pointer-events: none;
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+.file-editor__copy-status:not(:empty) {
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow-md);
+}
+
 .file-editor__breadcrumb {
   display: flex;
   flex-wrap: wrap;
