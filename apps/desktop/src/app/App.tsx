@@ -1397,7 +1397,7 @@ export default function App() {
                       onTabsChange={workbench.setFiles}
                       setComposerDraft={setComposerDraft}
                       focusComposer={focusComposer}
-                      sessionStatus={selectedSession.status}
+                      session={selectedSession}
                       tabs={workbench.view.files.tabs}
                       worktree={filesWorktree}
                       workspace={filesWorkspace}

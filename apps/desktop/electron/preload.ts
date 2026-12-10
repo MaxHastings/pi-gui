@@ -599,6 +599,14 @@ contextBridge.exposeInMainWorld("piApp", {
     ipcRenderer.invoke(desktopIpc.getCodeSuggestion, request) as ReturnType<
       PiDesktopApi["getCodeSuggestion"]
     >,
+  planCodeSuggestion: (request: Parameters<PiDesktopApi["planCodeSuggestion"]>[0]) =>
+    ipcRenderer.invoke(desktopIpc.planCodeSuggestion, request) as ReturnType<
+      PiDesktopApi["planCodeSuggestion"]
+    >,
+  buildCodeSuggestion: (request: Parameters<PiDesktopApi["buildCodeSuggestion"]>[0]) =>
+    ipcRenderer.invoke(desktopIpc.buildCodeSuggestion, request) as ReturnType<
+      PiDesktopApi["buildCodeSuggestion"]
+    >,
   getSuggestionProjectGoal: (workspaceId: string) =>
     ipcRenderer.invoke(desktopIpc.getSuggestionProjectGoal, workspaceId) as ReturnType<
       PiDesktopApi["getSuggestionProjectGoal"]

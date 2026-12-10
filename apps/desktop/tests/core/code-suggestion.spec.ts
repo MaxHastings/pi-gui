@@ -35,10 +35,46 @@ test("offers scoped suggestions from nearby code and the project goal", async ({
   const finishAfter = new Promise<void>((resolve) => {
     finishReply = resolve;
   });
+  const firstQuestion = "What should the first step deliver?";
+  const firstAnswer = "Let support filter accounts by last activity.";
+  const otherAnswer = "Show each account’s last activity in search.";
+  const secondQuestion = "Which time range should support start with?";
+  const secondAnswer = "Show accounts active in the last seven days.";
+  const step = {
+    outcome: "Find accounts active this week",
+    work: "Add a seven-day activity filter to account search.",
+    verify: "Check that an older account is excluded and a recent one appears.",
+  };
+  const buildReply = "I received the agreed next step in this thread.";
+  let planFailures = 0;
   let pythonResponses = 0;
   const server = await startScriptedOpenAiServer(({ messages }) => {
     const content = messages.at(-1)?.content;
     if (content === historyPrompt) return { text: historyReply };
+    if (typeof content === "string" && content.startsWith("Implement the agreed next step only.")) {
+      return { text: buildReply };
+    }
+    if (typeof content === "string" && content.startsWith('{"context":')) {
+      if (content.includes(secondAnswer)) return { text: JSON.stringify({ state: "ready", step }) };
+      if (content.includes(firstAnswer)) {
+        planFailures += 1;
+        if (planFailures === 1) return { text: "malformed response" };
+        return {
+          text: JSON.stringify({
+            state: "question",
+            question: secondQuestion,
+            options: [secondAnswer, "Show accounts active in the last thirty days."],
+          }),
+        };
+      }
+      return {
+        text: JSON.stringify({
+          state: "question",
+          question: firstQuestion,
+          options: [firstAnswer, otherAnswer, "Show a weekly activity count."],
+        }),
+      };
+    }
     if (typeof content !== "string" || !content.startsWith('{"anchor":')) return { text: "Test" };
     if (content.includes('"path":"main.py"')) {
       pythonResponses += 1;
@@ -275,6 +311,44 @@ test("offers scoped suggestions from nearby code and the project goal", async ({
     expect(shortcutRequest).toContain('"anchor":{"path":"main.py","line":3');
     await page.keyboard.press("Escape");
     await expect(card).toHaveCount(0);
+
+    await tree.getByRole("button", { name: "queries.sql", exact: true }).click();
+    await line.hover({ position: { x: 26, y: 6 } });
+    await getSuggestion.click();
+    await scopePicker.getByRole("button", { name: "Big" }).click();
+    await card.getByRole("button", { name: "Work through this" }).click();
+    const workflow = card.getByRole("region", { name: "Plan this suggestion" });
+    await expect(workflow.getByRole("heading", { name: firstQuestion })).toBeFocused();
+    await expect(workflow.locator(".file-reference-card__choices button")).toHaveCount(3);
+    await expect(page.locator(".timeline-item--user")).toHaveCount(1);
+    await workflow.getByRole("button", { name: firstAnswer }).click();
+    await expect(workflow.getByRole("alert")).toContainText("Couldn’t get the next step");
+    await workflow.getByRole("button", { name: "Retry" }).click();
+    await expect(workflow.getByRole("heading", { name: secondQuestion })).toBeFocused();
+    await expect(workflow.getByRole("heading", { name: firstQuestion })).toHaveCount(0);
+    await workflow.getByRole("button", { name: secondAnswer }).click();
+    await expect(workflow.getByRole("heading", { name: step.outcome })).toBeFocused();
+    await expect(workflow).toContainText(step.verify);
+    await expect(page.locator(".timeline-item--user")).toHaveCount(1);
+    const planningRequest = server.requests.at(-1);
+    expect(planningRequest?.toolNames).toEqual([]);
+    const planningContent = planningRequest?.messages.at(-1)?.content;
+    expect(planningContent).toContain(firstAnswer);
+    expect(planningContent).toContain(secondAnswer);
+    expect(planningContent).toContain(projectGoal);
+    expect(planningContent).not.toContain(otherAnswer);
+    expect(planningContent).not.toContain(historyReply);
+    await page.screenshot({ path: info.outputPath("suggestion-ready.png") });
+    const keptDraft = await composer.inputValue();
+    await workflow.getByRole("button", { name: "Build this step" }).click();
+    await expect(page.locator(".timeline-item--assistant").getByText(buildReply)).toBeVisible();
+    await expect(page.locator(".timeline-item--user")).toHaveCount(2);
+    await expect(composer).toHaveValue(keptDraft);
+    const buildContent = server.requests.at(-1)?.messages.at(-1)?.content;
+    expect(buildContent).toContain("Starting point: queries.sql:1");
+    expect(buildContent).toContain(secondAnswer);
+    expect(buildContent).toContain(step.verify);
+    expect(buildContent).not.toContain(keptDraft);
   } finally {
     finishReply();
     try {

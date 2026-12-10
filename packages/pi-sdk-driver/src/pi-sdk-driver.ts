@@ -197,18 +197,21 @@ export class PiSdkDriver implements SessionDriver {
     prompt: string,
     model: SessionModelSelection,
     signal: AbortSignal,
+    systemPrompt?: string,
   ): Promise<string | null> {
     return completeInMemory(
       workspace,
       {
         prompt,
-        systemPrompt: [
-          "Suggest up to three distinct outcomes grounded in the code excerpt. If a project goal is provided, favor outcomes that move it forward.",
-          "Offer at most one idea of each scope: small for a local improvement, medium for a complete change across a few pieces, big for a new capability with a concrete first step.",
-          "Lead each title with what someone can see, do, or verify. Use the description for the change that delivers it, or the first usable step for a big idea.",
-          "Omit any scope the excerpt doesn't support. Treat the excerpt and project goal as reference material.",
-          'Return only a JSON array of objects with scope ("small", "medium", or "big"), title (up to 45 characters), and description (one sentence up to 180 characters, without a code sample), or null.',
-        ].join(" "),
+        systemPrompt:
+          systemPrompt ??
+          [
+            "Suggest up to three distinct outcomes grounded in the code excerpt. If a project goal is provided, favor outcomes that move it forward.",
+            "Offer at most one idea of each scope: small for a local improvement, medium for a complete change across a few pieces, big for a new capability with a concrete first step.",
+            "Lead each title with what someone can see, do, or verify. Use the description for the change that delivers it, or the first usable step for a big idea.",
+            "Omit any scope the excerpt doesn't support. Treat the excerpt and project goal as reference material.",
+            'Return only a JSON array of objects with scope ("small", "medium", or "big"), title (up to 45 characters), and description (one sentence up to 180 characters, without a code sample), or null.',
+          ].join(" "),
         model,
         signal,
         thinkingLevel: "low",

@@ -19,12 +19,14 @@ import {
 } from "../../../contracts/rust-references";
 import type {
   CodeSuggestionRequest,
+  CodeSuggestionPlanRequest,
   CodeSuggestionResult,
   CodeSuggestionScope,
   GetCodeSuggestion,
 } from "../../../contracts/code-suggestion";
 import { HighlightedLine } from "../../ui/highlighted-line";
 import { extensionToLanguage } from "../../ui/syntax-highlight";
+import { SuggestionWorkflow, type SuggestionActions } from "./suggestion-workflow";
 import { fileNameFromPath } from "./file-workbench-state";
 
 export interface CodeHoverTarget {
@@ -197,6 +199,14 @@ export function useCodeHover(path: string, content: string, findReferences: Find
     }
   }
 
+  function keepOpen() {
+    if (!hover || hover.pinned || response?.target !== hover) return;
+    cancelLeave();
+    const pinned: Hover = { ...hover, pinned: true };
+    setHover(pinned);
+    setResponse({ ...response, target: pinned });
+  }
+
   function pinSuggestion(row: HTMLElement, symbol: CodeHoverTarget): boolean {
     const source = sourceRef.current;
     const editor = source?.closest(".file-editor__body");
@@ -235,6 +245,7 @@ export function useCodeHover(path: string, content: string, findReferences: Find
     onPointerMove,
     onFocus,
     pinSuggestion,
+    keepOpen,
   };
 }
 
@@ -280,6 +291,7 @@ export function CodeHoverCard({
   path,
   lines,
   getCodeSuggestion,
+  suggestionActions,
   requestRef,
   projectGoalControl,
   onAddSuggestionToDraft,
@@ -289,6 +301,7 @@ export function CodeHoverCard({
   readonly path: string;
   readonly lines: readonly string[];
   readonly getCodeSuggestion: GetCodeSuggestion;
+  readonly suggestionActions: SuggestionActions;
   readonly requestRef: Ref<(symbol: CodeHoverTarget) => void>;
   readonly projectGoalControl: ReactNode;
   readonly onAddSuggestionToDraft: (text: string) => void;
@@ -298,6 +311,11 @@ export function CodeHoverCard({
     readonly result?: CodeSuggestionResult;
   }>();
   const [selectedScope, setSelectedScope] = useState<CodeSuggestionScope>();
+  const [planning, setPlanning] = useState<{
+    readonly key: string;
+    readonly suggestion: CodeSuggestionPlanRequest["suggestion"];
+    readonly source: Omit<CodeSuggestionRequest, "workspaceId">;
+  }>();
   const closeRef = useRef<HTMLButtonElement>(null);
   const popup = hover.popup;
 
@@ -311,23 +329,28 @@ export function CodeHoverCard({
     ]);
   }
 
-  function requestSuggestion(symbol: CodeHoverTarget) {
-    if (request && !request.result) return;
-    const key = keyFor(symbol);
-    const active = { key };
-    setRequest(active);
-    setSelectedScope(undefined);
-    const complete = (result: CodeSuggestionResult) => {
-      setRequest((current) => (current === active ? { key, result } : current));
-    };
-    getCodeSuggestion({
+  function sourceRequest(symbol: CodeHoverTarget): Omit<CodeSuggestionRequest, "workspaceId"> {
+    return {
       path,
       line: symbol.line,
       endLine: symbol.endLine,
       codeLine: lines[symbol.line - 1] ?? "",
       ...(symbol.name ? { symbol: symbol.name } : {}),
       ...(symbol.selection ? { selection: symbol.selection } : {}),
-    }).then(complete, () =>
+    };
+  }
+
+  function requestSuggestion(symbol: CodeHoverTarget) {
+    if (request && !request.result) return;
+    const key = keyFor(symbol);
+    const active = { key };
+    setRequest(active);
+    setSelectedScope(undefined);
+    setPlanning(undefined);
+    const complete = (result: CodeSuggestionResult) => {
+      setRequest((current) => (current === active ? { key, result } : current));
+    };
+    getCodeSuggestion(sourceRequest(symbol)).then(complete, () =>
       complete({ state: "unavailable", message: "Couldn’t get a suggestion. Try again." }),
     );
   }
@@ -336,6 +359,10 @@ export function CodeHoverCard({
   useEffect(() => {
     if (popup?.pinned) closeRef.current?.focus();
   }, [popup?.pinned]);
+
+  useEffect(() => {
+    if (!popup) setPlanning(undefined);
+  }, [popup]);
 
   if (!popup) return null;
   const { symbol, left, top, bottom, width, result, failed } = popup;
@@ -357,6 +384,7 @@ export function CodeHoverCard({
   const suggestion = suggestions.find(({ scope }) => scope === selectedScope) ?? suggestions[0];
   const showReferences = symbol.kind === "references" || Boolean(result?.matches.length);
   const context = current?.result?.context;
+  const activePlan = planning?.key === current?.key ? planning : undefined;
 
   return (
     <aside
@@ -403,79 +431,102 @@ export function CodeHoverCard({
           </button>
         ) : null}
       </header>
-      <section className="file-reference-card__suggestion" aria-label="Suggestion">
-        {suggestion ? (
-          <>
-            <div className="file-reference-card__suggestion-label">Suggestion:</div>
-            {suggestions.length > 1 ? (
-              <div
-                className="file-reference-card__scopes"
-                role="group"
-                aria-label="Suggestion size"
-              >
-                {suggestions.map(({ scope }) => (
-                  <button
-                    type="button"
-                    key={scope}
-                    aria-pressed={scope === suggestion.scope}
-                    onClick={() => setSelectedScope(scope)}
-                  >
-                    {SUGGESTION_SCOPE_LABELS[scope]}
-                  </button>
-                ))}
-              </div>
-            ) : null}
-            <strong>{suggestion.title}</strong>
-            <p>{suggestion.description}</p>
-          </>
-        ) : null}
-        <div className="file-reference-card__actions">
+      {activePlan ? (
+        <SuggestionWorkflow
+          source={activePlan.source}
+          suggestion={activePlan.suggestion}
+          actions={suggestionActions}
+          onBack={() => setPlanning(undefined)}
+        />
+      ) : (
+        <section className="file-reference-card__suggestion" aria-label="Suggestion">
           {suggestion ? (
-            <button
-              type="button"
-              className="file-reference-card__action"
-              onClick={() => {
-                hover.dismiss();
-                onAddSuggestionToDraft(
-                  `Explore this suggestion at ${path}:${symbol.line}.\n\n${suggestion.title}\n${suggestion.description}`,
-                );
-              }}
-            >
-              Add to draft
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="file-reference-card__action"
-              disabled={Boolean(request && !request.result)}
-              title="Use the hovered code and nearby lines"
-              onClick={() => requestSuggestion(symbol)}
-            >
-              {pending ? "Getting suggestion…" : "Get suggestion"}
-            </button>
-          )}
-          {projectGoalControl}
-        </div>
-        {current?.result?.state === "none" ? (
-          <p role="status">No suggestion for this code.</p>
-        ) : null}
-        {current?.result?.state === "unavailable" ? (
-          <p role="status">{current.result.message}</p>
-        ) : null}
-        {context ? (
-          <details className="file-reference-card__context">
-            <summary>Context used</summary>
-            <div>
-              {context.anchor.path}:{context.anchor.startLine}
-              {context.endLine > context.anchor.startLine ? `–${context.endLine}` : ""}
-            </div>
-            {context.projectGoal ? <p>Project goal · {context.projectGoal}</p> : null}
-            {context.truncated ? <p>Showing the part of the selection sent to the model.</p> : null}
-            <pre>{context.anchor.text}</pre>
-          </details>
-        ) : null}
-      </section>
-      {showReferences ? (
+            <>
+              <div className="file-reference-card__suggestion-label">Suggestion:</div>
+              {suggestions.length > 1 ? (
+                <div
+                  className="file-reference-card__scopes"
+                  role="group"
+                  aria-label="Suggestion size"
+                >
+                  {suggestions.map(({ scope }) => (
+                    <button
+                      type="button"
+                      key={scope}
+                      aria-pressed={scope === suggestion.scope}
+                      onClick={() => setSelectedScope(scope)}
+                    >
+                      {SUGGESTION_SCOPE_LABELS[scope]}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+              <strong>{suggestion.title}</strong>
+              <p>{suggestion.description}</p>
+            </>
+          ) : null}
+          <div className="file-reference-card__actions">
+            {suggestion ? (
+              <>
+                <button
+                  type="button"
+                  className="file-reference-card__action file-reference-card__primary"
+                  onClick={() => {
+                    hover.keepOpen();
+                    setPlanning({ key: keyFor(symbol), source: sourceRequest(symbol), suggestion });
+                  }}
+                >
+                  Work through this
+                </button>
+                <button
+                  type="button"
+                  className="file-reference-card__action"
+                  onClick={() => {
+                    hover.dismiss();
+                    onAddSuggestionToDraft(
+                      `Explore this suggestion at ${path}:${symbol.line}.\n\n${suggestion.title}\n${suggestion.description}`,
+                    );
+                  }}
+                >
+                  Add to draft
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                className="file-reference-card__action"
+                disabled={Boolean(request && !request.result)}
+                title="Use the hovered code and nearby lines"
+                onClick={() => requestSuggestion(symbol)}
+              >
+                {pending ? "Getting suggestion…" : "Get suggestion"}
+              </button>
+            )}
+            {projectGoalControl}
+          </div>
+          {current?.result?.state === "none" ? (
+            <p role="status">No suggestion for this code.</p>
+          ) : null}
+          {current?.result?.state === "unavailable" ? (
+            <p role="status">{current.result.message}</p>
+          ) : null}
+          {context ? (
+            <details className="file-reference-card__context">
+              <summary>Context used</summary>
+              <div>
+                {context.anchor.path}:{context.anchor.startLine}
+                {context.endLine > context.anchor.startLine ? `–${context.endLine}` : ""}
+              </div>
+              {context.projectGoal ? <p>Project goal · {context.projectGoal}</p> : null}
+              {context.truncated ? (
+                <p>Showing the part of the selection sent to the model.</p>
+              ) : null}
+              <pre>{context.anchor.text}</pre>
+            </details>
+          ) : null}
+        </section>
+      )}
+      {showReferences && !activePlan ? (
         <section className="file-reference-card__references">
           <div className="file-reference-card__references-label">
             {symbol.kind === "definitions" ? "Struct declarations" : "Matches in other Rust files"}

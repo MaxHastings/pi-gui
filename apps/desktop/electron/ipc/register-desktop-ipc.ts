@@ -17,7 +17,12 @@ import {
   type CustomProviderProbeResult,
 } from "../../contracts/ipc";
 import {
+  CODE_SUGGESTION_SCOPES,
   MAX_PROJECT_GOAL_LENGTH,
+  MAX_SUGGESTION_STEP_LENGTH,
+  type CodeSuggestionPlanRequest,
+  type CodeSuggestionRequest,
+  type SuggestionBuildStep,
   type CodeSuggestionResult,
 } from "../../contracts/code-suggestion";
 import type { DesktopAppStore } from "../application/app-store";
@@ -101,6 +106,8 @@ type WorkspaceOwner = Pick<
   | "getWorkspacePath"
   | "getWorkspaceRecords"
   | "getCodeSuggestion"
+  | "planCodeSuggestion"
+  | "buildCodeSuggestion"
   | "getSuggestionProjectGoal"
   | "saveSuggestionProjectGoal"
 >;
@@ -1171,78 +1178,59 @@ function registerWorkspaceFileIpc(
     },
   );
   const pendingSuggestions = new WeakSet<Electron.WebContents>();
-  mainFrameHandler(windows)(
-    desktopIpc.getCodeSuggestion,
-    (raw) => {
-      const input = expectRecord(raw, "code suggestion request");
-      const path = expectNonEmptyString(input.path, "path");
-      const line = input.line;
-      const workspaceId = expectNonEmptyString(input.workspaceId, "workspaceId");
-      const endLine = input.endLine;
-      const codeLine = expectString(input.codeLine, "codeLine");
-      const symbol = input.symbol === undefined ? undefined : expectString(input.symbol, "symbol");
-      const selection =
-        input.selection === undefined ? undefined : expectRecord(input.selection, "code selection");
-      let columns: { startColumn: number; endColumn: number } | undefined;
-      if (selection) {
-        const { startColumn, endColumn } = selection;
-        if (
-          typeof startColumn !== "number" ||
-          !Number.isSafeInteger(startColumn) ||
-          startColumn < 0 ||
-          typeof endColumn !== "number" ||
-          !Number.isSafeInteger(endColumn) ||
-          endColumn < 0 ||
-          (line === endLine && endColumn <= startColumn)
-        ) {
-          throw new Error("Invalid code selection.");
-        }
-        columns = { startColumn, endColumn };
-      }
-      if (
-        path.length > 4096 ||
-        typeof line !== "number" ||
-        !Number.isSafeInteger(line) ||
-        line < 1 ||
-        typeof endLine !== "number" ||
-        !Number.isSafeInteger(endLine) ||
-        endLine < line ||
-        codeLine.length > 10_000 ||
-        (symbol?.length ?? 0) > 128
-      )
-        throw new Error("Invalid code suggestion request.");
+  const completeSuggestion = async <T>(
+    contents: Electron.WebContents,
+    complete: (target: SessionRef, signal: AbortSignal) => Promise<T>,
+  ): Promise<T | Extract<CodeSuggestionResult, { state: "unavailable" }>> => {
+    const target = windows.targetForSender(contents);
+    if (!target) return { state: "unavailable", message: "Open a thread to get a suggestion." };
+    if (pendingSuggestions.has(contents))
       return {
-        path,
-        line,
-        workspaceId,
-        endLine,
-        codeLine,
-        ...(symbol ? { symbol } : {}),
-        ...(columns ? { selection: columns } : {}),
+        state: "unavailable",
+        message: "A suggestion is already loading. Try again shortly.",
       };
-    },
-    async (input, { contents }): Promise<CodeSuggestionResult> => {
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    const timeout = setTimeout(abort, 90_000);
+    pendingSuggestions.add(contents);
+    contents.once("destroyed", abort);
+    contents.once("render-process-gone", abort);
+    try {
+      return await complete(target, controller.signal);
+    } finally {
+      clearTimeout(timeout);
+      contents.removeListener("destroyed", abort);
+      contents.removeListener("render-process-gone", abort);
+      pendingSuggestions.delete(contents);
+    }
+  };
+  const handleSuggestion = mainFrameHandler(windows);
+  handleSuggestion(
+    desktopIpc.getCodeSuggestion,
+    expectCodeSuggestionSource,
+    (input, { contents }) =>
+      completeSuggestion(contents, (target, signal) =>
+        workspace.getCodeSuggestion(target, input, signal),
+      ),
+  );
+  handleSuggestion(
+    desktopIpc.planCodeSuggestion,
+    expectSuggestionPlanRequest,
+    (input, { contents }) =>
+      completeSuggestion(contents, (target, signal) =>
+        workspace.planCodeSuggestion(target, input, signal),
+      ),
+  );
+  handleSuggestion(
+    desktopIpc.buildCodeSuggestion,
+    (raw) => ({
+      ...expectSuggestionPlanRequest(raw),
+      step: expectSuggestionBuildStep(expectRecord(raw, "suggestion build").step),
+    }),
+    (input, { contents }) => {
       const target = windows.targetForSender(contents);
-      if (!target) return { state: "unavailable", message: "Open a thread to get a suggestion." };
-      if (pendingSuggestions.has(contents))
-        return {
-          state: "unavailable",
-          message: "A suggestion is already loading. Try again shortly.",
-        };
-      const controller = new AbortController();
-      const abort = () => controller.abort();
-      const timeout = setTimeout(abort, 90_000);
-      pendingSuggestions.add(contents);
-      contents.once("destroyed", abort);
-      contents.once("render-process-gone", abort);
-      try {
-        return await workspace.getCodeSuggestion(target, input, controller.signal);
-      } finally {
-        clearTimeout(timeout);
-        contents.removeListener("destroyed", abort);
-        contents.removeListener("render-process-gone", abort);
-        pendingSuggestions.delete(contents);
-      }
+      if (!target) throw new Error("Open a thread to build this step.");
+      return workspace.buildCodeSuggestion(target, input);
     },
   );
   mainFrameHandler(windows)(
@@ -1336,4 +1324,95 @@ async function openOwnedFileInFinder(
     throw new Error(`Unknown ${kind}: ${requestedPath}`);
   }
   await shell.openPath(path.dirname(resolvedPath));
+}
+
+function expectCodeSuggestionSource(raw: unknown): CodeSuggestionRequest {
+  const input = expectRecord(raw, "code suggestion request");
+  const path = expectNonEmptyString(input.path, "path");
+  const line = input.line;
+  const workspaceId = expectNonEmptyString(input.workspaceId, "workspaceId");
+  const endLine = input.endLine;
+  const codeLine = expectString(input.codeLine, "codeLine");
+  const symbol = input.symbol === undefined ? undefined : expectString(input.symbol, "symbol");
+  const selection =
+    input.selection === undefined ? undefined : expectRecord(input.selection, "code selection");
+  let columns: { startColumn: number; endColumn: number } | undefined;
+  if (selection) {
+    const { startColumn, endColumn } = selection;
+    if (
+      typeof startColumn !== "number" ||
+      !Number.isSafeInteger(startColumn) ||
+      startColumn < 0 ||
+      typeof endColumn !== "number" ||
+      !Number.isSafeInteger(endColumn) ||
+      endColumn < 0 ||
+      (line === endLine && endColumn <= startColumn)
+    ) {
+      throw new Error("Invalid code selection.");
+    }
+    columns = { startColumn, endColumn };
+  }
+  if (
+    path.length > 4096 ||
+    typeof line !== "number" ||
+    !Number.isSafeInteger(line) ||
+    line < 1 ||
+    typeof endLine !== "number" ||
+    !Number.isSafeInteger(endLine) ||
+    endLine < line ||
+    codeLine.length > 10_000 ||
+    (symbol?.length ?? 0) > 128
+  )
+    throw new Error("Invalid code suggestion request.");
+  return {
+    path,
+    line,
+    workspaceId,
+    endLine,
+    codeLine,
+    ...(symbol ? { symbol } : {}),
+    ...(columns ? { selection: columns } : {}),
+  };
+}
+
+function expectSuggestionText(raw: unknown, field: string, maxLength = 150): string {
+  const value = expectNonEmptyString(raw, field).trim();
+  if (!value || value.length > maxLength || /[\r\n]/.test(value)) {
+    throw new Error(`Invalid suggestion ${field}.`);
+  }
+  return value;
+}
+
+function expectSuggestionPlanRequest(raw: unknown): CodeSuggestionPlanRequest {
+  const input = expectRecord(raw, "suggestion plan");
+  const idea = expectRecord(input.suggestion, "suggestion");
+  const scope = CODE_SUGGESTION_SCOPES.find((scope) => scope === idea.scope);
+  if (!scope || !Array.isArray(input.choices) || input.choices.length > 60) {
+    throw new Error("Invalid suggestion plan.");
+  }
+  return {
+    sessionId: expectNonEmptyString(input.sessionId, "sessionId"),
+    source: expectCodeSuggestionSource(input.source),
+    suggestion: {
+      scope,
+      title: expectSuggestionText(idea.title, "title", 90),
+      description: expectSuggestionText(idea.description, "description", 320),
+    },
+    choices: (input.choices as unknown[]).map((raw) => {
+      const choice = expectRecord(raw, "suggestion choice");
+      return {
+        question: expectSuggestionText(choice.question, "question"),
+        answer: expectSuggestionText(choice.answer, "answer"),
+      };
+    }),
+  };
+}
+
+function expectSuggestionBuildStep(raw: unknown): SuggestionBuildStep {
+  const step = expectRecord(raw, "suggestion step");
+  return {
+    outcome: expectSuggestionText(step.outcome, "outcome", MAX_SUGGESTION_STEP_LENGTH),
+    work: expectSuggestionText(step.work, "work", MAX_SUGGESTION_STEP_LENGTH),
+    verify: expectSuggestionText(step.verify, "verify", MAX_SUGGESTION_STEP_LENGTH),
+  };
 }

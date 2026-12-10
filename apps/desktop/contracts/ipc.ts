@@ -1,4 +1,7 @@
 import type {
+  BuildCodeSuggestionRequest,
+  CodeSuggestionPlanRequest,
+  CodeSuggestionPlanResult,
   CodeSuggestionRequest,
   CodeSuggestionResult,
   SaveSuggestionProjectGoal,
@@ -239,6 +242,8 @@ export const desktopIpc = {
   listWorkspaceFiles: "pi-gui:list-workspace-files",
   findRustReferences: "pi-gui:find-rust-references",
   getCodeSuggestion: "pi-gui:get-code-suggestion",
+  planCodeSuggestion: "pi-gui:plan-code-suggestion",
+  buildCodeSuggestion: "pi-gui:build-code-suggestion",
   getSuggestionProjectGoal: "pi-gui:get-suggestion-project-goal",
   saveSuggestionProjectGoal: "pi-gui:save-suggestion-project-goal",
   readWorkspaceFile: "pi-gui:read-workspace-file",
@@ -932,6 +937,8 @@ export interface PiDesktopApi {
   ): Promise<string[]>;
   readWorkspaceFile(workspaceId: string, filePath: string): Promise<WorkspaceFilePreview>;
   getCodeSuggestion(request: CodeSuggestionRequest): Promise<CodeSuggestionResult>;
+  planCodeSuggestion(request: CodeSuggestionPlanRequest): Promise<CodeSuggestionPlanResult>;
+  buildCodeSuggestion(request: BuildCodeSuggestionRequest): Promise<string | null>;
   getSuggestionProjectGoal(workspaceId: string): Promise<SuggestionProjectGoal>;
   saveSuggestionProjectGoal(input: SaveSuggestionProjectGoal): Promise<SuggestionProjectGoal>;
   findRustReferences(

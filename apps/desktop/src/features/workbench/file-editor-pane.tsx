@@ -1,3 +1,4 @@
+import type { SuggestionActions } from "./suggestion-workflow";
 import type { GetCodeSuggestion } from "../../../contracts/code-suggestion";
 import {
   useCallback,
@@ -37,6 +38,7 @@ import {
 interface FileEditorPaneProps {
   readonly api: PiDesktopApi;
   readonly workspace: WorkspaceRecord;
+  readonly sessionId: string;
   readonly worktree: WorktreeRecord | undefined;
   readonly tabs: FileWorkbenchTabs;
   readonly onActivate: (path: string) => void;
@@ -72,6 +74,7 @@ const FILE_MARKDOWN_PLUGINS = [remarkGfm];
 export function FileEditorPane({
   api,
   workspace,
+  sessionId,
   worktree,
   tabs,
   onActivate,
@@ -87,6 +90,20 @@ export function FileEditorPane({
   );
   const getCodeSuggestion: GetCodeSuggestion = (request) =>
     api.getCodeSuggestion({ ...request, workspaceId: workspace.id });
+  const suggestionActions: SuggestionActions = {
+    plan: (request) =>
+      api.planCodeSuggestion({
+        ...request,
+        sessionId,
+        source: { ...request.source, workspaceId: workspace.id },
+      }),
+    build: (request) =>
+      api.buildCodeSuggestion({
+        ...request,
+        sessionId,
+        source: { ...request.source, workspaceId: workspace.id },
+      }),
+  };
   const projectGoal = useSuggestionProjectGoal(api, workspace.id, onProjectGoalSaved);
   const activePath = tabs.active;
   const lineMark = tabs.line;
@@ -309,6 +326,7 @@ export function FileEditorPane({
           showSource,
           findReferences,
           getCodeSuggestion,
+          suggestionActions,
           requestSuggestion,
           projectGoalControl: projectGoal.control,
           onAddSuggestionToDraft,
@@ -364,6 +382,7 @@ function renderEditorBody({
   showSource,
   findReferences,
   getCodeSuggestion,
+  suggestionActions,
   requestSuggestion,
   projectGoalControl,
   onAddSuggestionToDraft,
@@ -379,6 +398,7 @@ function renderEditorBody({
   readonly showSource: boolean;
   readonly findReferences: FindRustReferences;
   readonly getCodeSuggestion: GetCodeSuggestion;
+  readonly suggestionActions: SuggestionActions;
   readonly requestSuggestion: Ref<() => void>;
   readonly projectGoalControl: ReactNode;
   readonly onAddSuggestionToDraft: (text: string) => void;
@@ -418,6 +438,7 @@ function renderEditorBody({
           path={activePath}
           findReferences={findReferences}
           getCodeSuggestion={getCodeSuggestion}
+          suggestionActions={suggestionActions}
           requestSuggestion={requestSuggestion}
           projectGoalControl={projectGoalControl}
           onAddSuggestionToDraft={onAddSuggestionToDraft}
@@ -452,6 +473,7 @@ function SourceView({
   lineMark,
   findReferences,
   getCodeSuggestion,
+  suggestionActions,
   requestSuggestion,
   projectGoalControl,
   onAddSuggestionToDraft,
@@ -463,6 +485,7 @@ function SourceView({
   readonly lineMark: FileLineMark | null;
   readonly findReferences: FindRustReferences;
   readonly getCodeSuggestion: GetCodeSuggestion;
+  readonly suggestionActions: SuggestionActions;
   readonly requestSuggestion: Ref<() => void>;
   readonly projectGoalControl: ReactNode;
   readonly onAddSuggestionToDraft: (text: string) => void;
@@ -612,6 +635,7 @@ function SourceView({
         path={path}
         lines={lines}
         getCodeSuggestion={getCodeSuggestion}
+        suggestionActions={suggestionActions}
         requestRef={requestFromCard}
         projectGoalControl={projectGoalControl}
         onAddSuggestionToDraft={onAddSuggestionToDraft}

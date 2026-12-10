@@ -1,4 +1,7 @@
 import type {
+  BuildCodeSuggestionRequest,
+  CodeSuggestionPlanRequest,
+  CodeSuggestionPlanResult,
   CodeSuggestionRequest,
   CodeSuggestionResult,
   SaveSuggestionProjectGoal,
@@ -10,6 +13,8 @@ import {
 import {
   buildCodeSuggestionContext,
   parseCodeSuggestions,
+  parseSuggestionPlan,
+  SUGGESTION_PLANNING_PROMPT,
 } from "../platform/files/code-suggestion-context";
 import { JsonCatalogStore } from "@pi-gui/catalogs/node";
 import { sessionKey } from "@pi-gui/session-driver";
@@ -949,43 +954,14 @@ export class DesktopAppStore {
     request: CodeSuggestionRequest,
     signal: AbortSignal,
   ): Promise<CodeSuggestionResult> {
-    const workspace = this.workspaceRefFromState(request.workspaceId);
-    const sourceRoot = resolveRepoWorkspaceId(this.state.workspaces, request.workspaceId);
-    const targetRoot = resolveRepoWorkspaceId(this.state.workspaces, target.workspaceId);
-    const session = this.findSessionRecord(target);
-    if (!workspace || !sourceRoot || sourceRoot !== targetRoot || !session || session.archivedAt) {
-      return { state: "unavailable", message: "Open a file in the current thread’s project." };
-    }
-    const settings =
-      this.state.modelSettingsScopeMode === "app-global"
-        ? this.state.globalModelSettings
-        : this.runtimeByWorkspace.get(target.workspaceId)?.settings;
-    const provider = session.config?.provider ?? settings?.defaultProvider;
-    const modelId = session.config?.modelId ?? settings?.defaultModelId;
-    if (!provider || !modelId) {
-      return {
-        state: "unavailable",
-        message: "Select a model for this thread to get a suggestion.",
-      };
-    }
-    const projectGoal = await this.getSuggestionProjectGoal(target, request.workspaceId).then(
-      ({ text }) => text,
-      () => "",
-    );
-    const context = await buildCodeSuggestionContext(workspace.path, request, projectGoal).catch(
-      () => null,
-    );
-    if (!context) {
-      return {
-        state: "unavailable",
-        message: "The file changed or couldn’t be read. Reopen it and try again.",
-      };
-    }
+    const input = await this.prepareCodeSuggestion(target, request);
+    if (input.state === "unavailable") return input;
+    const { workspace, model, context } = input;
     try {
       const response = await this.driver.generateCodeSuggestion(
         workspace,
         JSON.stringify(context),
-        { provider, modelId },
+        model,
         signal,
       );
       if (signal.aborted) {
@@ -1007,6 +983,121 @@ export class DesktopAppStore {
     } catch {
       return { state: "unavailable", message: "Couldn’t get a suggestion. Try again." };
     }
+  }
+
+  async planCodeSuggestion(
+    target: SessionRef,
+    request: CodeSuggestionPlanRequest,
+    signal: AbortSignal,
+  ): Promise<CodeSuggestionPlanResult> {
+    if (target.sessionId !== request.sessionId) {
+      return {
+        state: "unavailable",
+        message: "Return to the original thread to continue this suggestion.",
+      };
+    }
+    const input = await this.prepareCodeSuggestion(target, request.source, true);
+    if (input.state === "unavailable") return input;
+    const { workspace, model, context } = input;
+    try {
+      const response = await this.driver.generateCodeSuggestion(
+        workspace,
+        JSON.stringify({ context, suggestion: request.suggestion, choices: request.choices }),
+        model,
+        signal,
+        SUGGESTION_PLANNING_PROMPT,
+      );
+      if (signal.aborted) {
+        return { state: "unavailable", message: "The next step timed out. Try again." };
+      }
+      if (response === null) {
+        return { state: "unavailable", message: "The selected model is unavailable." };
+      }
+      return parseSuggestionPlan(response, request.choices);
+    } catch {
+      return {
+        state: "unavailable",
+        message: signal.aborted
+          ? "The next step timed out. Try again."
+          : "Couldn’t get the next step. Try again.",
+      };
+    }
+  }
+
+  async buildCodeSuggestion(
+    target: SessionRef,
+    request: BuildCodeSuggestionRequest,
+  ): Promise<string | null> {
+    if (target.sessionId !== request.sessionId) {
+      return "Return to the original thread to build this step.";
+    }
+    if (target.workspaceId !== request.source.workspaceId) {
+      return "Open the file in the current thread’s checkout to build this step.";
+    }
+    const input = await this.prepareCodeSuggestion(target, request.source, true);
+    if (input.state === "unavailable") return input.message;
+    const session = this.findSessionRecord(target);
+    if (!session || session.archivedAt) return "Open an active thread to build this step.";
+    if (session.status === "running") return "Wait for the current run before building this step.";
+    const { context } = input;
+    const { step, choices } = request;
+    const text = [
+      "Implement the agreed next step only.",
+      `Starting point: ${context.anchor.path}:${context.anchor.line}`,
+      `Outcome: ${step.outcome}`,
+      `Scope: ${step.work}`,
+      ...choices.map(({ question, answer }) => `- ${question} ${answer}`),
+      `Verify: ${step.verify}`,
+      "Inspect the current code before editing, keep the change within this scope, and report what you verified.",
+    ].join("\n");
+    await this.conversationOwner.sendMessageToSession(target, text, [], { preserveComposer: true });
+    return null;
+  }
+
+  private async prepareCodeSuggestion(
+    target: SessionRef,
+    request: CodeSuggestionRequest,
+    planning = false,
+  ) {
+    const workspace = this.workspaceRefFromState(request.workspaceId);
+    const sourceRoot = resolveRepoWorkspaceId(this.state.workspaces, request.workspaceId);
+    const targetRoot = resolveRepoWorkspaceId(this.state.workspaces, target.workspaceId);
+    const session = this.findSessionRecord(target);
+    if (!workspace || !sourceRoot || sourceRoot !== targetRoot || !session || session.archivedAt) {
+      return {
+        state: "unavailable" as const,
+        message: "Open a file in the current thread’s project.",
+      };
+    }
+    const settings =
+      this.state.modelSettingsScopeMode === "app-global"
+        ? this.state.globalModelSettings
+        : this.runtimeByWorkspace.get(target.workspaceId)?.settings;
+    const provider = session.config?.provider ?? settings?.defaultProvider;
+    const modelId = session.config?.modelId ?? settings?.defaultModelId;
+    if (!provider || !modelId) {
+      return {
+        state: "unavailable" as const,
+        message: "Select a model for this thread to get a suggestion.",
+      };
+    }
+    const projectGoal = await this.getSuggestionProjectGoal(target, request.workspaceId).then(
+      ({ text }) => text,
+      () => "",
+    );
+    const context = await buildCodeSuggestionContext(
+      workspace.path,
+      request,
+      projectGoal,
+      planning,
+    ).catch(() => null);
+    if (!context) {
+      return {
+        state: "unavailable" as const,
+        message: "The file changed or couldn’t be read. Reopen it and try again.",
+      };
+    }
+    return { workspace, model: { provider, modelId }, context };
   }
 
   getWorkspacePath(workspaceId: string): string | undefined {

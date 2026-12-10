@@ -6,7 +6,11 @@ import {
   type Dispatch,
   type SetStateAction,
 } from "react";
-import type { WorkspaceRecord, WorktreeRecord } from "../../../contracts/desktop-state";
+import type {
+  SessionRecord,
+  WorkspaceRecord,
+  WorktreeRecord,
+} from "../../../contracts/desktop-state";
 import type { PiDesktopApi } from "../../../contracts/ipc";
 import { FileEditorPane } from "./file-editor-pane";
 import { FileExplorer, type FileExplorerHandle } from "./file-explorer";
@@ -22,7 +26,7 @@ interface FileWorkbenchProps {
   readonly api: PiDesktopApi;
   readonly workspace: WorkspaceRecord;
   readonly worktree: WorktreeRecord | undefined;
-  readonly sessionStatus: string | undefined;
+  readonly session: Pick<SessionRecord, "id" | "status">;
   readonly tabs: FileWorkbenchTabs;
   readonly setComposerDraft: Dispatch<SetStateAction<string>>;
   readonly focusComposer: () => void;
@@ -33,7 +37,7 @@ export function FileWorkbench({
   api,
   workspace,
   worktree,
-  sessionStatus,
+  session: { id: sessionId, status: sessionStatus },
   tabs,
   setComposerDraft,
   focusComposer,
@@ -102,6 +106,7 @@ export function FileWorkbench({
         key={workspace.id}
         api={api}
         tabs={tabs}
+        sessionId={sessionId}
         worktree={worktree}
         workspace={workspace}
         onAddSuggestionToDraft={(text) => {

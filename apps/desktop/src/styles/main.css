@@ -3770,3 +3770,32 @@ mark.thread-find-active {
   border: 1px solid var(--border-default);
   color: var(--muted-soft);
 }
+
+.file-reference-card__workflow {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+
+.file-reference-card__workflow h3 {
+  margin: 0;
+  font-size: 13px;
+}
+
+.file-reference-card__workflow h3:focus {
+  outline: none;
+}
+
+.file-reference-card__choices {
+  display: grid;
+  width: 100%;
+  gap: 5px;
+}
+
+.file-reference-card__choices button {
+  text-align: left;
+}
+
+.file-reference-card__primary {
+  border-color: var(--accent);
+}

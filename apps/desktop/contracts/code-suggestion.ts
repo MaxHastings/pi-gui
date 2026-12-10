@@ -51,3 +51,32 @@ export interface SaveSuggestionProjectGoal {
   readonly text: string;
   readonly revision: string;
 }
+
+export interface SuggestionChoice {
+  readonly question: string;
+  readonly answer: string;
+}
+
+export interface CodeSuggestionPlanRequest {
+  readonly sessionId: string;
+  readonly source: CodeSuggestionRequest;
+  readonly suggestion: CodeSuggestion;
+  readonly choices: readonly SuggestionChoice[];
+}
+
+export const MAX_SUGGESTION_STEP_LENGTH = 240;
+
+export interface SuggestionBuildStep {
+  readonly outcome: string;
+  readonly work: string;
+  readonly verify: string;
+}
+
+export type CodeSuggestionPlanResult =
+  | { readonly state: "question"; readonly question: string; readonly options: readonly string[] }
+  | { readonly state: "ready"; readonly step: SuggestionBuildStep }
+  | { readonly state: "unavailable"; readonly message: string };
+
+export interface BuildCodeSuggestionRequest extends CodeSuggestionPlanRequest {
+  readonly step: SuggestionBuildStep;
+}
