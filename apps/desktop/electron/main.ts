@@ -494,6 +494,17 @@ function createWindow(): BrowserWindow {
     },
   });
 
+  window.webContents.on("context-menu", (_event, { hasImageContents, x, y }) => {
+    if (!hasImageContents) return;
+    Menu.buildFromTemplate([
+      {
+        label: "Copy Image",
+        click: () => {
+          if (!window.isDestroyed()) window.webContents.copyImageAt(x, y);
+        },
+      },
+    ]).popup({ window });
+  });
   window.webContents.setWindowOpenHandler(({ url }) => {
     if (!isInAppNavigationUrl(url)) {
       openExternalWebUrl(url);

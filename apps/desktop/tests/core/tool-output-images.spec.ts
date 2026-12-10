@@ -95,8 +95,34 @@ test("shows images a tool returned in its row, not their base64 text", async () 
     await expect(body).toContainText("[image/png image]");
     await expect(body).not.toContainText(PNG_BASE64.slice(0, 24));
 
+    // Intercept the native menu and copy operation in this test process so the
+    // core suite can exercise right-click without changing the system clipboard.
+    await harness.electronApp.evaluate(({ BrowserWindow, Menu }) => {
+      const state = globalThis as typeof globalThis & { imageCopies: number };
+      state.imageCopies = 0;
+      const target = BrowserWindow.getAllWindows()[0]!;
+      target.webContents.copyImageAt = () => {
+        state.imageCopies += 1;
+      };
+      Menu.prototype.popup = function (this: InstanceType<typeof Menu>) {
+        const copy = this.items.find((item) => item.label === "Copy Image");
+        if (copy) Reflect.apply(copy.click, copy, [copy, target, {}]);
+      };
+    });
+    const imageCopies = () =>
+      harness.electronApp.evaluate(
+        () => (globalThis as typeof globalThis & { imageCopies: number }).imageCopies,
+      );
+
+    await thumb.locator("img").click({ button: "right" });
+    await expect.poll(imageCopies).toBe(1);
+    await expect(window.getByTestId("image-viewer")).toHaveCount(0);
+
     await thumb.click();
-    await expect(window.locator(".image-viewer")).toBeVisible();
+    const viewer = window.getByTestId("image-viewer");
+    await viewer.getByRole("img").click({ button: "right" });
+    await expect.poll(imageCopies).toBe(2);
+    await expect(viewer).toBeVisible();
     expect(requests).toEqual([]);
   } finally {
     await harness.close();
