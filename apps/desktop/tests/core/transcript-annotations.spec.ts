@@ -473,7 +473,7 @@ test("a drag past the end of a streaming reply skips the Working line", async ()
     const reply = page.locator(".timeline-item--assistant [data-annotation-root]").last();
     await expect(reply).toHaveText(STREAMING_REPLY);
     const working = page.getByTestId("timeline-working");
-    await expect(working).toContainText("Working");
+    await expect(working).toHaveText("Streaming response…");
 
     // Hold the clock so the label stops ticking: a tick rewrites its text and would drop it
     // from a selection that should never have taken it.

@@ -2,7 +2,7 @@ import type {
   BuildCodeSuggestionRequest,
   CodeSuggestionPlanRequest,
   CodeSuggestionPlanResult,
-  CodeSuggestionRequest,
+  SuggestionSource,
   CodeSuggestionResult,
   SaveSuggestionProjectGoal,
   SuggestionProjectGoal,
@@ -936,7 +936,7 @@ export interface PiDesktopApi {
     options?: { readonly force?: boolean },
   ): Promise<string[]>;
   readWorkspaceFile(workspaceId: string, filePath: string): Promise<WorkspaceFilePreview>;
-  getCodeSuggestion(request: CodeSuggestionRequest): Promise<CodeSuggestionResult>;
+  getCodeSuggestion(request: SuggestionSource): Promise<CodeSuggestionResult>;
   planCodeSuggestion(request: CodeSuggestionPlanRequest): Promise<CodeSuggestionPlanResult>;
   buildCodeSuggestion(request: BuildCodeSuggestionRequest): Promise<string | null>;
   getSuggestionProjectGoal(workspaceId: string): Promise<SuggestionProjectGoal>;

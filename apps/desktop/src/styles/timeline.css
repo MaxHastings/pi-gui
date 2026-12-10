@@ -1116,3 +1116,64 @@
 .timeline-tool__image img {
   object-fit: contain;
 }
+
+.message-suggestion-passage {
+  position: relative;
+}
+
+.message-suggestion-action {
+  position: absolute;
+  z-index: 2;
+  inset-block-start: 0;
+  inset-inline-end: 100%;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--surface-muted);
+  color: var(--muted-strong);
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  user-select: none;
+}
+
+.message-suggestion-action::after {
+  /* Keep the label outside the hit area and out of transcript text offsets. */
+  position: absolute;
+  inset-block-end: calc(100% + 4px);
+  inset-inline-start: 0;
+  content: attr(aria-label);
+  padding: 3px 7px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text-strong);
+  font: 600 12px/1.5 var(--font-ui);
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+}
+
+.message-suggestion-action:is(:hover, :focus-visible)::after {
+  opacity: 1;
+}
+
+.message-suggestion-action svg {
+  width: 13px;
+  height: 13px;
+}
+
+.message-suggestion-passage:hover:not(:has(.message-suggestion-passage:hover))
+  > .message-suggestion-action,
+.message-suggestion-action:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.message-suggestion-action:hover {
+  color: var(--accent);
+}

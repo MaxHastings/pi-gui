@@ -23,6 +23,7 @@ import {
   type CodeSuggestionPlanRequest,
   type CodeSuggestionRequest,
   type SuggestionBuildStep,
+  type SuggestionSource,
   type CodeSuggestionResult,
 } from "../../contracts/code-suggestion";
 import type { DesktopAppStore } from "../application/app-store";
@@ -1205,13 +1206,10 @@ function registerWorkspaceFileIpc(
     }
   };
   const handleSuggestion = mainFrameHandler(windows);
-  handleSuggestion(
-    desktopIpc.getCodeSuggestion,
-    expectCodeSuggestionSource,
-    (input, { contents }) =>
-      completeSuggestion(contents, (target, signal) =>
-        workspace.getCodeSuggestion(target, input, signal),
-      ),
+  handleSuggestion(desktopIpc.getCodeSuggestion, expectSuggestionSource, (input, { contents }) =>
+    completeSuggestion(contents, (target, signal) =>
+      workspace.getCodeSuggestion(target, input, signal),
+    ),
   );
   handleSuggestion(
     desktopIpc.planCodeSuggestion,
@@ -1326,6 +1324,32 @@ async function openOwnedFileInFinder(
   await shell.openPath(path.dirname(resolvedPath));
 }
 
+function expectSuggestionSource(raw: unknown): SuggestionSource {
+  const input = expectRecord(raw, "suggestion source");
+  if (input.kind !== "message") return expectCodeSuggestionSource(input);
+  const messageId = expectNonEmptyString(input.messageId, "messageId");
+  const { start, end } = input;
+  if (
+    messageId.length > 256 ||
+    typeof start !== "number" ||
+    !Number.isSafeInteger(start) ||
+    start < 0 ||
+    typeof end !== "number" ||
+    !Number.isSafeInteger(end) ||
+    end <= start ||
+    (input.includeFollowing !== undefined && input.includeFollowing !== true)
+  ) {
+    throw new Error("Invalid reply passage.");
+  }
+  return {
+    kind: "message",
+    messageId,
+    start,
+    end,
+    ...(input.includeFollowing ? { includeFollowing: true } : {}),
+  };
+}
+
 function expectCodeSuggestionSource(raw: unknown): CodeSuggestionRequest {
   const input = expectRecord(raw, "code suggestion request");
   const path = expectNonEmptyString(input.path, "path");
@@ -1392,7 +1416,7 @@ function expectSuggestionPlanRequest(raw: unknown): CodeSuggestionPlanRequest {
   }
   return {
     sessionId: expectNonEmptyString(input.sessionId, "sessionId"),
-    source: expectCodeSuggestionSource(input.source),
+    source: expectSuggestionSource(input.source),
     suggestion: {
       scope,
       title: expectSuggestionText(idea.title, "title", 90),

@@ -31,6 +31,27 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
   const historyPrompt = "Help support teams find active accounts quickly.";
   const historyReply = "Keep search fast while preserving the existing filters.";
   const threadTitle = "Improve account search";
+  const cameraPassage = "**Camera tuning**: Reframe the stone slab so its edges are visible.";
+  const cameraHeading = "Preview checks";
+  const headingParagraph = "Look for the horizon before changing the camera distance.";
+  const replyWithOptions = [
+    historyReply,
+    `## ${cameraHeading}`,
+    headingParagraph,
+    `1. ${cameraPassage}\n2. **Lighting**: Add a new surface shader.`,
+  ].join("\n\n");
+  const cameraIdea = {
+    scope: "small",
+    title: "Frame the slab clearly",
+    description: "Move the camera back so all four edges are visible.",
+  };
+  const cameraQuestion = "What would you like to see in the preview?";
+  const cameraAnswer = "Show all four edges of the slab.";
+  const cameraStep = {
+    outcome: "See the entire slab",
+    work: "Adjust the camera distance while preserving its viewing angle.",
+    verify: "Verify all four edges fit inside the window.",
+  };
   let finishReply = () => {};
   const finishAfter = new Promise<void>((resolve) => {
     finishReply = resolve;
@@ -60,11 +81,27 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
   let pythonResponses = 0;
   const server = await startScriptedOpenAiServer(({ messages }) => {
     const content = messages.at(-1)?.content;
-    if (content === historyPrompt) return { text: historyReply };
+    if (content === historyPrompt) return { text: replyWithOptions };
     if (typeof content === "string" && content.startsWith("Implement the agreed next step only.")) {
       return { text: buildReply, finishAfter: finishBuildAfter };
     }
+    if (typeof content === "string" && content.startsWith('{"kind":"message"')) {
+      return { text: JSON.stringify([cameraIdea]) };
+    }
     if (typeof content === "string" && content.startsWith('{"context":')) {
+      if (content.includes("Camera tuning")) {
+        return {
+          text: JSON.stringify(
+            content.includes(cameraAnswer)
+              ? { state: "ready", step: cameraStep }
+              : {
+                  state: "question",
+                  question: cameraQuestion,
+                  options: [cameraAnswer, "See the front edge up close."],
+                },
+          ),
+        };
+      }
       if (content.includes('"path":"chunk.rs"') || content.includes(otherAnswer)) {
         return { text: JSON.stringify({ state: "blocked", prerequisite }) };
       }
@@ -467,6 +504,57 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     expect(buildContent).toContain(secondAnswer);
     expect(buildContent).toContain(step.verify);
     expect(buildContent).not.toContain("Keep this draft.");
+
+    // Restore the side-by-side layout after testing the compact Files dock.
+    await app.electronApp.evaluate(({ BrowserWindow }) => {
+      BrowserWindow.getAllWindows()[0]?.setBounds({ x: 40, y: 40, width: 1280, height: 850 });
+    });
+    await expect.poll(() => page.evaluate(() => window.innerWidth)).toBeGreaterThan(980);
+    const reply = page.locator(".timeline-item--assistant").filter({ hasText: historyReply });
+    await expect(
+      page.locator(".timeline-item--user").getByRole("button", { name: "Get suggestions" }),
+    ).toHaveCount(0);
+    const cameraRow = reply.getByRole("listitem").filter({ hasText: "Camera tuning" });
+    const cameraAction = cameraRow.getByRole("button", { name: "Get suggestions" });
+    await expect(cameraAction).toHaveCSS("opacity", "0");
+    const requestCount = server.requests.length;
+    await cameraRow.getByText("Camera tuning", { exact: true }).hover();
+    await expect(cameraAction).toHaveCSS("opacity", "1");
+    expect(server.requests).toHaveLength(requestCount);
+    await expect(suggestions).toHaveCount(0);
+    await cameraAction.click();
+    await expect(suggestions).toContainText("Agent reply");
+    await expect(ideas.getByRole("button", { name: new RegExp(cameraIdea.title) })).toBeVisible();
+    const cameraRequest = server.requests.at(-1)?.messages.at(-1)?.content;
+    expect(cameraRequest).toContain(cameraPassage);
+    expect(cameraRequest).not.toContain("Lighting");
+    expect(cameraRequest).not.toContain(historyReply);
+    await suggestions.getByText("Context used", { exact: true }).click();
+    await expect(suggestions.locator("pre")).toContainText(cameraPassage);
+    await ideas.getByRole("button", { name: new RegExp(cameraIdea.title) }).click();
+    await expect(workflow.getByRole("heading", { name: cameraQuestion })).toBeVisible();
+    await workflow.getByRole("button", { name: cameraAnswer }).click();
+    await expect(workflow.getByRole("heading", { name: cameraStep.outcome })).toBeFocused();
+    await workflow.getByRole("button", { name: "Build this step" }).click();
+    await expect(suggestions).toHaveCount(0);
+    await expect(page.locator(".timeline-item--user")).toHaveCount(3);
+    await expect
+      .poll(() => server.requests.at(-1)?.messages.at(-1)?.content)
+      .toContain("Implement the agreed next step only.");
+    const cameraBuild = server.requests.at(-1)?.messages.at(-1)?.content;
+    expect(cameraBuild).toContain(cameraPassage);
+    expect(cameraBuild).toContain(cameraAnswer);
+    expect(cameraBuild).not.toContain("Lighting");
+    await expect(page.getByTestId("timeline-working")).toHaveCount(0);
+
+    const heading = reply.getByRole("heading", { name: cameraHeading });
+    await heading.hover();
+    await heading.getByRole("button", { name: "Get suggestions" }).click();
+    await expect(ideas.getByRole("button", { name: new RegExp(cameraIdea.title) })).toBeVisible();
+    const headingRequest = server.requests.at(-1)?.messages.at(-1)?.content;
+    expect(headingRequest).toContain(headingParagraph);
+    expect(headingRequest).not.toContain("Camera tuning");
+    await backToThread.click();
   } finally {
     finishReply();
     finishBuild();

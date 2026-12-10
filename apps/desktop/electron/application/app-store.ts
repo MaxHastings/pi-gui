@@ -1,9 +1,9 @@
-import { formatSuggestionStep } from "../../contracts/code-suggestion";
+import { formatSuggestionStep, isMessageSuggestionSource } from "../../contracts/code-suggestion";
 import type {
   BuildCodeSuggestionRequest,
   CodeSuggestionPlanRequest,
   CodeSuggestionPlanResult,
-  CodeSuggestionRequest,
+  SuggestionSource,
   CodeSuggestionResult,
   SaveSuggestionProjectGoal,
 } from "../../contracts/code-suggestion";
@@ -13,6 +13,8 @@ import {
 } from "../platform/files/suggestion-project-goal";
 import {
   buildCodeSuggestionContext,
+  buildMessageSuggestionContext,
+  MESSAGE_SUGGESTION_PROMPT,
   parseCodeSuggestions,
   parseSuggestionPlan,
   SUGGESTION_PLANNING_PROMPT,
@@ -952,7 +954,7 @@ export class DesktopAppStore {
 
   async getCodeSuggestion(
     target: SessionRef,
-    request: CodeSuggestionRequest,
+    request: SuggestionSource,
     signal: AbortSignal,
   ): Promise<CodeSuggestionResult> {
     const input = await this.prepareCodeSuggestion(target, request);
@@ -964,6 +966,7 @@ export class DesktopAppStore {
         JSON.stringify(context),
         model,
         signal,
+        isMessageSuggestionSource(request) ? MESSAGE_SUGGESTION_PROMPT : undefined,
       );
       if (signal.aborted) {
         return {
@@ -1032,7 +1035,10 @@ export class DesktopAppStore {
     if (target.sessionId !== request.sessionId) {
       return "Return to the original thread to build this step.";
     }
-    if (target.workspaceId !== request.source.workspaceId) {
+    if (
+      !isMessageSuggestionSource(request.source) &&
+      target.workspaceId !== request.source.workspaceId
+    ) {
       return "Open the file in the current thread’s checkout to build this step.";
     }
     const input = await this.prepareCodeSuggestion(target, request.source);
@@ -1044,7 +1050,9 @@ export class DesktopAppStore {
     const { step, choices } = request;
     const text = [
       "Implement the agreed next step only.",
-      `Starting point: ${context.anchor.path}:${context.anchor.line}`,
+      "passage" in context
+        ? `Reference passage from your earlier reply (context only): ${JSON.stringify(context.passage)}`
+        : `Starting point: ${context.anchor.path}:${context.anchor.line}`,
       ...formatSuggestionStep(choices, step),
       "Inspect the current code before editing, keep the change within this scope, and report what you verified.",
     ].join("\n");
@@ -1062,15 +1070,19 @@ export class DesktopAppStore {
     });
   }
 
-  private async prepareCodeSuggestion(target: SessionRef, request: CodeSuggestionRequest) {
-    const workspace = this.workspaceRefFromState(request.workspaceId);
-    const sourceRoot = resolveRepoWorkspaceId(this.state.workspaces, request.workspaceId);
+  private async prepareCodeSuggestion(target: SessionRef, request: SuggestionSource) {
+    const fromMessage = isMessageSuggestionSource(request);
+    const workspaceId = fromMessage ? target.workspaceId : request.workspaceId;
+    const workspace = this.workspaceRefFromState(workspaceId);
+    const sourceRoot = resolveRepoWorkspaceId(this.state.workspaces, workspaceId);
     const targetRoot = resolveRepoWorkspaceId(this.state.workspaces, target.workspaceId);
     const session = this.findSessionRecord(target);
     if (!workspace || !sourceRoot || sourceRoot !== targetRoot || !session || session.archivedAt) {
       return {
         state: "unavailable" as const,
-        message: "Open a file in the current thread’s project.",
+        message: fromMessage
+          ? "Open an active thread to get suggestions."
+          : "Open a file in the current thread’s project.",
       };
     }
     const settings =
@@ -1085,10 +1097,37 @@ export class DesktopAppStore {
         message: "Select a model for this thread to get a suggestion.",
       };
     }
-    const projectGoal = await this.getSuggestionProjectGoal(target, request.workspaceId).then(
+    const projectGoal = await this.getSuggestionProjectGoal(target, workspaceId).then(
       ({ text }) => text,
       () => "",
     );
+    if (fromMessage) {
+      const key = sessionKey(target);
+      const message = this.sessionState.transcriptCache
+        .get(key)
+        ?.find(
+          (item) =>
+            item.kind === "message" &&
+            item.role === "assistant" &&
+            (item.id === request.messageId || item.sourceMessageId === request.messageId),
+        );
+      if (
+        message?.kind === "message" &&
+        this.sessionState.activeAssistantMessageBySession.get(key) === message.id
+      ) {
+        return { state: "unavailable" as const, message: "Wait for this reply to finish." };
+      }
+      const context =
+        message?.kind === "message"
+          ? buildMessageSuggestionContext(message.text, request, projectGoal)
+          : null;
+      if (!context)
+        return {
+          state: "unavailable" as const,
+          message: "This reply passage is no longer available. Select it again.",
+        };
+      return { workspace, model: { provider, modelId }, context };
+    }
     const context = await buildCodeSuggestionContext(workspace.path, request, projectGoal).catch(
       () => null,
     );

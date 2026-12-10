@@ -240,6 +240,7 @@ function TimelineMessage({
     <article className="timeline-item timeline-item--assistant" ref={articleRef}>
       <MessageMarkdown
         annotationRoot
+        suggestionMessageId={item.sourceMessageId ?? item.id}
         onOpenWorkspaceFileLine={onOpenWorkspaceFileLine}
         text={item.text}
         workspacePath={workspacePath}

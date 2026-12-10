@@ -11,6 +11,31 @@ export interface CodeSuggestionRequest extends CodeLocation {
   readonly selection?: { readonly startColumn: number; readonly endColumn: number };
 }
 
+export interface MessageSuggestionSource {
+  readonly kind: "message";
+  readonly messageId: string;
+  readonly start: number;
+  readonly end: number;
+  readonly includeFollowing?: true;
+}
+
+export type SuggestionSource = CodeSuggestionRequest | MessageSuggestionSource;
+
+export function isMessageSuggestionSource(
+  source: SuggestionSource,
+): source is MessageSuggestionSource {
+  return "kind" in source;
+}
+
+export interface MessageSuggestionContext {
+  readonly kind: "message";
+  readonly passage: string;
+  readonly projectGoal?: string;
+  readonly truncated?: true;
+}
+
+export type SuggestionContext = CodeSuggestionContext | MessageSuggestionContext;
+
 export interface CodeSuggestionExcerpt extends CodeLocation {
   readonly startLine: number;
   readonly text: string;
@@ -41,7 +66,7 @@ export type CodeSuggestionResult = (
   | { readonly state: "suggestion"; readonly suggestions: readonly CodeSuggestion[] }
   | { readonly state: "none" }
   | { readonly state: "unavailable"; readonly message: string }
-) & { readonly context?: CodeSuggestionContext };
+) & { readonly context?: SuggestionContext };
 
 export type GetCodeSuggestion = (
   request: Omit<CodeSuggestionRequest, "workspaceId">,
@@ -67,7 +92,7 @@ export interface SuggestionChoice {
 
 export interface CodeSuggestionPlanRequest {
   readonly sessionId: string;
-  readonly source: CodeSuggestionRequest;
+  readonly source: SuggestionSource;
   readonly suggestion: CodeSuggestion;
   readonly choices: readonly SuggestionChoice[];
 }

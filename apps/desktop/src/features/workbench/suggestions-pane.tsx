@@ -1,10 +1,19 @@
-import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
 import {
   formatSuggestionStep,
+  isMessageSuggestionSource,
   type CodeSuggestion,
   type CodeSuggestionRequest,
   type CodeSuggestionResult,
   type CodeSuggestionScope,
+  type SuggestionSource,
 } from "../../../contracts/code-suggestion";
 import type { PiDesktopApi } from "../../../contracts/ipc";
 import { numberedChoice, SuggestionWorkflow } from "./suggestion-workflow";
@@ -23,7 +32,7 @@ export function useSuggestionsPane(
   const [entry, setEntry] = useState<{
     readonly key: number;
     readonly threadKey: string;
-    readonly source: CodeSuggestionRequest;
+    readonly source: SuggestionSource;
   }>();
   useEffect(() => setEntry(undefined), [threadKey]);
 
@@ -32,11 +41,16 @@ export function useSuggestionsPane(
     focusComposer();
   }
 
-  return {
-    entry: entry?.threadKey === threadKey ? entry : undefined,
-    open: (source: CodeSuggestionRequest) => {
+  const open = useCallback(
+    (source: SuggestionSource) => {
       setEntry((current) => ({ key: (current?.key ?? 0) + 1, threadKey, source }));
     },
+    [threadKey],
+  );
+
+  return {
+    entry: entry?.threadKey === threadKey ? entry : undefined,
+    open,
     close,
     addToDraft: (text: string) => {
       setDraft((draft) => (draft.trim() ? `${draft}\n\n${text}` : text));
@@ -55,7 +69,7 @@ export function SuggestionsPane({
 }: {
   readonly api: PiDesktopApi;
   readonly sessionId: string;
-  readonly source: CodeSuggestionRequest;
+  readonly source: SuggestionSource;
   readonly onClose: () => void;
   readonly onAddToDraft: (text: string) => void;
   readonly onOpenSource: (source: CodeSuggestionRequest) => Promise<void>;
@@ -85,6 +99,8 @@ export function SuggestionsPane({
   }, [selected, result]);
 
   const ideas = result?.state === "suggestion" ? result.suggestions : [];
+  const fromMessage = isMessageSuggestionSource(source);
+  const context = result?.context;
 
   return (
     <section
@@ -106,20 +122,24 @@ export function SuggestionsPane({
           <button type="button" className="button button--secondary" onClick={onClose}>
             Back to thread
           </button>
-          <button
-            type="button"
-            className="suggestions-pane__source"
-            title={source.path}
-            onClick={() => {
-              setSourceError(false);
-              onOpenSource(source).then(
-                () => {},
-                () => setSourceError(true),
-              );
-            }}
-          >
-            {source.path}:{source.line}
-          </button>
+          {fromMessage ? (
+            <span className="suggestions-pane__source">Agent reply</span>
+          ) : (
+            <button
+              type="button"
+              className="suggestions-pane__source"
+              title={source.path}
+              onClick={() => {
+                setSourceError(false);
+                onOpenSource(source).then(
+                  () => {},
+                  () => setSourceError(true),
+                );
+              }}
+            >
+              {source.path}:{source.line}
+            </button>
+          )}
         </header>
         {sourceError ? <p role="alert">Couldn’t reopen the source file.</p> : null}
         {selected ? (
@@ -130,13 +150,22 @@ export function SuggestionsPane({
             onBack={() => setSelected(undefined)}
             onBuildStarted={onClose}
             onAddToDraft={(choices, plan) => {
-              const intro = `Explore this suggestion at ${source.path}:${source.line}.\n\n${selected.title}\n${selected.description}`;
+              const origin = fromMessage
+                ? "Explore this suggestion from the selected agent reply."
+                : `Explore this suggestion at ${source.path}:${source.line}.`;
+              const intro = `${origin}\n\n${selected.title}\n${selected.description}`;
+              const passage =
+                context && "passage" in context
+                  ? [
+                      `Reference passage from the reply (context only): ${JSON.stringify(context.passage)}`,
+                    ]
+                  : [];
               const details = formatSuggestionStep(
                 choices,
                 plan?.state === "ready" ? plan.step : undefined,
               );
               if (plan?.state === "blocked") details.push(`Prerequisite: ${plan.prerequisite}`);
-              onAddToDraft([intro, ...details].join("\n"));
+              onAddToDraft([intro, ...passage, ...details].join("\n"));
             }}
           />
         ) : (
@@ -145,7 +174,11 @@ export function SuggestionsPane({
               Suggestions
             </h1>
             {!result ? <p role="status">Getting suggestions…</p> : null}
-            {result?.state === "none" ? <p role="status">No suggestion for this code.</p> : null}
+            {result?.state === "none" ? (
+              <p role="status">
+                {fromMessage ? "No suggestion for this passage." : "No suggestion for this code."}
+              </p>
+            ) : null}
             {result?.state === "unavailable" ? <p role="alert">{result.message}</p> : null}
             {result && result.state !== "suggestion" ? (
               <button type="button" className="button button--secondary" onClick={load}>
@@ -172,37 +205,44 @@ export function SuggestionsPane({
                 </button>
               ))}
             </div>
-            {result?.context ? (
+            {context ? (
               <details className="suggestions-pane__context">
                 <summary>Context used</summary>
-                {result.context.projectGoal ? (
-                  <p>Project goal · {result.context.projectGoal}</p>
-                ) : null}
-                {result.context.truncated ? (
-                  <p>Showing the part of the selection sent to the model.</p>
-                ) : null}
-                <p>
-                  {result.context.surroundingSource
-                    ? "Selected code"
-                    : result.context.fullFile
-                      ? "Full file"
-                      : "File excerpt"}
-                </p>
-                <pre>{result.context.anchor.text}</pre>
-                {result.context.surroundingSource ? (
+                {context.projectGoal ? <p>Project goal · {context.projectGoal}</p> : null}
+                {"passage" in context ? (
                   <>
-                    <p>{result.context.fullFile ? "Full file" : "Surrounding code"}</p>
-                    <pre>{result.context.surroundingSource.text}</pre>
+                    <p>{context.truncated ? "Reply passage (excerpt)" : "Reply passage"}</p>
+                    <pre>{context.passage}</pre>
                   </>
-                ) : null}
-                {result.context.relatedSource ? (
+                ) : (
                   <>
+                    {context.truncated ? (
+                      <p>Showing the part of the selection sent to the model.</p>
+                    ) : null}
                     <p>
-                      {result.context.relatedSource.path}:{result.context.relatedSource.line}
+                      {context.surroundingSource
+                        ? "Selected code"
+                        : context.fullFile
+                          ? "Full file"
+                          : "File excerpt"}
                     </p>
-                    <pre>{result.context.relatedSource.text}</pre>
+                    <pre>{context.anchor.text}</pre>
+                    {context.surroundingSource ? (
+                      <>
+                        <p>{context.fullFile ? "Full file" : "Surrounding code"}</p>
+                        <pre>{context.surroundingSource.text}</pre>
+                      </>
+                    ) : null}
+                    {context.relatedSource ? (
+                      <>
+                        <p>
+                          {context.relatedSource.path}:{context.relatedSource.line}
+                        </p>
+                        <pre>{context.relatedSource.text}</pre>
+                      </>
+                    ) : null}
                   </>
-                ) : null}
+                )}
               </details>
             ) : null}
           </>

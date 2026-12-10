@@ -1163,6 +1163,7 @@ export default function App() {
                     <ConversationTimeline
                       key={selectedSessionKey}
                       transcript={pins.timeline}
+                      onSuggest={suggestions.open}
                       running={selectedSessionRunning}
                       isTranscriptLoading={isTranscriptLoading}
                       transcriptFailed={transcriptFailed}

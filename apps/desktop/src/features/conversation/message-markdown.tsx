@@ -1,6 +1,10 @@
-import { memo, useMemo } from "react";
+import { memo, useContext, useMemo } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import {
+  MessageSuggestionActionContext,
+  messageSuggestionComponents,
+} from "./message-suggestion-action";
 import {
   remarkWorkspaceFileLines,
   workspaceFileLineFromAnchorProps,
@@ -58,20 +62,24 @@ export const MessageMarkdown = memo(function MessageMarkdown({
   workspacePath,
   onOpenWorkspaceFileLine,
   annotationRoot = false,
+  suggestionMessageId,
 }: {
   readonly text: string;
   /** Marks this text as what transcript annotations anchor to. */
   readonly annotationRoot?: boolean;
+  readonly suggestionMessageId?: string;
   readonly workspacePath?: string;
   readonly onOpenWorkspaceFileLine?: (target: WorkspaceFileLine) => void;
 }) {
-  const components = useMemo(
-    () =>
-      onOpenWorkspaceFileLine
-        ? markdownComponents(onOpenWorkspaceFileLine)
-        : PLAIN_MARKDOWN_COMPONENTS,
-    [onOpenWorkspaceFileLine],
-  );
+  const openSuggestions = useContext(MessageSuggestionActionContext);
+  const components = useMemo(() => {
+    const base = onOpenWorkspaceFileLine
+      ? markdownComponents(onOpenWorkspaceFileLine)
+      : PLAIN_MARKDOWN_COMPONENTS;
+    return openSuggestions && suggestionMessageId
+      ? { ...base, ...messageSuggestionComponents(suggestionMessageId, openSuggestions) }
+      : base;
+  }, [onOpenWorkspaceFileLine, openSuggestions, suggestionMessageId]);
   const remarkPlugins = useMemo(
     () =>
       onOpenWorkspaceFileLine

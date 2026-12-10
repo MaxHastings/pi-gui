@@ -3794,10 +3794,13 @@ mark.thread-find-active {
   font-family: var(--font-mono);
   overflow-wrap: anywhere;
   text-align: left;
+}
+
+button.suggestions-pane__source {
   cursor: pointer;
 }
 
-.suggestions-pane__source:hover {
+button.suggestions-pane__source:hover {
   color: var(--accent);
   text-decoration: underline;
 }
