@@ -8,6 +8,15 @@ export interface CodeSuggestionRequest extends CodeLocation {
   readonly endLine: number;
   readonly codeLine: string;
   readonly symbol?: string;
+  readonly selection?: { readonly startColumn: number; readonly endColumn: number };
+}
+
+export interface CodeSuggestionContext {
+  readonly anchor: CodeLocation & { readonly startLine: number; readonly text: string };
+  readonly endLine: number;
+  readonly projectGoal?: string;
+  readonly symbol?: string;
+  readonly truncated?: true;
 }
 
 export const CODE_SUGGESTION_SCOPES = ["small", "medium", "big"] as const;
@@ -20,10 +29,11 @@ export interface CodeSuggestion {
   readonly description: string;
 }
 
-export type CodeSuggestionResult =
+export type CodeSuggestionResult = (
   | { readonly state: "suggestion"; readonly suggestions: readonly CodeSuggestion[] }
   | { readonly state: "none" }
-  | { readonly state: "unavailable"; readonly message: string };
+  | { readonly state: "unavailable"; readonly message: string }
+) & { readonly context?: CodeSuggestionContext };
 
 export type GetCodeSuggestion = (
   request: Omit<CodeSuggestionRequest, "workspaceId">,

@@ -8,7 +8,7 @@ import {
   saveSuggestionProjectGoal,
 } from "../platform/files/suggestion-project-goal";
 import {
-  buildCodeSuggestionPrompt,
+  buildCodeSuggestionContext,
   parseCodeSuggestions,
 } from "../platform/files/code-suggestion-context";
 import { JsonCatalogStore } from "@pi-gui/catalogs/node";
@@ -972,10 +972,10 @@ export class DesktopAppStore {
       ({ text }) => text,
       () => "",
     );
-    const prompt = await buildCodeSuggestionPrompt(workspace.path, request, projectGoal).catch(
+    const context = await buildCodeSuggestionContext(workspace.path, request, projectGoal).catch(
       () => null,
     );
-    if (!prompt) {
+    if (!context) {
       return {
         state: "unavailable",
         message: "The file changed or couldn’t be read. Reopen it and try again.",
@@ -984,7 +984,7 @@ export class DesktopAppStore {
     try {
       const response = await this.driver.generateCodeSuggestion(
         workspace,
-        prompt,
+        JSON.stringify(context),
         { provider, modelId },
         signal,
       );
@@ -1001,7 +1001,9 @@ export class DesktopAppStore {
         };
       }
       const suggestions = parseCodeSuggestions(response);
-      return suggestions.length ? { state: "suggestion", suggestions } : { state: "none" };
+      return suggestions.length
+        ? { state: "suggestion", suggestions, context }
+        : { state: "none", context };
     } catch {
       return { state: "unavailable", message: "Couldn’t get a suggestion. Try again." };
     }

@@ -1,13 +1,28 @@
 import type { GetCodeSuggestion } from "../../../contracts/code-suggestion";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type Ref,
+} from "react";
 import type { WorkspaceRecord, WorktreeRecord } from "../../../contracts/desktop-state";
-import type { PiDesktopApi, WorkspaceFilePreview } from "../../../contracts/ipc";
+import {
+  formatShortcut,
+  platformShortcutModifier,
+  type PiDesktopApi,
+  type WorkspaceFilePreview,
+} from "../../../contracts/ipc";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { CheckIcon, CloseIcon, CopyIcon, WorktreeIcon } from "../../ui/icons";
+import { CheckIcon, CloseIcon, CopyIcon, SparkIcon, WorktreeIcon } from "../../ui/icons";
 import { useCopyText } from "../../ui/use-copy-text";
 import type { FindRustReferences, RustReference } from "../../../contracts/rust-references";
-import { CodeHoverCard, useCodeHover } from "./code-hover";
+import { CodeHoverCard, useCodeHover, type CodeHoverTarget } from "./code-hover";
+import { readSelectedCode, sourceLineFromNode } from "./code-selection";
 import { useSuggestionProjectGoal } from "./project-goal";
 import { HighlightedLine } from "../../ui/highlighted-line";
 import { MAX_HIGHLIGHTED_LINES, extensionToLanguage } from "../../ui/syntax-highlight";
@@ -125,9 +140,44 @@ export function FileEditorPane({
   }, [activePath, api, workspace.id]);
 
   const showSource = !markdown || sourceMode;
+  const requestSuggestion = useRef<() => void>(null);
+  const canSuggest = Boolean(
+    showSource &&
+    activePath &&
+    preview?.path === activePath &&
+    !preview.binary &&
+    preview.content.trim() &&
+    !viewerLoading &&
+    !viewerError,
+  );
+  const suggestionShortcut = formatShortcut(api.platform, "K", { shift: true });
 
   return (
-    <section className="file-editor" data-testid="file-editor" aria-label="Open file">
+    <section
+      className="file-editor"
+      data-testid="file-editor"
+      aria-label="Open file"
+      onKeyDown={(event) => {
+        if (
+          !canSuggest ||
+          event.defaultPrevented ||
+          event.repeat ||
+          !event.shiftKey ||
+          event.altKey ||
+          (event.code !== "KeyK" && event.key.toLowerCase() !== "k") ||
+          !platformShortcutModifier(api.platform, {
+            meta: event.metaKey,
+            control: event.ctrlKey,
+          }) ||
+          (event.target instanceof Element &&
+            event.target.closest("input, textarea, [role=dialog]"))
+        )
+          return;
+        event.preventDefault();
+        event.stopPropagation();
+        requestSuggestion.current?.();
+      }}
+    >
       <div className="file-editor__tab-strip">
         {worktreeLabel ? (
           <span className="file-editor__worktree-chip" data-testid="file-editor-worktree-chip">
@@ -178,6 +228,22 @@ export function FileEditorPane({
                 onClick={() => setSourceMode((current) => !current)}
               >
                 View source
+              </button>
+            ) : null}
+            {showSource ? (
+              <button
+                className="icon-button file-editor__suggestion-button"
+                type="button"
+                aria-label="Get suggestion"
+                aria-keyshortcuts={api.platform === "darwin" ? "Meta+Shift+K" : "Control+Shift+K"}
+                title={`Get suggestion (${suggestionShortcut})`}
+                disabled={!canSuggest}
+                onMouseDown={(event) => {
+                  if (event.button === 0) event.preventDefault();
+                }}
+                onClick={() => requestSuggestion.current?.()}
+              >
+                <SparkIcon />
               </button>
             ) : null}
             <FileCopyButton
@@ -243,6 +309,7 @@ export function FileEditorPane({
           showSource,
           findReferences,
           getCodeSuggestion,
+          requestSuggestion,
           projectGoalControl: projectGoal.control,
           onAddSuggestionToDraft,
           onOpenReference,
@@ -297,6 +364,7 @@ function renderEditorBody({
   showSource,
   findReferences,
   getCodeSuggestion,
+  requestSuggestion,
   projectGoalControl,
   onAddSuggestionToDraft,
   onOpenReference,
@@ -311,6 +379,7 @@ function renderEditorBody({
   readonly showSource: boolean;
   readonly findReferences: FindRustReferences;
   readonly getCodeSuggestion: GetCodeSuggestion;
+  readonly requestSuggestion: Ref<() => void>;
   readonly projectGoalControl: ReactNode;
   readonly onAddSuggestionToDraft: (text: string) => void;
   readonly onOpenReference: (reference: RustReference) => void;
@@ -349,6 +418,7 @@ function renderEditorBody({
           path={activePath}
           findReferences={findReferences}
           getCodeSuggestion={getCodeSuggestion}
+          requestSuggestion={requestSuggestion}
           projectGoalControl={projectGoalControl}
           onAddSuggestionToDraft={onAddSuggestionToDraft}
           onOpenReference={onOpenReference}
@@ -382,6 +452,7 @@ function SourceView({
   lineMark,
   findReferences,
   getCodeSuggestion,
+  requestSuggestion,
   projectGoalControl,
   onAddSuggestionToDraft,
   onOpenReference,
@@ -392,6 +463,7 @@ function SourceView({
   readonly lineMark: FileLineMark | null;
   readonly findReferences: FindRustReferences;
   readonly getCodeSuggestion: GetCodeSuggestion;
+  readonly requestSuggestion: Ref<() => void>;
   readonly projectGoalControl: ReactNode;
   readonly onAddSuggestionToDraft: (text: string) => void;
   readonly onOpenReference: (reference: RustReference) => void;
@@ -414,6 +486,26 @@ function SourceView({
   const lines = content.split("\n");
   const highlightActive = language !== undefined && lines.length <= MAX_HIGHLIGHTED_LINES;
   const firstMarkedRef = useRef<HTMLDivElement | null>(null);
+  const activeLine = useRef<number | undefined>(undefined);
+  const pointerLine = useRef<number | undefined>(undefined);
+  const requestFromCard = useRef<(target: CodeHoverTarget) => void>(null);
+
+  useImperativeHandle(requestSuggestion, () => () => {
+    const source = hover.sourceRef.current;
+    if (!source) return;
+
+    const selection = readSelectedCode(source, lines);
+    const currentLine =
+      selection?.line ??
+      activeLine.current ??
+      pointerLine.current ??
+      lineMark?.start ??
+      lines.findIndex((line) => line.trim()) + 1;
+    const row = source.querySelector<HTMLElement>(`[data-line="${currentLine}"]`);
+    if (!row) return;
+    const target = selection ?? { kind: "code", name: "", line: currentLine, endLine: currentLine };
+    if (hover.pinSuggestion(row, target)) requestFromCard.current?.(target);
+  });
   useEffect(() => {
     const line = firstMarkedRef.current;
     if (line) {
@@ -425,10 +517,23 @@ function SourceView({
       <pre
         className={`file-editor__source file-workbench__preview${lineWrap ? "" : " file-editor__source--no-wrap"}`}
         ref={hover.sourceRef}
-        onPointerMove={hover.onPointerMove}
+        tabIndex={0}
+        onPointerMove={(event) => {
+          const line = sourceLineFromNode(event.target instanceof Node ? event.target : null);
+          if (line?.dataset.line) pointerLine.current = Number(line.dataset.line);
+          hover.onPointerMove(event);
+        }}
         onPointerLeave={hover.leave}
-        onPointerDown={hover.dismiss}
-        onFocus={hover.onFocus}
+        onPointerDown={(event) => {
+          const line = sourceLineFromNode(event.target instanceof Node ? event.target : null);
+          if (line?.dataset.line) activeLine.current = Number(line.dataset.line);
+          hover.dismiss();
+        }}
+        onFocus={(event) => {
+          const line = sourceLineFromNode(event.target);
+          if (line?.dataset.line) activeLine.current = Number(line.dataset.line);
+          hover.onFocus(event);
+        }}
         onBlur={hover.leave}
         onKeyDown={(event) => {
           if (event.key === "ArrowDown" && hover.cardRef.current?.querySelector("button")) {
@@ -481,7 +586,8 @@ function SourceView({
                 (hover.hovered === declaration && declaration !== undefined) ||
                 (hover.hovered &&
                   hover.hovered.kind !== "references" &&
-                  hover.hovered.line === lineNumber)
+                  lineNumber >= hover.hovered.line &&
+                  lineNumber <= hover.hovered.endLine)
                   ? ""
                   : undefined
               }
@@ -506,6 +612,7 @@ function SourceView({
         path={path}
         lines={lines}
         getCodeSuggestion={getCodeSuggestion}
+        requestRef={requestFromCard}
         projectGoalControl={projectGoalControl}
         onAddSuggestionToDraft={onAddSuggestionToDraft}
       />

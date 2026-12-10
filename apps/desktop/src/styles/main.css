@@ -296,6 +296,11 @@
   flex: 0 0 auto;
 }
 
+.file-editor__suggestion-button svg {
+  width: 14px;
+  height: 14px;
+}
+
 .file-editor__copy {
   position: relative;
   display: inline-flex;
@@ -422,6 +427,9 @@
 }
 
 .file-reference-card__header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   min-width: 0;
   padding: 6px 8px;
   border-radius: var(--radius-sm);
@@ -430,6 +438,8 @@
 
 .file-reference-card__source {
   display: block;
+  flex: 1 1 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -511,6 +521,31 @@
   margin: 0;
   font-size: 12px;
   line-height: 1.5;
+}
+
+.file-reference-card__context {
+  width: 100%;
+  color: var(--muted-soft);
+  overflow-wrap: anywhere;
+}
+
+.file-reference-card__context summary {
+  cursor: pointer;
+}
+
+.file-reference-card__context[open] summary {
+  margin-bottom: 5px;
+}
+
+.file-reference-card__context pre {
+  max-height: 110px;
+  overflow: auto;
+  margin: 5px 0 0;
+  padding: 6px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-muted);
+  font-family: var(--font-mono);
+  white-space: pre-wrap;
 }
 
 .file-reference-card__scopes {

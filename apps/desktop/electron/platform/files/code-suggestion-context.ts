@@ -2,6 +2,7 @@ import {
   CODE_SUGGESTION_SCOPES,
   type CodeLocation,
   type CodeSuggestion,
+  type CodeSuggestionContext,
   type CodeSuggestionRequest,
   type CodeSuggestionScope,
 } from "../../../contracts/code-suggestion";
@@ -14,21 +15,57 @@ interface Excerpt extends CodeLocation {
   readonly text: string;
 }
 
-export async function buildCodeSuggestionPrompt(
+export async function buildCodeSuggestionContext(
   workspacePath: string,
   request: CodeSuggestionRequest,
   projectGoal = "",
-): Promise<string | null> {
+): Promise<CodeSuggestionContext | null> {
   const preview = await readWorkspaceFile(workspacePath, request.path);
   const lines = preview.content.split("\n");
   if (preview.binary || lines[request.line - 1] !== request.codeLine) return null;
+
+  if (request.selection) {
+    const selection = selectedExcerpt(lines, request, request.selection);
+    return selection ? { ...selection, ...(projectGoal ? { projectGoal } : {}) } : null;
+  }
+
   const anchor = excerpt(lines, request, 4, Math.min(request.endLine, request.line + 12));
-  return JSON.stringify({
+  return {
     anchor,
-    endLine: request.endLine,
+    endLine: anchor.startLine + anchor.text.split("\n").length - 1,
     ...(projectGoal ? { projectGoal } : {}),
     ...(request.symbol ? { symbol: request.symbol } : {}),
-  });
+  };
+}
+
+function selectedExcerpt(
+  lines: readonly string[],
+  request: CodeSuggestionRequest,
+  { startColumn, endColumn }: NonNullable<CodeSuggestionRequest["selection"]>,
+): CodeSuggestionContext | null {
+  const { path, line, endLine } = request;
+  const last = lines[endLine - 1];
+  if (last === undefined || startColumn > request.codeLine.length || endColumn > last.length) {
+    return null;
+  }
+
+  let text = "";
+  for (let current = line; current <= endLine; current += 1) {
+    const row = lines[current - 1] ?? "";
+    const from = current === line ? startColumn : 0;
+    const to = current === endLine ? endColumn : row.length;
+    if (current > line) text += "\n";
+    text += row.slice(from, Math.min(to, from + MAX_EXCERPT_CHARS + 1 - text.length));
+    if (text.length > MAX_EXCERPT_CHARS) break;
+  }
+
+  const clipped = text.slice(0, MAX_EXCERPT_CHARS);
+  if (!clipped.trim()) return null;
+  return {
+    anchor: { path, line, startLine: line, text: clipped },
+    endLine: line + clipped.split("\n").length - 1,
+    ...(text.length > MAX_EXCERPT_CHARS ? { truncated: true } : {}),
+  };
 }
 
 function excerpt(

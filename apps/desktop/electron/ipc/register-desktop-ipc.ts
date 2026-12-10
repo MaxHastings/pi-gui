@@ -1181,6 +1181,24 @@ function registerWorkspaceFileIpc(
       const endLine = input.endLine;
       const codeLine = expectString(input.codeLine, "codeLine");
       const symbol = input.symbol === undefined ? undefined : expectString(input.symbol, "symbol");
+      const selection =
+        input.selection === undefined ? undefined : expectRecord(input.selection, "code selection");
+      let columns: { startColumn: number; endColumn: number } | undefined;
+      if (selection) {
+        const { startColumn, endColumn } = selection;
+        if (
+          typeof startColumn !== "number" ||
+          !Number.isSafeInteger(startColumn) ||
+          startColumn < 0 ||
+          typeof endColumn !== "number" ||
+          !Number.isSafeInteger(endColumn) ||
+          endColumn < 0 ||
+          (line === endLine && endColumn <= startColumn)
+        ) {
+          throw new Error("Invalid code selection.");
+        }
+        columns = { startColumn, endColumn };
+      }
       if (
         path.length > 4096 ||
         typeof line !== "number" ||
@@ -1200,6 +1218,7 @@ function registerWorkspaceFileIpc(
         endLine,
         codeLine,
         ...(symbol ? { symbol } : {}),
+        ...(columns ? { selection: columns } : {}),
       };
     },
     async (input, { contents }): Promise<CodeSuggestionResult> => {

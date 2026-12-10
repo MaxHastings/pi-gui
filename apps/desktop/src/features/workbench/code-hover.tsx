@@ -1,11 +1,13 @@
 import {
   useEffect,
   useMemo,
+  useImperativeHandle,
   useRef,
   useState,
   type FocusEvent,
   type PointerEvent,
   type ReactNode,
+  type Ref,
 } from "react";
 import {
   rustCodeOnly,
@@ -16,6 +18,7 @@ import {
   type RustReferenceResult,
 } from "../../../contracts/rust-references";
 import type {
+  CodeSuggestionRequest,
   CodeSuggestionResult,
   CodeSuggestionScope,
   GetCodeSuggestion,
@@ -24,11 +27,12 @@ import { HighlightedLine } from "../../ui/highlighted-line";
 import { extensionToLanguage } from "../../ui/syntax-highlight";
 import { fileNameFromPath } from "./file-workbench-state";
 
-interface CodeHoverTarget {
+export interface CodeHoverTarget {
   readonly name: string;
   readonly line: number;
   readonly endLine: number;
   readonly kind: RustLookupKind | "code";
+  readonly selection?: CodeSuggestionRequest["selection"];
 }
 
 interface PointerPosition {
@@ -42,6 +46,7 @@ interface Hover {
   readonly width: number;
   readonly top?: number;
   readonly bottom?: number;
+  readonly pinned?: true;
 }
 
 const SUGGESTION_SCOPE_LABELS: Readonly<Record<CodeSuggestionScope, string>> = {
@@ -78,7 +83,7 @@ export function useCodeHover(path: string, content: string, findReferences: Find
   const pointerOrigin = useRef<PointerPosition | undefined>(undefined);
 
   useEffect(() => {
-    if (!hover) return;
+    if (!hover || hover.pinned) return;
     let cancelled = false;
     const timer = window.setTimeout(() => {
       const { kind, name } = hover.symbol;
@@ -121,7 +126,7 @@ export function useCodeHover(path: string, content: string, findReferences: Find
     setHover(null);
   }
   function leave() {
-    if (!hover || leaveTimer.current !== undefined) return;
+    if (!hover || hover.pinned || leaveTimer.current !== undefined) return;
     leaveTimer.current = window.setTimeout(() => {
       leaveTimer.current = undefined;
       setHover(null);
@@ -133,7 +138,19 @@ export function useCodeHover(path: string, content: string, findReferences: Find
     leaveTimer.current = undefined;
   }
 
+  useEffect(() => {
+    if (!hover?.pinned) return;
+    function handleOutsidePointer(event: globalThis.PointerEvent) {
+      if (event.target instanceof Node && !cardRef.current?.contains(event.target)) {
+        setHover(null);
+      }
+    }
+    document.addEventListener("pointerdown", handleOutsidePointer);
+    return () => document.removeEventListener("pointerdown", handleOutsidePointer);
+  }, [hover?.pinned]);
+
   function enter(target: EventTarget, pointer?: PointerPosition) {
+    if (hover?.pinned) return;
     if (
       pointer &&
       hover &&
@@ -173,33 +190,24 @@ export function useCodeHover(path: string, content: string, findReferences: Find
       if (pointer) pointerOrigin.current = pointer;
       return;
     }
-    const bounds = editor.getBoundingClientRect();
-    // Keep short declarations visible as a unit. For larger blocks, stay near the hovered row.
-    const spanIsSmall = symbol.endLine - symbol.line < 5;
-    const first = spanIsSmall
-      ? sourceRef.current?.querySelector(`[data-line="${symbol.line}"]`)
-      : row;
-    const last = spanIsSmall
-      ? sourceRef.current?.querySelector(`[data-line="${symbol.endLine}"]`)
-      : row;
-    const start = (first ?? row).getBoundingClientRect().top;
-    const end = (last ?? row).getBoundingClientRect().bottom;
-    const width = Math.min(
-      CARD_WIDTH,
-      Math.max(MIN_CARD_WIDTH, bounds.width - 16),
-      window.innerWidth - 16,
-    );
-    if (width <= 0) return;
-    const left = Math.max(8, Math.min(pointer?.x ?? bounds.left + 8, bounds.right - width - 8));
-    const fitsBelow =
-      bounds.bottom - end >= CARD_HEIGHT || bounds.bottom - end >= start - bounds.top;
-    pointerOrigin.current = pointer;
-    setHover({
-      symbol,
-      left,
-      width,
-      ...(fitsBelow ? { top: end + 5 } : { bottom: window.innerHeight - start + 5 }),
-    });
+    const next = placeCodeCard(sourceRef.current, editor, row, symbol, pointer);
+    if (next) {
+      pointerOrigin.current = pointer;
+      setHover(next);
+    }
+  }
+
+  function pinSuggestion(row: HTMLElement, symbol: CodeHoverTarget): boolean {
+    const source = sourceRef.current;
+    const editor = source?.closest(".file-editor__body");
+    if (!source || !editor) return false;
+    const placement = placeCodeCard(source, editor, row, symbol);
+    if (!placement) return false;
+    cancelLeave();
+    const pinned: Hover = { ...placement, pinned: true };
+    setHover(pinned);
+    setResponse({ target: pinned });
+    return true;
   }
 
   function onPointerMove(event: PointerEvent<HTMLPreElement>) {
@@ -226,6 +234,43 @@ export function useCodeHover(path: string, content: string, findReferences: Find
     cancelLeave,
     onPointerMove,
     onFocus,
+    pinSuggestion,
+  };
+}
+
+function placeCodeCard(
+  source: HTMLPreElement | null,
+  editor: Element,
+  row: HTMLElement,
+  symbol: CodeHoverTarget,
+  pointer?: PointerPosition,
+): Hover | undefined {
+  const bounds = editor.getBoundingClientRect();
+  // Keep short declarations visible as a unit. For larger blocks, stay near the hovered row.
+  const spanIsSmall = symbol.endLine - symbol.line < 5;
+  const first = spanIsSmall ? source?.querySelector(`[data-line="${symbol.line}"]`) : row;
+  const last = spanIsSmall ? source?.querySelector(`[data-line="${symbol.endLine}"]`) : row;
+  const start = Math.max(
+    bounds.top,
+    Math.min(bounds.bottom, (first ?? row).getBoundingClientRect().top),
+  );
+  const end = Math.max(
+    bounds.top,
+    Math.min(bounds.bottom, (last ?? row).getBoundingClientRect().bottom),
+  );
+  const width = Math.min(
+    CARD_WIDTH,
+    Math.max(MIN_CARD_WIDTH, bounds.width - 16),
+    window.innerWidth - 16,
+  );
+  if (width <= 0) return undefined;
+  const left = Math.max(8, Math.min(pointer?.x ?? bounds.left + 8, bounds.right - width - 8));
+  const fitsBelow = bounds.bottom - end >= CARD_HEIGHT || bounds.bottom - end >= start - bounds.top;
+  return {
+    symbol,
+    left,
+    width,
+    ...(fitsBelow ? { top: end + 5 } : { bottom: window.innerHeight - start + 5 }),
   };
 }
 
@@ -235,6 +280,7 @@ export function CodeHoverCard({
   path,
   lines,
   getCodeSuggestion,
+  requestRef,
   projectGoalControl,
   onAddSuggestionToDraft,
 }: {
@@ -243,6 +289,7 @@ export function CodeHoverCard({
   readonly path: string;
   readonly lines: readonly string[];
   readonly getCodeSuggestion: GetCodeSuggestion;
+  readonly requestRef: Ref<(symbol: CodeHoverTarget) => void>;
   readonly projectGoalControl: ReactNode;
   readonly onAddSuggestionToDraft: (text: string) => void;
 }) {
@@ -251,20 +298,22 @@ export function CodeHoverCard({
     readonly result?: CodeSuggestionResult;
   }>();
   const [selectedScope, setSelectedScope] = useState<CodeSuggestionScope>();
+  const closeRef = useRef<HTMLButtonElement>(null);
   const popup = hover.popup;
-  if (!popup) return null;
-  const { symbol, left, top, bottom, width, result, failed } = popup;
-  const codeLine = lines[symbol.line - 1] ?? "";
-  const codePreview = codeLine.trim().slice(0, 160);
-  const language = extensionToLanguage(path);
-  const key = JSON.stringify([symbol.line, symbol.name, codeLine]);
-  const current = request?.key === key ? request : undefined;
-  const pending = current !== undefined && current.result === undefined;
-  const suggestions = current?.result?.state === "suggestion" ? current.result.suggestions : [];
-  const suggestion = suggestions.find(({ scope }) => scope === selectedScope) ?? suggestions[0];
-  const showReferences = symbol.kind === "references" || Boolean(result?.matches.length);
 
-  function requestSuggestion() {
+  function keyFor(symbol: CodeHoverTarget) {
+    return JSON.stringify([
+      symbol.line,
+      symbol.endLine,
+      symbol.name,
+      symbol.selection,
+      lines[symbol.line - 1],
+    ]);
+  }
+
+  function requestSuggestion(symbol: CodeHoverTarget) {
+    if (request && !request.result) return;
+    const key = keyFor(symbol);
     const active = { key };
     setRequest(active);
     setSelectedScope(undefined);
@@ -275,12 +324,39 @@ export function CodeHoverCard({
       path,
       line: symbol.line,
       endLine: symbol.endLine,
-      codeLine,
+      codeLine: lines[symbol.line - 1] ?? "",
       ...(symbol.name ? { symbol: symbol.name } : {}),
+      ...(symbol.selection ? { selection: symbol.selection } : {}),
     }).then(complete, () =>
       complete({ state: "unavailable", message: "Couldn’t get a suggestion. Try again." }),
     );
   }
+
+  useImperativeHandle(requestRef, () => requestSuggestion);
+  useEffect(() => {
+    if (popup?.pinned) closeRef.current?.focus();
+  }, [popup?.pinned]);
+
+  if (!popup) return null;
+  const { symbol, left, top, bottom, width, result, failed } = popup;
+  const codeLine = lines[symbol.line - 1] ?? "";
+  const codePreview = (
+    symbol.selection
+      ? codeLine.slice(
+          symbol.selection.startColumn,
+          symbol.line === symbol.endLine ? symbol.selection.endColumn : undefined,
+        )
+      : codeLine
+  )
+    .trim()
+    .slice(0, 160);
+  const language = extensionToLanguage(path);
+  const current = request?.key === keyFor(symbol) ? request : undefined;
+  const pending = current !== undefined && current.result === undefined;
+  const suggestions = current?.result?.state === "suggestion" ? current.result.suggestions : [];
+  const suggestion = suggestions.find(({ scope }) => scope === selectedScope) ?? suggestions[0];
+  const showReferences = symbol.kind === "references" || Boolean(result?.matches.length);
+  const context = current?.result?.context;
 
   return (
     <aside
@@ -315,6 +391,17 @@ export function CodeHoverCard({
         <code className="file-reference-card__source">
           {language ? <HighlightedLine content={codePreview} language={language} /> : codePreview}
         </code>
+        {popup.pinned ? (
+          <button
+            ref={closeRef}
+            className="file-reference-card__action"
+            type="button"
+            onClick={hover.dismiss}
+            aria-label="Close suggestion"
+          >
+            ×
+          </button>
+        ) : null}
       </header>
       <section className="file-reference-card__suggestion" aria-label="Suggestion">
         {suggestion ? (
@@ -360,9 +447,9 @@ export function CodeHoverCard({
             <button
               type="button"
               className="file-reference-card__action"
-              disabled={pending}
+              disabled={Boolean(request && !request.result)}
               title="Use the hovered code and nearby lines"
-              onClick={requestSuggestion}
+              onClick={() => requestSuggestion(symbol)}
             >
               {pending ? "Getting suggestion…" : "Get suggestion"}
             </button>
@@ -374,6 +461,18 @@ export function CodeHoverCard({
         ) : null}
         {current?.result?.state === "unavailable" ? (
           <p role="status">{current.result.message}</p>
+        ) : null}
+        {context ? (
+          <details className="file-reference-card__context">
+            <summary>Context used</summary>
+            <div>
+              {context.anchor.path}:{context.anchor.startLine}
+              {context.endLine > context.anchor.startLine ? `–${context.endLine}` : ""}
+            </div>
+            {context.projectGoal ? <p>Project goal · {context.projectGoal}</p> : null}
+            {context.truncated ? <p>Showing the part of the selection sent to the model.</p> : null}
+            <pre>{context.anchor.text}</pre>
+          </details>
         ) : null}
       </section>
       {showReferences ? (

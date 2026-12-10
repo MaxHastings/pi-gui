@@ -60,7 +60,10 @@ test("offers scoped suggestions from nearby code and the project goal", async ({
       `${query}\nSELECT id FROM audit_log;\n\n\n\nSELECT token FROM unrelated_table;`,
     );
     const pythonCode = "enabled = True";
-    await writeFile(join(workspace, "main.py"), pythonCode);
+    await writeFile(
+      join(workspace, "main.py"),
+      `${pythonCode}\nmode = "demo"\nprivate_flag = True`,
+    );
     const agentsPath = join(workspace, "AGENTS.md");
     const originalInstructions = [
       "# Project instructions",
@@ -234,6 +237,44 @@ test("offers scoped suggestions from nearby code and the project goal", async ({
     expect(pythonRequest).toContain(JSON.stringify({ projectGoal }).slice(1, -1));
     expect(pythonRequest).not.toContain("Repository-only example");
     expect(pythonRequest).not.toContain("Keep operations documented");
+
+    const preview = page.getByTestId("file-workbench-preview");
+    await preview.evaluate((source) => {
+      const first = source.querySelector('[data-line="1"]');
+      const second = source.querySelector('[data-line="2"]');
+      if (!first || !second) throw new Error("Expected two source lines.");
+      const firstText = document.createTreeWalker(first, NodeFilter.SHOW_TEXT).nextNode();
+      const secondText = document.createTreeWalker(second, NodeFilter.SHOW_TEXT).nextNode();
+      if (!firstText || !secondText) throw new Error("Expected selectable code.");
+      const range = document.createRange();
+      range.setStart(firstText, 0);
+      range.setEnd(secondText, 4);
+      window.getSelection()?.removeAllRanges();
+      window.getSelection()?.addRange(range);
+    });
+
+    const toolbar = page.getByTestId("file-editor").locator(".file-editor__actions");
+    await toolbar.getByRole("button", { name: "Get suggestion" }).click();
+    const closeSuggestion = card.getByRole("button", { name: "Close suggestion" });
+    await expect(closeSuggestion).toBeFocused();
+    await expect(card.getByRole("button", { name: "Add to draft" })).toBeVisible();
+    const selectionRequest = server.requests.at(-1)?.messages.at(-1)?.content ?? "";
+    expect(selectionRequest).toContain(JSON.stringify(`${pythonCode}\nmode`));
+    await card.getByText("Context used", { exact: true }).click();
+    const context = card.locator(".file-reference-card__context");
+    await expect(context.locator("pre")).toHaveText(`${pythonCode}\nmode`);
+    await expect(context).toContainText(projectGoal);
+    await closeSuggestion.click();
+
+    const thirdLine = preview.locator('[data-line="3"]');
+    await thirdLine.click();
+    await page.keyboard.press(process.platform === "darwin" ? "Meta+Shift+K" : "Control+Shift+K");
+    await expect(closeSuggestion).toBeFocused();
+    await expect(card.getByRole("button", { name: "Add to draft" })).toBeVisible();
+    const shortcutRequest = server.requests.at(-1)?.messages.at(-1)?.content ?? "";
+    expect(shortcutRequest).toContain('"anchor":{"path":"main.py","line":3');
+    await page.keyboard.press("Escape");
+    await expect(card).toHaveCount(0);
   } finally {
     finishReply();
     try {
