@@ -177,9 +177,15 @@
 .timeline-item--assistant:hover .timeline-item__actions,
 .timeline-item--user:hover .timeline-item__actions,
 .timeline-item__actions:hover,
-.timeline-item__actions:focus-within {
+.timeline-item__actions:focus-within,
+.timeline-item__actions:has([data-copy-feedback]) {
   opacity: 1;
   transform: none;
+}
+
+.timeline-item--user .timeline-item__actions {
+  justify-content: flex-end;
+  margin-inline: 0;
 }
 
 .timeline-item__action {

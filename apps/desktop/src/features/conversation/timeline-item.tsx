@@ -30,6 +30,7 @@ import { TurnChangesCard, type OpenTurnChange } from "./turn-changes-card";
 import type { WorkspaceFileLine } from "./workspace-file-line";
 import { InlineDiff, extractDiffFromOutput } from "../../ui/diff-inline";
 import {
+  CheckIcon,
   ChevronRightIcon,
   CopyIcon,
   DiffIcon,
@@ -38,6 +39,7 @@ import {
   SparkIcon,
   TerminalIcon,
 } from "../../ui/icons";
+import { useCopyText } from "../../ui/use-copy-text";
 import { extensionToLanguage } from "../../ui/syntax-highlight";
 
 export function TimelineItem({
@@ -165,7 +167,8 @@ function TimelineMessage({
     ) : null;
 
   if (item.role === "user") {
-    const body = annotated ? annotated.body : (crossProject?.body ?? item.text);
+    const copyText = crossProject?.body ?? item.text;
+    const body = annotated ? annotated.body : copyText;
     return (
       <article className="timeline-item timeline-item--user" ref={articleRef}>
         <div className="timeline-item__user-stack">
@@ -208,6 +211,11 @@ function TimelineMessage({
             {annotated ? <SentAnnotations annotations={annotated.annotations} /> : null}
             {annotated && !body.trim() ? null : <MessageMarkdown annotationRoot text={body} />}
           </div>
+          {copyText.trim() ? (
+            <div className="timeline-item__actions">
+              <MessageCopyButton text={copyText} />
+            </div>
+          ) : null}
         </div>
         {markers}
       </article>
@@ -236,28 +244,55 @@ function TimelineMessage({
         text={item.text}
         workspacePath={workspacePath}
       />
-      {forkable ? (
+      {forkable || item.text.trim() ? (
         <div className="timeline-item__actions">
-          <button
-            type="button"
-            className="timeline-item__action"
-            title={
-              onForkFromMessage
-                ? "Fork conversation from this point"
-                : "Fork is available when the run finishes"
-            }
-            aria-label="Fork conversation from this point"
-            data-testid="fork-from-message"
-            disabled={!onForkFromMessage}
-            onClick={() => onForkFromMessage?.(sourceMessageIndex, item.text)}
-          >
-            <ForkIcon />
-            <span className="timeline-item__action-label">Fork</span>
-          </button>
+          {forkable ? (
+            <button
+              type="button"
+              className="timeline-item__action"
+              title={
+                onForkFromMessage
+                  ? "Fork conversation from this point"
+                  : "Fork is available when the run finishes"
+              }
+              aria-label="Fork conversation from this point"
+              data-testid="fork-from-message"
+              disabled={!onForkFromMessage}
+              onClick={() => onForkFromMessage?.(sourceMessageIndex, item.text)}
+            >
+              <ForkIcon />
+              <span className="timeline-item__action-label">Fork</span>
+            </button>
+          ) : null}
+          {item.text.trim() ? <MessageCopyButton text={item.text} /> : null}
         </div>
       ) : null}
       {markers}
     </article>
+  );
+}
+
+function MessageCopyButton({ text }: { readonly text: string }) {
+  const { status, copy } = useCopyText(text);
+  const feedback = status === "copied" ? "Copied" : status === "failed" ? "Couldn’t copy" : "";
+  return (
+    <>
+      <button
+        aria-label="Copy message"
+        aria-disabled={status === "copying" || undefined}
+        className="timeline-item__action"
+        data-copy-feedback={feedback ? "" : undefined}
+        onClick={copy}
+        title="Copy message"
+        type="button"
+      >
+        {status === "copied" ? <CheckIcon /> : <CopyIcon />}
+        <span className="timeline-item__action-label">{feedback || "Copy"}</span>
+      </button>
+      <span className="sr-only" role="status">
+        {feedback}
+      </span>
+    </>
   );
 }
 
