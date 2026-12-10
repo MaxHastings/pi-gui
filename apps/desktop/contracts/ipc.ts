@@ -1,6 +1,7 @@
 import type { SuggestionHistoryEntry, SuggestionInteraction } from "./suggestion-history";
 import type {
   BuildCodeSuggestionRequest,
+  CodeSuggestion,
   CodeSuggestionPlanRequest,
   CodeSuggestionPlanResult,
   SuggestionSource,
@@ -951,6 +952,7 @@ export interface PiDesktopApi {
     readonly runId: string;
     readonly sessionId: string;
     readonly source: SuggestionSource;
+    readonly previous?: readonly CodeSuggestion[];
   }): Promise<CodeSuggestionResult>;
   planCodeSuggestion(
     request: CodeSuggestionPlanRequest & { readonly runId: string },

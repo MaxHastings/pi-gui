@@ -1,3 +1,4 @@
+import { suggestionGoalChanges } from "./project-goal";
 import {
   useCallback,
   useEffect,
@@ -78,6 +79,12 @@ export function FileWorkbench({
     [api, workspace.id],
   );
 
+  useEffect(() => {
+    const reload = () => refresh({ force: true });
+    suggestionGoalChanges.addEventListener("change", reload);
+    return () => suggestionGoalChanges.removeEventListener("change", reload);
+  }, [refresh]);
+
   const prevStatusRef = useRef(sessionStatus);
   useEffect(() => {
     const prev = prevStatusRef.current;
@@ -113,7 +120,6 @@ export function FileWorkbench({
           );
           onSuggest({ ...source, workspaceId: workspace.id });
         }}
-        onProjectGoalSaved={() => refresh({ force: true })}
         onActivate={(path) => onTabsChange((current) => activateFile(current, path))}
         onClose={(path) => onTabsChange((current) => closeFile(current, path))}
         onOpenReference={({ path, line }) =>

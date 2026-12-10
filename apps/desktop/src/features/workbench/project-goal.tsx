@@ -5,13 +5,13 @@ import {
   type SuggestionProjectGoal,
 } from "../../../contracts/code-suggestion";
 import type { PiDesktopApi } from "../../../contracts/ipc";
+import { ChevronDownIcon, PencilIcon } from "../../ui/icons";
 import { trapDialogFocus } from "../../ui/dialog-focus";
 
-export function useSuggestionProjectGoal(
-  api: PiDesktopApi,
-  workspaceId: string,
-  onSaved: () => void,
-) {
+export const suggestionGoalChanges = new EventTarget();
+const GOAL_COLLAPSED = "pi-gui:goal-collapsed";
+
+export function useSuggestionProjectGoal(api: PiDesktopApi, workspaceId: string) {
   const [goal, setGoal] = useState<SuggestionProjectGoal>();
   const [editorOpen, setEditorOpen] = useState(false);
   const [draft, setDraft] = useState("");
@@ -20,14 +20,21 @@ export function useSuggestionProjectGoal(
 
   useEffect(() => {
     let current = true;
-    api.getSuggestionProjectGoal(workspaceId).then(
-      (value) => {
-        if (current) setGoal(value);
-      },
-      () => {},
-    );
+    function refresh() {
+      api.getSuggestionProjectGoal(workspaceId).then(
+        (value) => {
+          if (current) setGoal(value);
+        },
+        () => {},
+      );
+    }
+    refresh();
+    suggestionGoalChanges.addEventListener("change", refresh);
+    window.addEventListener("focus", refresh);
     return () => {
       current = false;
+      suggestionGoalChanges.removeEventListener("change", refresh);
+      window.removeEventListener("focus", refresh);
     };
   }, [api, workspaceId]);
 
@@ -59,7 +66,7 @@ export function useSuggestionProjectGoal(
         setGoal(value);
         setBusy(false);
         setEditorOpen(false);
-        onSaved();
+        suggestionGoalChanges.dispatchEvent(new Event("change"));
       },
       (failure: unknown) => {
         setBusy(false);
@@ -73,14 +80,16 @@ export function useSuggestionProjectGoal(
   }
 
   return {
+    goal: goal?.text,
+    openEditor,
     control: (
       <button
         type="button"
         className="file-reference-card__goal"
-        title={goal?.text || "Set a goal for this project’s suggestions"}
+        title={goal?.text || "Set a goal for suggestions"}
         onClick={openEditor}
       >
-        {goal?.text ? "Using project goal" : "Add project goal"}
+        {goal?.text ? "Using goal" : "Add goal"}
       </button>
     ),
     dialog: editorOpen ? (
@@ -95,6 +104,54 @@ export function useSuggestionProjectGoal(
       />
     ) : null,
   };
+}
+
+export function GoalRow(props: { readonly api: PiDesktopApi; readonly workspaceId: string }) {
+  return <WorkspaceGoalRow key={props.workspaceId} {...props} />;
+}
+
+function WorkspaceGoalRow({ api, workspaceId }: Parameters<typeof GoalRow>[0]) {
+  const [collapsed, setCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem(GOAL_COLLAPSED) === "true";
+    } catch {
+      return false;
+    }
+  });
+  const { goal, openEditor, dialog } = useSuggestionProjectGoal(api, workspaceId);
+  function toggle() {
+    setCollapsed(!collapsed);
+    try {
+      localStorage.setItem(GOAL_COLLAPSED, String(!collapsed));
+    } catch {
+      // The row still works when storage is unavailable.
+    }
+  }
+  return (
+    <div className="thread-goal" data-collapsed={collapsed || undefined}>
+      <button
+        className="thread-goal__edit"
+        type="button"
+        aria-label={goal ? "Edit goal" : "Set goal"}
+        title={goal || "Set a goal for Next step and suggestions"}
+        onClick={openEditor}
+      >
+        <strong>Goal</strong>
+        {!collapsed && <span className="thread-goal__text">{goal || "Set a direction"}</span>}
+        <PencilIcon />
+      </button>
+      <button
+        className="icon-button thread-goal__toggle"
+        type="button"
+        aria-label={collapsed ? "Expand goal" : "Collapse goal"}
+        aria-expanded={!collapsed}
+        onClick={toggle}
+      >
+        <ChevronDownIcon />
+      </button>
+      {dialog}
+    </div>
+  );
 }
 
 function ProjectGoalDialog({
@@ -146,14 +203,14 @@ function ProjectGoalDialog({
         }}
       >
         <h2 className="extension-dialog__title" id={titleId}>
-          Project goal
+          Goal
         </h2>
         <p className="extension-dialog__body" id={descriptionId}>
-          Suggestions use this goal alongside the hovered code. It’s saved in the project’s{" "}
+          Next step and Suggestions use this goal. Keep it to one or two sentences. Pi saves it in{" "}
           <code>AGENTS.md</code>.
         </p>
         <textarea
-          aria-label="Project goal"
+          aria-label="Goal"
           className="settings-search project-goal-dialog__input"
           placeholder="What should this project become?"
           maxLength={MAX_PROJECT_GOAL_LENGTH}

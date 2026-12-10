@@ -19,12 +19,24 @@ export interface MessageSuggestionSource {
   readonly includeFollowing?: true;
 }
 
-export type SuggestionSource = CodeSuggestionRequest | MessageSuggestionSource;
+export interface ProjectSuggestionSource {
+  readonly kind: "project";
+  readonly intent: "next-step" | "investigate";
+}
+
+export type SuggestionSource =
+  CodeSuggestionRequest | MessageSuggestionSource | ProjectSuggestionSource;
 
 export function isMessageSuggestionSource(
   source: SuggestionSource,
 ): source is MessageSuggestionSource {
-  return "kind" in source;
+  return "kind" in source && source.kind === "message";
+}
+
+export function isProjectSuggestionSource(
+  source: SuggestionSource,
+): source is ProjectSuggestionSource {
+  return "kind" in source && source.kind === "project";
 }
 
 export interface MessageSuggestionContext {
@@ -35,7 +47,15 @@ export interface MessageSuggestionContext {
   readonly truncated?: true;
 }
 
-export type SuggestionContext = CodeSuggestionContext | MessageSuggestionContext;
+export interface ProjectSuggestionContext extends ProjectSuggestionSource {
+  readonly projectGoal?: string;
+  readonly recentRequest?: string;
+  readonly recentReply?: string;
+  readonly files: readonly { readonly path: string; readonly excerpt: string }[];
+}
+
+export type SuggestionContext =
+  CodeSuggestionContext | MessageSuggestionContext | ProjectSuggestionContext;
 
 export interface CodeSuggestionExcerpt extends CodeLocation {
   readonly startLine: number;

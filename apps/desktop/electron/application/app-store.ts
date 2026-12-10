@@ -1,12 +1,19 @@
+import { buildProjectSuggestionContext } from "../platform/files/project-suggestion-context";
 import { SuggestionHistory } from "../platform/files/suggestion-history";
 import type { SuggestionHistoryEvent } from "../../contracts/suggestion-history";
-import { formatSuggestionStep, isMessageSuggestionSource } from "../../contracts/code-suggestion";
+import {
+  formatSuggestionStep,
+  isMessageSuggestionSource,
+  isProjectSuggestionSource,
+} from "../../contracts/code-suggestion";
 import type {
   BuildCodeSuggestionRequest,
+  CodeSuggestion,
   CodeSuggestionPlanRequest,
   CodeSuggestionPlanResult,
   SuggestionSource,
   SuggestionContext,
+  ProjectSuggestionContext,
   CodeSuggestionResult,
   SaveSuggestionProjectGoal,
 } from "../../contracts/code-suggestion";
@@ -21,6 +28,7 @@ import {
   parseSuggestionPlan,
 } from "../platform/files/code-suggestion-context";
 import {
+  PROJECT_SUGGESTION_IDEAS_PROMPT,
   SUGGESTION_IDEAS_PROMPT,
   SUGGESTION_PLANNING_PROMPT,
 } from "../platform/files/suggestion-prompts";
@@ -56,6 +64,7 @@ import type {
   SessionRef,
   SessionSnapshot,
   SessionTranscriptItem,
+  SessionTranscriptMessage,
   WorkspaceRef,
 } from "@pi-gui/session-driver";
 import type {
@@ -1000,6 +1009,7 @@ export class DesktopAppStore {
     request: SuggestionSource,
     signal: AbortSignal,
     runId: string,
+    previous: readonly CodeSuggestion[] = [],
   ): Promise<CodeSuggestionResult> {
     const finish = async (result: CodeSuggestionResult) => {
       await this.recordSuggestionHistory(target, [runId], {
@@ -1012,19 +1022,26 @@ export class DesktopAppStore {
     const input = await this.prepareCodeSuggestion(target, request);
     if (input.state === "unavailable") return finish(input);
     const { workspace, model, context } = input;
+    const fromProject = isProjectSuggestionSource(request);
+    const instructions = fromProject ? PROJECT_SUGGESTION_IDEAS_PROMPT : SUGGESTION_IDEAS_PROMPT;
     try {
       const response = await this.driver.generateCodeSuggestion(
         workspace,
-        JSON.stringify(context),
+        JSON.stringify(previous.length ? { ...context, previousSuggestions: previous } : context),
         model,
         signal,
-        SUGGESTION_IDEAS_PROMPT,
+        previous.length
+          ? `${instructions} The earlier suggestions have already been shown. Explore different outcomes or tradeoffs and do not repeat these ideas with new wording.`
+          : instructions,
       );
       if (signal.aborted) {
         return finish({
           context,
           state: "unavailable",
-          message: "The selected model didn’t finish the suggestion within 90 seconds.",
+          message:
+            signal.reason === "replaced"
+              ? "A newer suggestion replaced this request."
+              : "The selected model didn’t finish the suggestion within 90 seconds.",
         });
       }
       if (response === null) {
@@ -1034,7 +1051,10 @@ export class DesktopAppStore {
           message: "The selected model is unavailable. Check your provider settings.",
         });
       }
-      const suggestions = parseCodeSuggestions(response);
+      const suggestions = parseCodeSuggestions(response, {
+        uniqueScopes: !fromProject,
+        excludedTitles: previous.map((idea) => idea.title),
+      });
       return finish(
         suggestions.length
           ? { state: "suggestion", suggestions, context }
@@ -1074,7 +1094,9 @@ export class DesktopAppStore {
         JSON.stringify({ context, suggestion: request.suggestion, choices: request.choices }),
         model,
         signal,
-        SUGGESTION_PLANNING_PROMPT,
+        isProjectSuggestionSource(request.source) && request.source.intent === "investigate"
+          ? `${SUGGESTION_PLANNING_PROMPT} Help confirm the selected symptom before committing to a fix. If evidence is missing, offer a short question or a diagnostic first step.`
+          : SUGGESTION_PLANNING_PROMPT,
       );
       if (signal.aborted) {
         return finish(
@@ -1110,24 +1132,30 @@ export class DesktopAppStore {
     if (target.sessionId !== request.sessionId) {
       return "Return to the original thread to build this step.";
     }
-    if (
-      !isMessageSuggestionSource(request.source) &&
-      target.workspaceId !== request.source.workspaceId
-    ) {
+    if ("workspaceId" in request.source && target.workspaceId !== request.source.workspaceId) {
       return "Open the file in the current thread’s checkout to build this step.";
     }
-    const input = await this.prepareCodeSuggestion(target, request.source);
-    if (input.state === "unavailable") return input.message;
     const session = this.findSessionRecord(target);
     if (!session || session.archivedAt) return "Open an active thread to build this step.";
     if (session.status === "running") return "Wait for the current run before building this step.";
+    const input = await this.prepareCodeSuggestion(target, request.source, { forBuild: true });
+    if (input.state === "unavailable") return input.message;
     const { context } = input;
+    const projectMode = "kind" in context && context.kind === "project";
     const { step, choices } = request;
     const text = [
-      "Implement the agreed next step only.",
-      "passage" in context
-        ? `Reference passage from ${context.role === "user" ? "my earlier message" : "your earlier reply"} (context only): ${JSON.stringify(context.passage)}`
-        : `Starting point: ${context.anchor.path}:${context.anchor.line}`,
+      projectMode && context.intent === "investigate"
+        ? "Investigate the agreed issue only. Confirm the symptom and its cause before changing behavior."
+        : "Implement the agreed next step only.",
+      ...("passage" in context
+        ? [
+            `Reference passage from ${context.role === "user" ? "my earlier message" : "your earlier reply"} (context only): ${JSON.stringify(context.passage)}`,
+          ]
+        : "anchor" in context
+          ? [`Starting point: ${context.anchor.path}:${context.anchor.line}`]
+          : context.projectGoal
+            ? [`Project goal (context only): ${JSON.stringify(context.projectGoal)}`]
+            : []),
       ...formatSuggestionStep(choices, step),
       "Inspect the current code before editing, keep the change within this scope, and report what you verified.",
     ].join("\n");
@@ -1160,9 +1188,12 @@ export class DesktopAppStore {
     });
   }
 
-  private async prepareCodeSuggestion(target: SessionRef, request: SuggestionSource) {
-    const fromMessage = isMessageSuggestionSource(request);
-    const workspaceId = fromMessage ? target.workspaceId : request.workspaceId;
+  private async prepareCodeSuggestion(
+    target: SessionRef,
+    request: SuggestionSource,
+    options?: { readonly forBuild: boolean },
+  ) {
+    const workspaceId = "workspaceId" in request ? request.workspaceId : target.workspaceId;
     const workspace = this.workspaceRefFromState(workspaceId);
     const sourceRoot = resolveRepoWorkspaceId(this.state.workspaces, workspaceId);
     const targetRoot = resolveRepoWorkspaceId(this.state.workspaces, target.workspaceId);
@@ -1170,9 +1201,10 @@ export class DesktopAppStore {
     if (!workspace || !sourceRoot || sourceRoot !== targetRoot || !session || session.archivedAt) {
       return {
         state: "unavailable" as const,
-        message: fromMessage
-          ? "Open an active thread to get suggestions."
-          : "Open a file in the current thread’s project.",
+        message:
+          "workspaceId" in request
+            ? "Open a file in the current thread’s project."
+            : "Open an active thread to get suggestions.",
       };
     }
     const settings =
@@ -1191,7 +1223,26 @@ export class DesktopAppStore {
       ({ text }) => text,
       () => "",
     );
-    if (fromMessage) {
+    if (isProjectSuggestionSource(request)) {
+      const key = sessionKey(target);
+      const transcript = options?.forBuild
+        ? []
+        : (this.sessionState.transcriptCache.get(key) ??
+          (await this.driver.getTranscript(target).catch(() => [])));
+      const context: ProjectSuggestionContext = options?.forBuild
+        ? { ...request, projectGoal, files: [] }
+        : await buildProjectSuggestionContext(
+            workspace.path,
+            request,
+            projectGoal,
+            transcript?.filter(
+              (item): item is SessionTranscriptMessage => item.kind === "message",
+            ) ?? [],
+            this.sessionState.activeAssistantMessageBySession.get(key),
+          );
+      return { workspace, model: { provider, modelId }, context };
+    }
+    if (isMessageSuggestionSource(request)) {
       const key = sessionKey(target);
       const lookup = (items: readonly (TranscriptMessage | SessionTranscriptItem)[] | undefined) =>
         items?.find(

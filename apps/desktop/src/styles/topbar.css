@@ -310,6 +310,19 @@
   flex-shrink: 3;
 }
 
+.chat-header__next-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.chat-header__next-step svg {
+  width: 13px;
+  height: 13px;
+  color: var(--accent);
+}
+
 @media (max-width: 1200px) {
   .topbar .chat-header__status {
     display: none;

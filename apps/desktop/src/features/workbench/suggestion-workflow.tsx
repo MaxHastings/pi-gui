@@ -35,6 +35,7 @@ function selectedChoices(decisions: readonly Decision[]): SuggestionChoice[] {
 
 export function SuggestionWorkflow({
   suggestion,
+  actionLabel = "Build this step",
   plan,
   run,
   onAddToDraft,
@@ -43,6 +44,7 @@ export function SuggestionWorkflow({
   onBack,
 }: {
   readonly suggestion: CodeSuggestionPlanRequest["suggestion"];
+  readonly actionLabel?: string;
   readonly plan: (request: PlanRequest) => Promise<CodeSuggestionPlanResult>;
   readonly run: (request: BuildRequest) => Promise<string | null>;
   readonly onAddToDraft: (
@@ -99,7 +101,10 @@ export function SuggestionWorkflow({
       result?.state === "ready" ||
       result?.state === "blocked"
     ) {
-      heading.current?.focus();
+      const active = document.activeElement;
+      if (!active || active === document.body || active.closest(".suggestions-pane")) {
+        heading.current?.focus();
+      }
     }
   }, [editing, result]);
 
@@ -188,7 +193,7 @@ export function SuggestionWorkflow({
               disabled={starting}
               onClick={() => buildStep(result.step)}
             >
-              {starting ? "Starting build…" : "Build this step"}
+              {starting ? "Starting…" : actionLabel}
             </button>
           </div>
           {buildError ? <p role="alert">{buildError}</p> : null}

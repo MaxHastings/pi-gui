@@ -24,6 +24,7 @@ import { ComposerPanel } from "../features/conversation/composer-panel";
 import { DiffPanel } from "../features/workbench/diff-panel";
 import type { DiffPanelFileRequest } from "../features/workbench/diff-panel-types";
 import { FileWorkbench } from "../features/workbench/file-workbench";
+import { GoalRow } from "../features/workbench/project-goal";
 import { SuggestionSurface, useSuggestionsPane } from "../features/workbench/suggestions-pane";
 import { SchemaSkewNotice, StartupDiagnostics } from "./desktop-notices";
 import { useWorkbench } from "../features/workbench/use-workbench";
@@ -1061,6 +1062,7 @@ export default function App() {
               session={selectedSession}
               threadMenu={threadMenu}
               onOpenSuggestionHistory={suggestions.openHistory}
+              onOpenNextStep={suggestions.openNextStep}
             />
           ) : null}
         </Topbar>
@@ -1147,15 +1149,10 @@ export default function App() {
             )
           ) : selectedWorkspace && selectedSession ? (
             <>
-              <SuggestionSurface
-                api={api}
-                sessionId={selectedSession.id}
-                state={suggestions}
-                onOpenSource={workbench.openFile}
-              />
-              <div className="thread-surface" inert={Boolean(suggestions.entry)}>
+              <div className="thread-surface">
                 <section className="canvas canvas--thread">
                   <div className="conversation conversation--thread">
+                    <GoalRow api={api} workspaceId={selectedWorkspace.id} />
                     {showSchemaSkewNotice && (
                       <SchemaSkewNotice
                         onDismiss={() => dismissSchemaSkewNotice(selectedSessionKey)}
@@ -1273,6 +1270,12 @@ export default function App() {
                   onDismissExtensionDock={shownExtensionDock.dismiss}
                   extensionNotices={selectedExtensionUi?.notices}
                   annotations={transcriptAnnotations}
+                />
+                <SuggestionSurface
+                  api={api}
+                  sessionId={selectedSession.id}
+                  state={suggestions}
+                  onOpenSource={workbench.openFile}
                 />
               </div>
               {activeExtensionDialog ? (

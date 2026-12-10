@@ -46,6 +46,47 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     title: "Frame the slab clearly",
     description: "Move the camera back so all four edges are visible.",
   };
+  const projectIdeas = [
+    {
+      ...small,
+      title: "Find one recent account",
+      description: "Try one real lookup and show the most recent account.",
+    },
+    {
+      ...medium,
+      title: "Resolve a request from search",
+      description: "Open an account and resolve a support request without re-entering its ID.",
+    },
+  ];
+  const alternativeProject = {
+    ...small,
+    title: "Keep an account visible on refresh",
+    description: "Return to the same account after the app reloads.",
+  };
+  const alternativeMessage = {
+    ...small,
+    title: "Make the slab easier to inspect",
+    description: "Expose a view that shows the slab from above.",
+  };
+  const symptomIdeas = [
+    {
+      ...small,
+      title: "Check a missing account",
+      description: "See whether an account appears when the activity filter is cleared.",
+    },
+    {
+      ...small,
+      title: "Check slow search results",
+      description: "Time one search and see where it waits.",
+    },
+  ];
+  const projectQuestion = "Which search result should support be able to open?";
+  const projectAnswer = "Open the most recent account.";
+  const projectStep = {
+    outcome: "Support can open an account from search",
+    work: "Open the selected account in the existing account view.",
+    verify: "Search for one account and open its details.",
+  };
   const cameraQuestion = "What would you like to see in the preview?";
   const cameraAnswer = "Show all four edges of the slab.";
   const cameraStep = {
@@ -86,10 +127,38 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     if (typeof content === "string" && content.startsWith("Implement the agreed next step only.")) {
       return { text: buildReply, finishAfter: finishBuildAfter };
     }
+    if (typeof content === "string" && content.startsWith('{"kind":"project"')) {
+      return {
+        text: JSON.stringify(
+          content.includes('"investigate"')
+            ? symptomIdeas
+            : content.includes("previousSuggestions")
+              ? [projectIdeas[0], alternativeProject]
+              : projectIdeas,
+        ),
+      };
+    }
     if (typeof content === "string" && content.startsWith('{"kind":"message"')) {
-      return { text: JSON.stringify([cameraIdea]) };
+      return {
+        text: JSON.stringify(
+          content.includes("previousSuggestions") ? [cameraIdea, alternativeMessage] : [cameraIdea],
+        ),
+      };
     }
     if (typeof content === "string" && content.startsWith('{"context":')) {
+      if (content.includes('"kind":"project"')) {
+        return {
+          text: JSON.stringify(
+            content.includes('"investigate"') || content.includes(projectAnswer)
+              ? { state: "ready", step: projectStep }
+              : {
+                  state: "question",
+                  question: projectQuestion,
+                  options: [projectAnswer, "Open the account with an unresolved request."],
+                },
+          ),
+        };
+      }
       if (content.includes("Camera tuning")) {
         return {
           text: JSON.stringify(
@@ -237,7 +306,7 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     const getSuggestion = card.getByRole("button", { name: "Get suggestions" });
     const suggestions = page.getByRole("region", { name: "Suggestions", exact: true });
     const ideas = suggestions.getByLabel("Suggested ideas");
-    const backToThread = suggestions.getByRole("button", { name: "Back to thread" });
+    const backToThread = suggestions.getByRole("button", { name: "Close suggestions" });
     const workflow = suggestions.getByRole("region", { name: "Plan this suggestion" });
 
     await tree.getByRole("button", { name: "queries.sql", exact: true }).click();
@@ -262,7 +331,7 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     await page.mouse.down();
     await page.mouse.up();
     await expect(suggestions.getByRole("status")).toHaveText("Getting suggestions…");
-    await expect(composer).toBeHidden();
+    await expect(composer).toBeVisible();
     await expect(line).toBeInViewport();
     const suggestionsBounds = await suggestions.boundingBox();
     const codeBounds = await page.getByTestId("file-workbench-preview").boundingBox();
@@ -307,9 +376,10 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     await hoverPython();
     const agentsFile = tree.getByRole("button", { name: "AGENTS.md", exact: true });
     await expect(agentsFile).toHaveCount(0);
-    await card.getByRole("button", { name: "Add project goal" }).click();
-    const dialog = page.getByRole("dialog", { name: "Project goal" });
-    const editor = dialog.getByRole("textbox", { name: "Project goal" });
+    const goalRow = page.locator(".thread-goal");
+    await goalRow.getByRole("button", { name: "Set goal", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Goal" });
+    const editor = dialog.getByRole("textbox", { name: "Goal" });
     const initialGoal = "Help support teams work through account requests faster.";
     const projectGoal = "Help support teams find active accounts and resolve requests quickly.";
     const outsideEdit = "\n## Other rules\n\nKeep operations documented.\n";
@@ -320,9 +390,15 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
       .poll(() => readFile(agentsPath, "utf8"))
       .toBe(`## Product direction\n\n${initialGoal}\n`);
     await expect(agentsFile).toBeVisible();
+    await expect(goalRow).toContainText(initialGoal);
+    await goalRow.getByRole("button", { name: "Collapse goal" }).click();
+    await expect(goalRow.locator(".thread-goal__text")).toHaveCount(0);
+    await expect(goalRow.getByRole("button", { name: "Edit goal" })).toBeVisible();
+    await goalRow.getByRole("button", { name: "Expand goal" }).click();
+    await expect(goalRow).toContainText(initialGoal);
 
     await hoverPython();
-    await card.getByRole("button", { name: "Using project goal" }).click();
+    await card.getByRole("button", { name: "Using goal" }).click();
     await expect(editor).toHaveValue(initialGoal);
     const externallyEdited = `${originalInstructions}\n## Product direction\n\n${initialGoal}\n${outsideEdit}`;
     await writeFile(agentsPath, externallyEdited);
@@ -333,7 +409,7 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     await dialog.getByRole("button", { name: "Cancel" }).click();
 
     await hoverPython();
-    await card.getByRole("button", { name: "Using project goal" }).click();
+    await card.getByRole("button", { name: "Using goal" }).click();
     await expect(editor).toHaveValue(initialGoal);
     await editor.fill(projectGoal);
     await dialog.getByRole("button", { name: "Save goal" }).click();
@@ -341,6 +417,7 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     await expect
       .poll(() => readFile(agentsPath, "utf8"))
       .toBe(`${originalInstructions}\n## Product direction\n\n${projectGoal}\n${outsideEdit}`);
+    await expect(goalRow).toContainText(projectGoal);
 
     await hoverPython();
     await getSuggestion.click();
@@ -420,7 +497,7 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     await expect(workflow.locator(".suggestions-pane__choice")).toHaveCount(3);
     await expect(workflow.getByText("Choose an answer to continue.")).toBeVisible();
     await expect(page.locator(".timeline-item--user")).toHaveCount(1);
-    await expect(composer).toBeHidden();
+    await expect(composer).toBeVisible();
     await expect(line).toBeInViewport();
     await page.screenshot({ path: info.outputPath("suggestion-question.png") });
     await page.keyboard.press("1");
@@ -659,6 +736,96 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
       }),
     ).toContainText("Sent to agent");
     await restarted.screenshot({ path: info.outputPath("suggestion-history.png") });
+
+    await history.getByRole("button", { name: "Close history" }).click();
+    const nextStep = restarted.getByRole("button", { name: "Next step", exact: true });
+    const projectPane = restarted.getByRole("region", { name: "Suggestions", exact: true });
+    const projectChoices = projectPane.getByLabel("Suggested ideas");
+    await nextStep.click();
+    await expect(
+      projectPane.getByRole("heading", { name: "What should you be able to do next?" }),
+    ).toBeFocused();
+    await expect(projectChoices.getByRole("button")).toHaveCount(2);
+    const projectRequest = server.requests.at(-1);
+    expect(projectRequest?.toolNames).toEqual([]);
+    expect(projectRequest?.messages.at(-1)?.content).toContain(projectGoal);
+    expect(projectRequest?.messages.at(-1)?.content).toContain(draftText);
+    expect(projectRequest?.messages.at(-1)?.content).not.toContain(historyReply);
+    await projectPane.getByText("Context used", { exact: true }).click();
+    await expect(projectPane).toContainText("Recent request");
+    await expect(projectPane).toContainText(draftText);
+    await expect(projectPane).toContainText("README.md");
+    await restarted.screenshot({ path: info.outputPath("project-next-step.png") });
+
+    const projectDraft = restarted.getByTestId("composer");
+    await expect(projectDraft).toBeVisible();
+    await expect(restarted.locator(".thread-goal")).toContainText(projectGoal);
+    const mainTranscript = restarted.getByTestId("transcript");
+    await expect(mainTranscript).toBeVisible();
+    const threadBounds = await mainTranscript.boundingBox();
+    const paneBounds = await projectPane.boundingBox();
+    expect(threadBounds!.x).toBeLessThan(paneBounds!.x);
+
+    await projectPane.getByRole("button", { name: "Get more suggestions" }).click();
+    await expect(
+      projectChoices.getByRole("button", { name: new RegExp(alternativeProject.title) }),
+    ).toBeVisible();
+    await expect(
+      projectChoices.getByRole("button", { name: new RegExp(projectIdeas[0]!.title) }),
+    ).toHaveCount(0);
+    expect(server.requests.at(-1)?.messages.at(-1)?.content).toContain(projectIdeas[0]!.title);
+
+    const olderCamera = restarted
+      .locator(".timeline-item--assistant")
+      .getByText("Camera tuning", { exact: true });
+    await waitForTimelineLayout(restarted);
+    await olderCamera.click();
+    await expect(
+      projectChoices.getByRole("button", { name: new RegExp(cameraIdea.title) }),
+    ).toBeVisible();
+    await projectPane.getByRole("button", { name: "Get more suggestions" }).click();
+    await expect(
+      projectChoices.getByRole("button", { name: new RegExp(alternativeMessage.title) }),
+    ).toBeVisible();
+    await expect(
+      projectChoices.getByRole("button", { name: new RegExp(cameraIdea.title) }),
+    ).toHaveCount(0);
+    await nextStep.click();
+    await expect(projectChoices.getByRole("button")).toHaveCount(2);
+
+    await projectPane.getByRole("button", { name: "Something feels off" }).click();
+    await expect(projectPane.getByRole("heading", { name: "What feels off?" })).toBeFocused();
+    await expect(projectChoices.getByRole("button")).toHaveCount(2);
+    await expect(
+      projectChoices.getByRole("button", { name: new RegExp(symptomIdeas[0]!.title) }),
+    ).toBeVisible();
+    await projectChoices.getByRole("button", { name: new RegExp(symptomIdeas[0]!.title) }).click();
+    await expect(projectPane.getByRole("button", { name: "Investigate this issue" })).toBeVisible();
+    const diagnosticInstructions = server.requests
+      .at(-1)
+      ?.messages.find(({ role }) => role === "developer")?.content;
+    expect(diagnosticInstructions).toContain("confirm the selected symptom");
+    await projectPane.getByRole("button", { name: "Close suggestions" }).click();
+
+    await projectDraft.fill("Keep my draft while the next step runs.");
+    await nextStep.click();
+    await projectChoices.getByRole("button", { name: new RegExp(projectIdeas[1]!.title) }).click();
+    await expect(projectPane.getByRole("heading", { name: projectQuestion })).toBeFocused();
+    await projectPane.getByRole("button", { name: projectAnswer }).click();
+    await expect(projectPane.getByRole("heading", { name: projectStep.outcome })).toBeFocused();
+    await projectPane.getByRole("button", { name: "Build this step" }).click();
+    await expect(projectPane).toHaveCount(0);
+    await expect(projectDraft).toHaveValue("Keep my draft while the next step runs.");
+    const projectBuild = server.requests.at(-1)?.messages.at(-1)?.content;
+    expect(projectBuild).toContain(projectGoal);
+    expect(projectBuild).toContain(projectAnswer);
+    expect(projectBuild).toContain(projectStep.verify);
+    await expect(restarted.getByTestId("timeline-working")).toHaveCount(0);
+    await restarted.getByRole("button", { name: "Thread actions" }).click();
+    await restarted.getByRole("button", { name: "Suggestion history" }).click();
+    await expect(history.locator("details.suggestion-history__run").first()).toContainText(
+      "Sent to agent",
+    );
   } finally {
     finishReply();
     finishBuild();

@@ -215,7 +215,10 @@ function parseModelJson(text: string): unknown {
   return JSON.parse(json) as unknown;
 }
 
-export function parseCodeSuggestions(text: string): readonly CodeSuggestion[] {
+export function parseCodeSuggestions(
+  text: string,
+  options: { readonly uniqueScopes?: boolean; readonly excludedTitles?: readonly string[] } = {},
+): readonly CodeSuggestion[] {
   const value = parseModelJson(text);
   if (value === null || (Array.isArray(value) && value.length === 0)) return [];
   if (!Array.isArray(value) || value.length > CODE_SUGGESTION_SCOPES.length) {
@@ -223,20 +226,35 @@ export function parseCodeSuggestions(text: string): readonly CodeSuggestion[] {
   }
 
   const byScope = new Map<CodeSuggestionScope, CodeSuggestion>();
+  const suggestions: CodeSuggestion[] = [];
+  let validEntry = false;
+  const titles = new Set(options.excludedTitles?.map((title) => title.trim().toLowerCase()));
   for (const entry of value as unknown[]) {
     if (!entry || typeof entry !== "object") continue;
     const { scope, title, description } = entry as Record<string, unknown>;
     if (scope !== "small" && scope !== "medium" && scope !== "big") continue;
-    if (byScope.has(scope) || typeof title !== "string" || typeof description !== "string")
-      continue;
+    if (typeof title !== "string" || typeof description !== "string") continue;
     const cleanTitle = title.trim();
     const cleanDescription = description.trim();
     if (!cleanTitle || cleanTitle.length > 90 || !cleanDescription || cleanDescription.length > 320)
       continue;
-    byScope.set(scope, { scope, title: cleanTitle, description: cleanDescription });
+    validEntry = true;
+    if (
+      titles.has(cleanTitle.toLowerCase()) ||
+      (options.uniqueScopes !== false && byScope.has(scope))
+    )
+      continue;
+    titles.add(cleanTitle.toLowerCase());
+    const suggestion: CodeSuggestion = { scope, title: cleanTitle, description: cleanDescription };
+    suggestions.push(suggestion);
+    byScope.set(scope, suggestion);
   }
-  if (!byScope.size) throw new Error("The model returned invalid suggestions.");
-  return CODE_SUGGESTION_SCOPES.flatMap((scope) => byScope.get(scope) ?? []);
+  if (!validEntry) {
+    throw new Error("The model returned invalid suggestions.");
+  }
+  return options.uniqueScopes === false
+    ? suggestions
+    : CODE_SUGGESTION_SCOPES.flatMap((scope) => byScope.get(scope) ?? []);
 }
 
 export function parseSuggestionPlan(

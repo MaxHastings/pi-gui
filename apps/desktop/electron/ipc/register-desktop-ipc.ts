@@ -1182,22 +1182,18 @@ function registerWorkspaceFileIpc(
       return workspace.saveSuggestionProjectGoal(target, input);
     },
   );
-  const pendingSuggestions = new WeakSet<Electron.WebContents>();
+  const pendingSuggestions = new WeakMap<Electron.WebContents, AbortController>();
   const completeSuggestion = async <T>(
     contents: Electron.WebContents,
     complete: (target: SessionRef, signal: AbortSignal) => Promise<T>,
   ): Promise<T | Extract<CodeSuggestionResult, { state: "unavailable" }>> => {
     const target = windows.targetForSender(contents);
     if (!target) return { state: "unavailable", message: "Open a thread to get a suggestion." };
-    if (pendingSuggestions.has(contents))
-      return {
-        state: "unavailable",
-        message: "A suggestion is already loading. Try again shortly.",
-      };
+    pendingSuggestions.get(contents)?.abort("replaced");
     const controller = new AbortController();
-    const abort = () => controller.abort();
-    const timeout = setTimeout(abort, 90_000);
-    pendingSuggestions.add(contents);
+    const abort = () => controller.abort("closed-window");
+    const timeout = setTimeout(() => controller.abort("timeout"), 90_000);
+    pendingSuggestions.set(contents, controller);
     contents.once("destroyed", abort);
     contents.once("render-process-gone", abort);
     try {
@@ -1206,7 +1202,7 @@ function registerWorkspaceFileIpc(
       clearTimeout(timeout);
       contents.removeListener("destroyed", abort);
       contents.removeListener("render-process-gone", abort);
-      pendingSuggestions.delete(contents);
+      if (pendingSuggestions.get(contents) === controller) pendingSuggestions.delete(contents);
     }
   };
   const handleSuggestion = mainFrameHandler(windows);
@@ -1237,16 +1233,23 @@ function registerWorkspaceFileIpc(
     desktopIpc.getCodeSuggestion,
     (raw) => {
       const input = expectRecord(raw, "suggestion request");
+      if (
+        input.previous !== undefined &&
+        (!Array.isArray(input.previous) || input.previous.length > 12)
+      ) {
+        throw new Error("Invalid previous suggestions.");
+      }
       return {
         sessionId: expectNonEmptyString(input.sessionId, "sessionId"),
         runId: expectSuggestionRunId(input.runId),
         source: expectSuggestionSource(input.source),
+        previous: Array.isArray(input.previous) ? input.previous.map(expectSuggestionIdea) : [],
       };
     },
     (input, { contents }) =>
       completeSuggestion(contents, (target, signal) =>
         target.sessionId === input.sessionId
-          ? workspace.getCodeSuggestion(target, input.source, signal, input.runId)
+          ? workspace.getCodeSuggestion(target, input.source, signal, input.runId, input.previous)
           : Promise.resolve({
               state: "unavailable" as const,
               message: "Return to the original thread to get suggestions.",
@@ -1376,6 +1379,12 @@ async function openOwnedFileInFinder(
 
 function expectSuggestionSource(raw: unknown): SuggestionSource {
   const input = expectRecord(raw, "suggestion source");
+  if (input.kind === "project") {
+    if (input.intent !== "next-step" && input.intent !== "investigate") {
+      throw new Error("Invalid project suggestion intent.");
+    }
+    return { kind: "project", intent: input.intent };
+  }
   if (input.kind !== "message") return expectCodeSuggestionSource(input);
   const messageId = expectNonEmptyString(input.messageId, "messageId");
   const { start, end } = input;
@@ -1508,6 +1517,7 @@ function expectSuggestionInteraction(raw: unknown) {
       break;
     }
     case "back":
+    case "more":
     case "closed":
       event = { type: value.type };
       break;

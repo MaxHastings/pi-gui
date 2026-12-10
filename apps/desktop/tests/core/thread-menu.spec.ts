@@ -167,7 +167,7 @@ test("right-click thread menu supports rename, archive/restore, mark read, and c
   }
 });
 
-test("header and right-click menus match, show shortcuts, and Shift chords rename and archive", async () => {
+test("header and right-click menus share thread actions, show shortcuts, and Shift chords rename and archive", async () => {
   test.setTimeout(90_000);
   const userDataDir = await makeUserDataDir();
   const workspacePath = await makeWorkspace("thread-shortcuts-workspace");
@@ -203,7 +203,7 @@ test("header and right-click menus match, show shortcuts, and Shift chords renam
 
     await window.getByTestId("thread-header-menu").click();
     const headerMenu = window.locator(".chat-header__menu");
-    expect(await menuItemTitles(headerMenu)).toEqual(rowItems);
+    expect(await menuItemTitles(headerMenu)).toEqual([...rowItems, "Suggestion history"]);
     await captureProof(window, "08-header-menu.png");
     await window.keyboard.press("Escape");
     await expect(headerMenu).toHaveCount(0);

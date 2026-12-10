@@ -14,7 +14,7 @@ export type SuggestionInteraction =
       readonly choice: SuggestionChoice;
       readonly previousAnswer?: string;
     }
-  | { readonly type: "back" }
+  | { readonly type: "back" | "more" }
   | { readonly type: "closed" }
   | { readonly type: "drafted"; readonly text: string };
 

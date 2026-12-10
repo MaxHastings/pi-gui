@@ -1,3 +1,4 @@
+import { CloseIcon } from "../../ui/icons";
 import type { SuggestionInteraction } from "../../../contracts/suggestion-history";
 import {
   useCallback,
@@ -10,10 +11,12 @@ import {
 import {
   formatSuggestionStep,
   isMessageSuggestionSource,
+  isProjectSuggestionSource,
   type CodeSuggestion,
   type CodeSuggestionRequest,
   type CodeSuggestionResult,
   type CodeSuggestionScope,
+  type ProjectSuggestionSource,
   type SuggestionSource,
 } from "../../../contracts/code-suggestion";
 import type { SessionRef } from "@pi-gui/session-driver/types";
@@ -64,6 +67,7 @@ export function useSuggestionsPane(
   return {
     entry: entry?.threadKey === threadKey ? entry : undefined,
     open,
+    openNextStep: () => open({ kind: "project", intent: "next-step" }),
     openHistory: () => setEntry({ kind: "history", threadKey }),
     close,
     updateDraft: (next: SetStateAction<string>) => {
@@ -115,6 +119,7 @@ export function SuggestionSurface({
       onClose={close}
       onAddToDraft={addToDraft}
       onOpenSource={onOpenSource}
+      onProjectIntent={(intent) => state.open({ kind: "project", intent })}
     />
   );
 }
@@ -127,6 +132,7 @@ export function SuggestionsPane({
   onClose,
   onAddToDraft,
   onOpenSource,
+  onProjectIntent,
 }: {
   readonly api: PiDesktopApi;
   readonly sessionId: string;
@@ -135,11 +141,14 @@ export function SuggestionsPane({
   readonly onClose: () => void;
   readonly onAddToDraft: (text: string) => void;
   readonly onOpenSource: (source: CodeSuggestionRequest) => Promise<void>;
+  readonly onProjectIntent: (intent: ProjectSuggestionSource["intent"]) => void;
 }) {
   const [result, setResult] = useState<CodeSuggestionResult>();
   const [selected, setSelected] = useState<CodeSuggestion>();
   const [sourceError, setSourceError] = useState(false);
   const started = useRef(false);
+  const seen = useRef<readonly CodeSuggestion[]>([]);
+  const pane = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
 
   function track(event: SuggestionInteraction) {
@@ -161,10 +170,17 @@ export function SuggestionsPane({
   function load() {
     setResult(undefined);
     api
-      .getCodeSuggestion({ source, sessionId, runId })
+      .getCodeSuggestion({ source, sessionId, runId, previous: seen.current })
       .then(setResult, () =>
         setResult({ state: "unavailable", message: "Couldn’t get suggestions. Try again." }),
       );
+  }
+
+  function getMore() {
+    if (result?.state !== "suggestion") return;
+    track({ type: "more" });
+    seen.current = [...seen.current, ...result.suggestions].slice(-12);
+    load();
   }
 
   useEffect(() => {
@@ -173,11 +189,19 @@ export function SuggestionsPane({
     load();
   });
   useEffect(() => {
-    if (!selected) heading.current?.focus();
+    const active = document.activeElement;
+    if (
+      !selected &&
+      (!result || !active || active === document.body || pane.current?.contains(active))
+    ) {
+      heading.current?.focus();
+    }
   }, [selected, result]);
 
   const ideas = result?.state === "suggestion" ? result.suggestions : [];
   const fromMessage = isMessageSuggestionSource(source);
+  const fromProject = isProjectSuggestionSource(source);
+  const investigating = fromProject && source.intent === "investigate";
   const context = result?.context;
   const ownMessage = context && "passage" in context && context.role === "user";
   const messageLabel = ownMessage ? "Your message" : "Agent reply";
@@ -186,6 +210,7 @@ export function SuggestionsPane({
     <section
       className="suggestions-pane"
       aria-label="Suggestions"
+      ref={pane}
       onKeyDown={(event) => {
         if (event.defaultPrevented) return;
         if (event.key === "Escape") {
@@ -199,10 +224,30 @@ export function SuggestionsPane({
     >
       <div className="suggestions-pane__content">
         <header className="suggestions-pane__header">
-          <button type="button" className="button button--secondary" onClick={close}>
-            Back to thread
+          <button
+            type="button"
+            className="icon-button"
+            aria-label="Close suggestions"
+            title="Close suggestions"
+            onClick={close}
+          >
+            <CloseIcon />
           </button>
-          {fromMessage ? (
+          {fromProject ? (
+            !selected && (
+              <button
+                type="button"
+                className="button button--secondary"
+                disabled={!result}
+                onClick={() => {
+                  track({ type: "closed" });
+                  onProjectIntent(investigating ? "next-step" : "investigate");
+                }}
+              >
+                {investigating ? "Explore next steps" : "Something feels off"}
+              </button>
+            )
+          ) : fromMessage ? (
             <span className="suggestions-pane__source">{messageLabel}</span>
           ) : (
             <button
@@ -225,6 +270,7 @@ export function SuggestionsPane({
         {selected ? (
           <SuggestionWorkflow
             suggestion={selected}
+            actionLabel={investigating ? "Investigate this issue" : undefined}
             plan={(request) => api.planCodeSuggestion({ ...request, source, sessionId, runId })}
             run={(request) => api.buildCodeSuggestion({ ...request, source, sessionId, runId })}
             onAnswer={(choice, previousAnswer) => {
@@ -236,9 +282,13 @@ export function SuggestionsPane({
             }}
             onBuildStarted={onClose}
             onAddToDraft={(choices, plan) => {
-              const origin = fromMessage
-                ? `Explore this suggestion from ${ownMessage ? "my earlier message" : "the selected agent reply"}.`
-                : `Explore this suggestion at ${source.path}:${source.line}.`;
+              const origin = fromProject
+                ? investigating
+                  ? "Investigate this issue in the current project."
+                  : "Explore this next step for the current project."
+                : fromMessage
+                  ? `Explore this suggestion from ${ownMessage ? "my earlier message" : "the selected agent reply"}.`
+                  : `Explore this suggestion at ${source.path}:${source.line}.`;
               const intro = `${origin}\n\n${selected.title}\n${selected.description}`;
               const passage =
                 context && "passage" in context
@@ -257,18 +307,28 @@ export function SuggestionsPane({
         ) : (
           <>
             <h1 ref={heading} tabIndex={-1}>
-              Suggestions
+              {investigating
+                ? "What feels off?"
+                : fromProject
+                  ? "What should you be able to do next?"
+                  : "Suggestions"}
             </h1>
             {!result ? <p role="status">Getting suggestions…</p> : null}
             {result?.state === "none" ? (
               <p role="status">
-                {fromMessage ? "No suggestion for this passage." : "No suggestion for this code."}
+                {seen.current.length
+                  ? "No different suggestions came back."
+                  : fromProject
+                    ? "No next step was supported by the available project context."
+                    : fromMessage
+                      ? "No suggestion for this passage."
+                      : "No suggestion for this code."}
               </p>
             ) : null}
             {result?.state === "unavailable" ? <p role="alert">{result.message}</p> : null}
             {result && result.state !== "suggestion" ? (
               <button type="button" className="button button--secondary" onClick={load}>
-                Retry
+                {seen.current.length ? "Get more suggestions" : "Retry"}
               </button>
             ) : null}
             <div className="suggestions-pane__choices" aria-label="Suggested ideas">
@@ -276,26 +336,58 @@ export function SuggestionsPane({
                 <button
                   className="suggestions-pane__choice"
                   type="button"
-                  key={idea.scope}
+                  key={fromProject ? idea.title : idea.scope}
                   aria-keyshortcuts={String(index + 1)}
                   onClick={() => pick(idea)}
                 >
                   <kbd aria-hidden="true">{index + 1}</kbd>
                   <span className="suggestions-pane__idea">
-                    <span className="suggestions-pane__choice-scope">
-                      {scopeLabels[idea.scope]}
-                    </span>
+                    {!fromProject && (
+                      <span className="suggestions-pane__choice-scope">
+                        {scopeLabels[idea.scope]}
+                      </span>
+                    )}
                     <strong>{idea.title}</strong>
                     <span>{idea.description}</span>
                   </span>
                 </button>
               ))}
             </div>
+            {ideas.length > 0 && (
+              <button
+                type="button"
+                className="button button--secondary suggestions-pane__more"
+                onClick={getMore}
+              >
+                Get more suggestions
+              </button>
+            )}
             {context ? (
               <details className="suggestions-pane__context">
                 <summary>Context used</summary>
-                {context.projectGoal ? <p>Project goal · {context.projectGoal}</p> : null}
-                {"passage" in context ? (
+                {context.projectGoal ? <p>Goal · {context.projectGoal}</p> : null}
+                {"files" in context ? (
+                  <>
+                    {context.recentRequest && (
+                      <>
+                        <p>Recent request</p>
+                        <pre>{context.recentRequest}</pre>
+                      </>
+                    )}
+                    {context.recentReply && (
+                      <>
+                        <p>Recent agent reply</p>
+                        <pre>{context.recentReply}</pre>
+                      </>
+                    )}
+                    {context.files.map(({ path, excerpt }) => (
+                      <div key={path}>
+                        <p>{path}</p>
+                        <pre>{excerpt}</pre>
+                      </div>
+                    ))}
+                  </>
+                ) : "passage" in context ? (
                   <>
                     <p>{context.truncated ? "Message passage (excerpt)" : "Message passage"}</p>
                     <pre>{context.passage}</pre>

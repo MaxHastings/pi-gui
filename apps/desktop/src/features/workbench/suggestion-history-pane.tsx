@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { isMessageSuggestionSource } from "../../../contracts/code-suggestion";
+import { CloseIcon } from "../../ui/icons";
 import type { PiDesktopApi } from "../../../contracts/ipc";
 import type { SuggestionHistoryEntry } from "../../../contracts/suggestion-history";
 
@@ -50,8 +50,14 @@ export function SuggestionHistoryPane({
     >
       <div className="suggestions-pane__content">
         <header className="suggestions-pane__header">
-          <button type="button" className="button button--secondary" onClick={onBack}>
-            Back to thread
+          <button
+            type="button"
+            className="icon-button"
+            aria-label="Close history"
+            title="Close history"
+            onClick={onBack}
+          >
+            <CloseIcon />
           </button>
           <span className="suggestions-pane__hint">Stored on this device</span>
         </header>
@@ -67,9 +73,13 @@ export function SuggestionHistoryPane({
           const picked = entries.filter((entry) => entry.type === "picked").at(-1);
           const source = ideas?.source;
           const label =
-            source && !isMessageSuggestionSource(source)
+            source && "path" in source
               ? `${source.path}:${source.line}`
-              : "Message";
+              : source?.kind === "project"
+                ? source.intent === "investigate"
+                  ? "Something feels off"
+                  : "Next step"
+                : "Message";
           return (
             <details key={id} open={index === 0} className="suggestion-history__run">
               <summary>
@@ -101,7 +111,7 @@ function HistoryEvent({ entry }: { readonly entry: SuggestionHistoryEntry }) {
           {entry.result.state === "suggestion" ? (
             <ul>
               {entry.result.suggestions.map(({ scope, title, description }) => (
-                <li key={scope}>
+                <li key={`${scope}:${title}`}>
                   <strong>{title}</strong> · {description}
                 </li>
               ))}
@@ -179,6 +189,9 @@ function HistoryEvent({ entry }: { readonly entry: SuggestionHistoryEntry }) {
           <pre>{entry.text}</pre>
         </>
       );
+      break;
+    case "more":
+      content = <p>Requested more suggestions</p>;
       break;
     case "back":
       content = <p>Returned to suggestions</p>;

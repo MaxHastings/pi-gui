@@ -44,7 +44,6 @@ interface FileEditorPaneProps {
   readonly onRevealDirectory: (path: string) => void;
   readonly onSuggest: (source: Omit<CodeSuggestionRequest, "workspaceId">) => void;
   readonly onOpenReference: (reference: RustReference) => void;
-  readonly onProjectGoalSaved: () => void;
 }
 
 const FILE_MARKDOWN_COMPONENTS = {
@@ -79,13 +78,12 @@ export function FileEditorPane({
   onRevealDirectory,
   onSuggest,
   onOpenReference,
-  onProjectGoalSaved,
 }: FileEditorPaneProps) {
   const findReferences = useCallback<FindRustReferences>(
     (path, symbol, kind) => api.findRustReferences(workspace.id, path, symbol, kind),
     [api, workspace.id],
   );
-  const projectGoal = useSuggestionProjectGoal(api, workspace.id, onProjectGoalSaved);
+  const projectGoal = useSuggestionProjectGoal(api, workspace.id);
   const activePath = tabs.active;
   const lineMark = tabs.line;
   const [preview, setPreview] = useState<WorkspaceFilePreview | null>(null);
