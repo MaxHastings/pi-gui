@@ -939,7 +939,9 @@ export class DesktopAppStore {
         message: "Select a model for this thread to get a suggestion.",
       };
     }
-    const prompt = await buildCodeSuggestionPrompt(workspace.path, request).catch(() => null);
+    const prompt = await buildCodeSuggestionPrompt(workspace.path, request, session.title).catch(
+      () => null,
+    );
     if (!prompt) {
       return {
         state: "unavailable",

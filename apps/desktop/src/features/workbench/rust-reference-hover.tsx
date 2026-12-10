@@ -294,19 +294,14 @@ export function RustReferenceCard({
           <>
             <div className="file-reference-card__suggestion-label">Suggestion:</div>
             <strong>{suggestion.title}</strong>
-            <p>{suggestion.trial}</p>
-            <p>{suggestion.learn}</p>
+            <p>{suggestion.description}</p>
             <button
               type="button"
               className="file-reference-card__action"
               onClick={() => {
                 hover.dismiss();
                 onAddSuggestionToDraft(
-                  [
-                    `Explore this suggestion at ${path}:${symbol.line}.`,
-                    `${suggestion.title}\n${suggestion.trial}`,
-                    `What I want to learn: ${suggestion.learn}`,
-                  ].join("\n\n"),
+                  `Explore this suggestion at ${path}:${symbol.line}.\n\n${suggestion.title}\n${suggestion.description}`,
                 );
               }}
             >
@@ -319,7 +314,7 @@ export function RustReferenceCard({
               type="button"
               className="file-reference-card__action"
               disabled={pending}
-              title="Send relevant code excerpts to the thread’s model"
+              title="Send code excerpts and project context to the thread’s model"
               onClick={requestSuggestion}
             >
               {pending ? "Getting suggestion…" : "Get suggestion"}

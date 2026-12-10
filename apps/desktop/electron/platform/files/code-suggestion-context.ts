@@ -15,29 +15,38 @@ interface Excerpt extends CodeLocation {
 export async function buildCodeSuggestionPrompt(
   workspacePath: string,
   request: CodeSuggestionRequest,
+  threadTitle: string,
 ): Promise<string | null> {
   const preview = await readWorkspaceFile(workspacePath, request.path);
   const lines = preview.content.split("\n");
   if (preview.binary || lines[request.line - 1] !== request.codeLine) return null;
   const anchor = excerpt(lines, request, 8, Math.min(request.endLine, request.line + 22));
-  const related = await Promise.all(
-    request.related.map(async (location) => {
-      try {
-        const file = await readWorkspaceFile(workspacePath, location.path);
-        const lines = file.content.split("\n");
-        return !file.binary && location.line <= lines.length
-          ? excerpt(lines, location, 3, location.line)
-          : null;
-      } catch {
-        return null;
-      }
-    }),
-  );
+  const [related, readme] = await Promise.all([
+    Promise.all(
+      request.related.map(async (location) => {
+        try {
+          const file = await readWorkspaceFile(workspacePath, location.path);
+          const lines = file.content.split("\n");
+          return !file.binary && location.line <= lines.length
+            ? excerpt(lines, location, 3, location.line)
+            : null;
+        } catch {
+          return null;
+        }
+      }),
+    ),
+    readWorkspaceFile(workspacePath, "README.md").catch(() => null),
+  ]);
+  const readmeExcerpt = readme && !readme.binary ? readme.content.trim().slice(0, 2_000) : "";
   return JSON.stringify({
     anchor,
     endLine: request.endLine,
     ...(request.symbol ? { symbol: request.symbol } : {}),
     related: related.filter((item): item is Excerpt => item !== null),
+    productContext: {
+      threadTitle: threadTitle.trim().slice(0, 160),
+      ...(readmeExcerpt ? { readmeExcerpt } : {}),
+    },
   });
 }
 
@@ -78,7 +87,6 @@ export function parseCodeSuggestion(text: string): CodeSuggestion | null {
   };
   return {
     title: required("title", 90),
-    trial: required("trial", 320),
-    learn: required("learn", 240),
+    description: required("description", 320),
   };
 }

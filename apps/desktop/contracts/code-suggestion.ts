@@ -13,8 +13,7 @@ export interface CodeSuggestionRequest extends CodeLocation {
 
 export interface CodeSuggestion {
   readonly title: string;
-  readonly trial: string;
-  readonly learn: string;
+  readonly description: string;
 }
 
 export type CodeSuggestionResult =
