@@ -12,6 +12,7 @@ import {
   formatSuggestionStep,
   isMessageSuggestionSource,
   isProjectSuggestionSource,
+  SUGGESTION_DRAFT_INTRO,
   type CodeSuggestion,
   type CodeSuggestionRequest,
   type CodeSuggestionResult,
@@ -405,11 +406,11 @@ export function SuggestionsPane({
             onAddToDraft={(choices, plan) => {
               const origin = fromProject
                 ? investigating
-                  ? "Investigate this issue in the current project."
-                  : "Explore this next step for the current project."
+                  ? SUGGESTION_DRAFT_INTRO.investigate
+                  : SUGGESTION_DRAFT_INTRO.project
                 : fromMessage
-                  ? `Explore this suggestion from ${ownMessage ? "my earlier message" : "the selected agent reply"}.`
-                  : `Explore this suggestion at ${source.path}:${source.line}.`;
+                  ? `${SUGGESTION_DRAFT_INTRO.message}${ownMessage ? "my earlier message" : "the selected agent reply"}.`
+                  : `${SUGGESTION_DRAFT_INTRO.file}${source.path}:${source.line}.`;
               const intro = `${origin}\n\n${selected.title}\n${selected.description}`;
               const passage =
                 context && "passage" in context

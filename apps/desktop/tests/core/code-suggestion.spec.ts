@@ -150,6 +150,10 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     finishFreshIdeas = resolve;
   });
   let holdFirstFreshIdeas = true;
+  let finishSuggestionDraft = () => {};
+  const finishSuggestionDraftAfter = new Promise<void>((resolve) => {
+    finishSuggestionDraft = resolve;
+  });
   const server = await startScriptedOpenAiServer(({ messages }) => {
     const content = messages.at(-1)?.content;
     if (content === historyPrompt) return { text: replyWithOptions };
@@ -159,6 +163,12 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     if (typeof content === "string" && content.startsWith("Implement the agreed next step only.")) {
       if (content.includes(step.outcome)) return { tool: "read", args: { path: uncommittedFile } };
       return { text: buildReply, finishAfter: finishBuildAfter };
+    }
+    if (
+      typeof content === "string" &&
+      content.startsWith("Explore this next step for the current project.")
+    ) {
+      return { text: "Checking the selected step.", finishAfter: finishSuggestionDraftAfter };
     }
     if (typeof content === "string" && content.startsWith('{"kind":"project"')) {
       const hold =
@@ -970,10 +980,24 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     await expect(history.locator("details.suggestion-history__run").first()).toContainText(
       "Sent to agent",
     );
+    await history.getByRole("button", { name: "Close history" }).click();
+    await projectDraft.fill("");
+    await nextStep.click();
+    const draftedIdea = projectIdeas[0]!;
+    await projectChoices.getByRole("button", { name: new RegExp(draftedIdea.title) }).click();
+    await projectPane.getByRole("button", { name: "Add to draft" }).click();
+    await expect(projectDraft).toHaveValue(new RegExp(draftedIdea.title));
+    await projectDraft.press("Enter");
+    await expect(
+      restarted.getByRole("button", { name: `Working on ${draftedIdea.title}`, exact: true }),
+    ).toBeVisible();
+    finishSuggestionDraft();
+    await expect(restarted.getByTestId("timeline-working")).toHaveCount(0);
   } finally {
     finishReply();
     finishBuild();
     finishFreshIdeas();
+    finishSuggestionDraft();
     try {
       await app?.close();
     } finally {

@@ -145,6 +145,25 @@ export interface BuildCodeSuggestionRequest extends CodeSuggestionPlanRequest {
   readonly step: SuggestionBuildStep;
 }
 
+export const SUGGESTION_DRAFT_INTRO = {
+  project: "Explore this next step for the current project.",
+  investigate: "Investigate this issue in the current project.",
+  message: "Explore this suggestion from ",
+  file: "Explore this suggestion at ",
+} as const;
+
+export function suggestionDraftTitle(text: string): string | undefined {
+  const [intro, ...lines] = text.trim().split(/\r?\n/);
+  if (
+    intro === SUGGESTION_DRAFT_INTRO.project ||
+    intro === SUGGESTION_DRAFT_INTRO.investigate ||
+    intro?.startsWith(SUGGESTION_DRAFT_INTRO.message) ||
+    intro?.startsWith(SUGGESTION_DRAFT_INTRO.file)
+  ) {
+    return lines.find((line) => line.trim())?.trim();
+  }
+}
+
 export function formatSuggestionStep(
   choices: readonly SuggestionChoice[],
   step?: SuggestionBuildStep,

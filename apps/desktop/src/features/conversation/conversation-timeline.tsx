@@ -1,4 +1,7 @@
-import type { MessageSuggestionSource } from "../../../contracts/code-suggestion";
+import {
+  suggestionDraftTitle,
+  type MessageSuggestionSource,
+} from "../../../contracts/code-suggestion";
 import { MessageSuggestionActionContext } from "./message-suggestion-action";
 import {
   memo,
@@ -250,7 +253,7 @@ function ActiveWorkRow({
       text,
     );
   const outcome = fromSuggestion ? text.match(/^Outcome: (.+)$/m)?.[1]?.trim() : undefined;
-  const title = outcome || firstLine || "Current request";
+  const title = outcome || suggestionDraftTitle(text) || firstLine || "Current request";
   const label = title.length > 120 ? `${title.slice(0, 119).trimEnd()}…` : title;
   return (
     <button
