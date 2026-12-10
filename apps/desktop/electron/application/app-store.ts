@@ -14,11 +14,13 @@ import {
 import {
   buildCodeSuggestionContext,
   buildMessageSuggestionContext,
-  MESSAGE_SUGGESTION_PROMPT,
   parseCodeSuggestions,
   parseSuggestionPlan,
-  SUGGESTION_PLANNING_PROMPT,
 } from "../platform/files/code-suggestion-context";
+import {
+  SUGGESTION_IDEAS_PROMPT,
+  SUGGESTION_PLANNING_PROMPT,
+} from "../platform/files/suggestion-prompts";
 import { JsonCatalogStore } from "@pi-gui/catalogs/node";
 import { sessionKey } from "@pi-gui/session-driver";
 import type { ExtensionFlagValues, SessionSchemaInfo } from "@pi-gui/session-driver";
@@ -966,7 +968,7 @@ export class DesktopAppStore {
         JSON.stringify(context),
         model,
         signal,
-        isMessageSuggestionSource(request) ? MESSAGE_SUGGESTION_PROMPT : undefined,
+        SUGGESTION_IDEAS_PROMPT,
       );
       if (signal.aborted) {
         return {

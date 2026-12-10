@@ -286,6 +286,7 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     expect(instructions).toContain("Return only a JSON array");
     expect(instructions).toContain("Lead each title with what someone can see, do, or verify");
     expect(instructions).toContain("Omit any scope the excerpt doesn't support");
+    expect(instructions).toContain("a quick check or reversible adjustment");
     expect(request?.toolNames).toEqual([]);
     await page.screenshot({ path: info.outputPath("suggestion.png") });
 
@@ -435,6 +436,11 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     await expect(page.locator(".timeline-item--user")).toHaveCount(1);
     const planningRequest = server.requests.at(-1);
     expect(planningRequest?.toolNames).toEqual([]);
+    const planningInstructions = planningRequest?.messages.find(
+      ({ role }) => role === "developer",
+    )?.content;
+    expect(planningInstructions).toContain("keep deferred work out of the current plan");
+    expect(planningInstructions).toContain("a different immediate action or observable result");
     const planningContent = planningRequest?.messages.at(-1)?.content;
     expect(planningContent).toContain(firstAnswer);
     expect(planningContent).toContain(secondAnswer);
@@ -525,7 +531,11 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     await cameraAction.click();
     await expect(suggestions).toContainText("Agent reply");
     await expect(ideas.getByRole("button", { name: new RegExp(cameraIdea.title) })).toBeVisible();
-    const cameraRequest = server.requests.at(-1)?.messages.at(-1)?.content;
+    const cameraSuggestionRequest = server.requests.at(-1);
+    const cameraRequest = cameraSuggestionRequest?.messages.at(-1)?.content;
+    expect(
+      cameraSuggestionRequest?.messages.find(({ role }) => role === "developer")?.content,
+    ).toBe(instructions);
     expect(cameraRequest).toContain(cameraPassage);
     expect(cameraRequest).not.toContain("Lighting");
     expect(cameraRequest).not.toContain(historyReply);
