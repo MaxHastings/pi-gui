@@ -16,7 +16,10 @@ import {
   type CustomProviderProbeInput,
   type CustomProviderProbeResult,
 } from "../../contracts/ipc";
-import type { CodeSuggestionResult } from "../../contracts/code-suggestion";
+import {
+  MAX_PROJECT_GOAL_LENGTH,
+  type CodeSuggestionResult,
+} from "../../contracts/code-suggestion";
 import type { DesktopAppStore } from "../application/app-store";
 import type { NotificationPermissionService } from "../platform/notification-permission";
 import type { EditorService } from "../platform/editors/editor-service";
@@ -98,6 +101,8 @@ type WorkspaceOwner = Pick<
   | "getWorkspacePath"
   | "getWorkspaceRecords"
   | "getCodeSuggestion"
+  | "getSuggestionProjectGoal"
+  | "saveSuggestionProjectGoal"
 >;
 
 type ConversationOwner = Pick<
@@ -1133,6 +1138,36 @@ function registerWorkspaceFileIpc(
         throw new Error(`Unknown workspace: ${workspaceId}`);
       }
       await capabilities.revealWorkspaceFile(workspacePath, expectString(rawFilePath, "filePath"));
+    },
+  );
+  mainFrameHandler(windows)(
+    desktopIpc.getSuggestionProjectGoal,
+    (raw) => expectNonEmptyString(raw, "workspaceId"),
+    (workspaceId, { contents }) => {
+      const target = windows.targetForSender(contents);
+      if (!target) throw new Error("Open a thread to view its project goal.");
+      return workspace.getSuggestionProjectGoal(target, workspaceId);
+    },
+  );
+  mainFrameHandler(windows)(
+    desktopIpc.saveSuggestionProjectGoal,
+    (raw) => {
+      const input = expectRecord(raw, "suggestion project goal");
+      const text = expectString(input.text, "text");
+      const revision = expectString(input.revision, "revision");
+      if (text.length > MAX_PROJECT_GOAL_LENGTH || !/^[0-9a-f]{64}$/.test(revision)) {
+        throw new Error("Invalid project goal.");
+      }
+      return {
+        workspaceId: expectNonEmptyString(input.workspaceId, "workspaceId"),
+        text,
+        revision,
+      };
+    },
+    (input, { contents }) => {
+      const target = windows.targetForSender(contents);
+      if (!target) throw new Error("Open a thread to save its project goal.");
+      return workspace.saveSuggestionProjectGoal(target, input);
     },
   );
   const pendingSuggestions = new WeakSet<Electron.WebContents>();

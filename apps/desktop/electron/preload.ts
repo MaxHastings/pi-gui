@@ -599,6 +599,14 @@ contextBridge.exposeInMainWorld("piApp", {
     ipcRenderer.invoke(desktopIpc.getCodeSuggestion, request) as ReturnType<
       PiDesktopApi["getCodeSuggestion"]
     >,
+  getSuggestionProjectGoal: (workspaceId: string) =>
+    ipcRenderer.invoke(desktopIpc.getSuggestionProjectGoal, workspaceId) as ReturnType<
+      PiDesktopApi["getSuggestionProjectGoal"]
+    >,
+  saveSuggestionProjectGoal: (input: Parameters<PiDesktopApi["saveSuggestionProjectGoal"]>[0]) =>
+    ipcRenderer.invoke(desktopIpc.saveSuggestionProjectGoal, input) as ReturnType<
+      PiDesktopApi["saveSuggestionProjectGoal"]
+    >,
   findRustReferences: (
     ...[workspaceId, sourcePath, symbol, kind]: Parameters<PiDesktopApi["findRustReferences"]>
   ) =>

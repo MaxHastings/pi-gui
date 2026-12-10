@@ -7,7 +7,8 @@ import remarkGfm from "remark-gfm";
 import { CheckIcon, CloseIcon, CopyIcon, WorktreeIcon } from "../../ui/icons";
 import { useCopyText } from "../../ui/use-copy-text";
 import type { FindRustReferences, RustReference } from "../../../contracts/rust-references";
-import { RustReferenceCard, useRustReferenceHover } from "./rust-reference-hover";
+import { CodeHoverCard, useCodeHover } from "./code-hover";
+import { useSuggestionProjectGoal } from "./project-goal";
 import { HighlightedLine } from "../../ui/highlighted-line";
 import { MAX_HIGHLIGHTED_LINES, extensionToLanguage } from "../../ui/syntax-highlight";
 import {
@@ -69,6 +70,7 @@ export function FileEditorPane({
   );
   const getCodeSuggestion: GetCodeSuggestion = (request) =>
     api.getCodeSuggestion({ ...request, workspaceId: workspace.id });
+  const projectGoal = useSuggestionProjectGoal(api, workspace.id);
   const activePath = tabs.active;
   const lineMark = tabs.line;
   const [preview, setPreview] = useState<WorkspaceFilePreview | null>(null);
@@ -239,6 +241,7 @@ export function FileEditorPane({
           showSource,
           findReferences,
           getCodeSuggestion,
+          projectGoalControl: projectGoal.control,
           onAddSuggestionToDraft,
           onOpenReference,
           showFilePreviewMenu: (path, selectionText, lineWrap) =>
@@ -247,6 +250,7 @@ export function FileEditorPane({
           viewerLoading,
         })}
       </div>
+      {projectGoal.dialog}
     </section>
   );
 }
@@ -291,6 +295,7 @@ function renderEditorBody({
   showSource,
   findReferences,
   getCodeSuggestion,
+  projectGoalControl,
   onAddSuggestionToDraft,
   onOpenReference,
   showFilePreviewMenu,
@@ -304,6 +309,7 @@ function renderEditorBody({
   readonly showSource: boolean;
   readonly findReferences: FindRustReferences;
   readonly getCodeSuggestion: GetCodeSuggestion;
+  readonly projectGoalControl: ReactNode;
   readonly onAddSuggestionToDraft: (text: string) => void;
   readonly onOpenReference: (reference: RustReference) => void;
   readonly showFilePreviewMenu: (
@@ -341,6 +347,7 @@ function renderEditorBody({
           path={activePath}
           findReferences={findReferences}
           getCodeSuggestion={getCodeSuggestion}
+          projectGoalControl={projectGoalControl}
           onAddSuggestionToDraft={onAddSuggestionToDraft}
           onOpenReference={onOpenReference}
           showFilePreviewMenu={showFilePreviewMenu}
@@ -373,6 +380,7 @@ function SourceView({
   lineMark,
   findReferences,
   getCodeSuggestion,
+  projectGoalControl,
   onAddSuggestionToDraft,
   onOpenReference,
   showFilePreviewMenu,
@@ -382,6 +390,7 @@ function SourceView({
   readonly lineMark: FileLineMark | null;
   readonly findReferences: FindRustReferences;
   readonly getCodeSuggestion: GetCodeSuggestion;
+  readonly projectGoalControl: ReactNode;
   readonly onAddSuggestionToDraft: (text: string) => void;
   readonly onOpenReference: (reference: RustReference) => void;
   readonly showFilePreviewMenu: (
@@ -397,7 +406,7 @@ function SourceView({
       return true;
     }
   });
-  const hover = useRustReferenceHover(path, content, findReferences);
+  const hover = useCodeHover(path, content, findReferences);
   const [menuError, setMenuError] = useState<string | null>(null);
   const language = extensionToLanguage(path);
   const lines = content.split("\n");
@@ -489,12 +498,13 @@ function SourceView({
           );
         })}
       </pre>
-      <RustReferenceCard
+      <CodeHoverCard
         hover={hover}
         openReference={onOpenReference}
         path={path}
         lines={lines}
         getCodeSuggestion={getCodeSuggestion}
+        projectGoalControl={projectGoalControl}
         onAddSuggestionToDraft={onAddSuggestionToDraft}
       />
       {menuError ? (

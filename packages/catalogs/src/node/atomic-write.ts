@@ -19,7 +19,11 @@ let tmpCounter = 0;
  * - fsync the containing directory so the rename entry itself survives power
  *   loss, not just the temp file's data blocks.
  */
-export async function writeFileAtomic(filePath: string, data: string | Uint8Array): Promise<void> {
+export async function writeFileAtomic(
+  filePath: string,
+  data: string | Uint8Array,
+  options?: { readonly mode?: number; readonly beforeReplace?: () => Promise<void> },
+): Promise<void> {
   const dir = dirname(filePath);
   await mkdir(dir, { recursive: true });
 
@@ -29,7 +33,7 @@ export async function writeFileAtomic(filePath: string, data: string | Uint8Arra
   tmpCounter = (tmpCounter + 1) >>> 0;
   const tmpPath = `${filePath}.${process.pid}.${tmpCounter}.${randomBytes(6).toString("hex")}${TMP_SUFFIX}`;
 
-  const handle = await open(tmpPath, "w");
+  const handle = await open(tmpPath, "w", options?.mode);
   try {
     await handle.writeFile(data);
     await handle.sync();
@@ -38,6 +42,7 @@ export async function writeFileAtomic(filePath: string, data: string | Uint8Arra
   }
 
   try {
+    await options?.beforeReplace?.();
     await rename(tmpPath, filePath);
   } catch (error) {
     await rm(tmpPath, { force: true }).catch(() => {});

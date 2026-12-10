@@ -23,3 +23,16 @@ export type CodeSuggestionResult =
 export type GetCodeSuggestion = (
   request: Omit<CodeSuggestionRequest, "workspaceId">,
 ) => Promise<CodeSuggestionResult>;
+
+export const MAX_PROJECT_GOAL_LENGTH = 400;
+
+export interface SuggestionProjectGoal {
+  readonly text: string;
+  readonly revision: string;
+}
+
+export interface SaveSuggestionProjectGoal {
+  readonly workspaceId: string;
+  readonly text: string;
+  readonly revision: string;
+}

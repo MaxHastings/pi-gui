@@ -15,6 +15,7 @@ interface Excerpt extends CodeLocation {
 export async function buildCodeSuggestionPrompt(
   workspacePath: string,
   request: CodeSuggestionRequest,
+  projectGoal = "",
 ): Promise<string | null> {
   const preview = await readWorkspaceFile(workspacePath, request.path);
   const lines = preview.content.split("\n");
@@ -23,6 +24,7 @@ export async function buildCodeSuggestionPrompt(
   return JSON.stringify({
     anchor,
     endLine: request.endLine,
+    ...(projectGoal ? { projectGoal } : {}),
     ...(request.symbol ? { symbol: request.symbol } : {}),
   });
 }

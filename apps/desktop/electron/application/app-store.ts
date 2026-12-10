@@ -1,4 +1,12 @@
-import type { CodeSuggestionRequest, CodeSuggestionResult } from "../../contracts/code-suggestion";
+import type {
+  CodeSuggestionRequest,
+  CodeSuggestionResult,
+  SaveSuggestionProjectGoal,
+} from "../../contracts/code-suggestion";
+import {
+  readSuggestionProjectGoal,
+  saveSuggestionProjectGoal,
+} from "../platform/files/suggestion-project-goal";
 import {
   buildCodeSuggestionPrompt,
   parseCodeSuggestion,
@@ -915,6 +923,27 @@ export class DesktopAppStore {
     return this.workspaceOwner.addWorkspace(path);
   }
 
+  async getSuggestionProjectGoal(target: SessionRef, workspaceId: string) {
+    return readSuggestionProjectGoal(this.suggestionProjectPath(target, workspaceId));
+  }
+
+  saveSuggestionProjectGoal(target: SessionRef, input: SaveSuggestionProjectGoal) {
+    return saveSuggestionProjectGoal(
+      this.suggestionProjectPath(target, input.workspaceId),
+      input.text,
+      input.revision,
+    );
+  }
+
+  private suggestionProjectPath(target: SessionRef, workspaceId: string): string {
+    const projectId = resolveRepoWorkspaceId(this.state.workspaces, workspaceId);
+    const targetProjectId = resolveRepoWorkspaceId(this.state.workspaces, target.workspaceId);
+    const path =
+      projectId === targetProjectId && projectId ? this.getWorkspacePath(projectId) : undefined;
+    if (!path) throw new Error("Open a file in the current thread’s project.");
+    return path;
+  }
+
   async getCodeSuggestion(
     target: SessionRef,
     request: CodeSuggestionRequest,
@@ -939,7 +968,13 @@ export class DesktopAppStore {
         message: "Select a model for this thread to get a suggestion.",
       };
     }
-    const prompt = await buildCodeSuggestionPrompt(workspace.path, request).catch(() => null);
+    const projectGoal = await this.getSuggestionProjectGoal(target, request.workspaceId).then(
+      ({ text }) => text,
+      () => "",
+    );
+    const prompt = await buildCodeSuggestionPrompt(workspace.path, request, projectGoal).catch(
+      () => null,
+    );
     if (!prompt) {
       return {
         state: "unavailable",

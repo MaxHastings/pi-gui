@@ -1,4 +1,4 @@
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import {
@@ -22,14 +22,15 @@ test("drafts a suggestion from nearby code with low thinking", async ({}, info) 
   const finishAfter = new Promise<void>((resolve) => {
     finishReply = resolve;
   });
-  let tsResponses = 0;
+  let pythonResponses = 0;
   const server = await startScriptedOpenAiServer(({ messages }) => {
     const content = messages.at(-1)?.content;
     if (content === historyPrompt) return { text: historyReply };
     if (typeof content !== "string" || !content.startsWith('{"anchor":')) return { text: "Test" };
-    if (content.includes('"path":"main.ts"')) {
-      tsResponses += 1;
-      return { text: tsResponses === 1 ? "invalid response" : "null" };
+    if (content.includes('"path":"main.py"')) {
+      pythonResponses += 1;
+      if (pythonResponses <= 2)
+        return { text: pythonResponses === 1 ? "invalid response" : "null" };
     }
     return { text: JSON.stringify({ title, description }), finishAfter };
   });
@@ -44,7 +45,22 @@ test("drafts a suggestion from nearby code with low thinking", async ({}, info) 
       join(workspace, "queries.sql"),
       `${query}\nSELECT id FROM audit_log;\n\n\n\nSELECT token FROM unrelated_table;`,
     );
-    await writeFile(join(workspace, "main.ts"), "export const enabled = true;");
+    const pythonCode = "enabled = True";
+    await writeFile(join(workspace, "main.py"), pythonCode);
+    const agentsPath = join(workspace, "AGENTS.md");
+    const originalInstructions = [
+      "# Project instructions",
+      "",
+      "Repository-only example:",
+      "",
+      "```markdown",
+      "## Product direction",
+      "",
+      "Example heading in a fenced block.",
+      "```",
+      "",
+    ].join("\n");
+    await writeFile(agentsPath, originalInstructions);
     await seedAgentDir(agentDir, { withOpenAiAuth: false, withDefaultModel: false });
     await writeFile(
       join(agentDir, "settings.json"),
@@ -124,6 +140,7 @@ test("drafts a suggestion from nearby code with low thinking", async ({}, info) 
     expect(request?.messages.at(-1)?.content).toContain(query);
     expect(request?.messages.map(({ role }) => role)).toEqual(["developer", "user"]);
     expect(request?.messages.at(-1)?.content).not.toContain("unrelated_table");
+    expect(request?.messages.at(-1)?.content).not.toContain("projectGoal");
     expect(request?.thinkingEnabled).toBe(true);
     expect(request?.reasoningEffort).toBe("low");
     expect(request?.messages.at(-1)?.content).not.toContain("Keep this draft.");
@@ -143,14 +160,56 @@ test("drafts a suggestion from nearby code with low thinking", async ({}, info) 
     await expect(page.locator(".timeline-item--assistant")).toHaveCount(1);
     expect(server.requests).toHaveLength(conversationRequests + 1);
 
-    await tree.getByRole("button", { name: "main.ts", exact: true }).click();
-    await line.hover({ position: { x: 26, y: 6 } });
+    await tree.getByRole("button", { name: "main.py", exact: true }).click();
+    const hoverPython = () => line.hover({ position: { x: 26, y: 6 } });
+    await hoverPython();
+    await card.getByRole("button", { name: "Add project goal" }).click();
+    const dialog = page.getByRole("dialog", { name: "Project goal" });
+    const editor = dialog.getByRole("textbox", { name: "Project goal" });
+    const initialGoal = "Help support teams work through account requests faster.";
+    const projectGoal = "Help support teams find active accounts and resolve requests quickly.";
+    const outsideEdit = "\n## Other rules\n\nKeep operations documented.\n";
+    await editor.fill(initialGoal);
+    await dialog.getByRole("button", { name: "Save goal" }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect
+      .poll(() => readFile(agentsPath, "utf8"))
+      .toBe(`${originalInstructions}\n## Product direction\n\n${initialGoal}\n`);
+
+    await hoverPython();
+    await card.getByRole("button", { name: "Using project goal" }).click();
+    await expect(editor).toHaveValue(initialGoal);
+    const externallyEdited = `${originalInstructions}\n## Product direction\n\n${initialGoal}\n${outsideEdit}`;
+    await writeFile(agentsPath, externallyEdited);
+    await editor.fill(projectGoal);
+    await dialog.getByRole("button", { name: "Save goal" }).click();
+    await expect(dialog.getByRole("alert")).toContainText("AGENTS.md changed");
+    expect(await readFile(agentsPath, "utf8")).toBe(externallyEdited);
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+
+    await hoverPython();
+    await card.getByRole("button", { name: "Using project goal" }).click();
+    await expect(editor).toHaveValue(initialGoal);
+    await editor.fill(projectGoal);
+    await dialog.getByRole("button", { name: "Save goal" }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect
+      .poll(() => readFile(agentsPath, "utf8"))
+      .toBe(`${originalInstructions}\n## Product direction\n\n${projectGoal}\n${outsideEdit}`);
+
+    await hoverPython();
     await getSuggestion.click();
     await expect(card.getByRole("status")).toHaveText("Couldn’t get a suggestion. Try again.");
     await getSuggestion.click();
     await expect(card.getByRole("status")).toHaveText("No suggestion for this code.");
     await expect(card.getByRole("button", { name: "Add to draft" })).toHaveCount(0);
-    expect(server.requests.at(-1)?.messages.at(-1)?.content).toContain("export const enabled");
+    await getSuggestion.click();
+    await expect(card.getByRole("button", { name: "Add to draft" })).toBeVisible();
+    const pythonRequest = server.requests.at(-1)?.messages.at(-1)?.content;
+    expect(pythonRequest).toContain(pythonCode);
+    expect(pythonRequest).toContain(JSON.stringify({ projectGoal }).slice(1, -1));
+    expect(pythonRequest).not.toContain("Repository-only example");
+    expect(pythonRequest).not.toContain("Keep operations documented");
   } finally {
     finishReply();
     try {

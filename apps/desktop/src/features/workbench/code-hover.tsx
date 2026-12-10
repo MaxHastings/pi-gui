@@ -1,4 +1,12 @@
-import { useEffect, useMemo, useRef, useState, type FocusEvent, type PointerEvent } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FocusEvent,
+  type PointerEvent,
+  type ReactNode,
+} from "react";
 import {
   rustCodeOnly,
   rustStructName,
@@ -38,11 +46,7 @@ const CARD_WIDTH = 340;
 const MIN_CARD_WIDTH = 300;
 const CARD_HEIGHT = 300;
 
-export function useRustReferenceHover(
-  path: string,
-  content: string,
-  findReferences: FindRustReferences,
-) {
+export function useCodeHover(path: string, content: string, findReferences: FindRustReferences) {
   const isRust = path.endsWith(".rs");
   const codeLines = useMemo(
     () => (isRust ? rustCodeOnly(content) : content).split("\n"),
@@ -215,19 +219,21 @@ export function useRustReferenceHover(
   };
 }
 
-export function RustReferenceCard({
+export function CodeHoverCard({
   hover,
   openReference,
   path,
   lines,
   getCodeSuggestion,
+  projectGoalControl,
   onAddSuggestionToDraft,
 }: {
-  readonly hover: ReturnType<typeof useRustReferenceHover>;
+  readonly hover: ReturnType<typeof useCodeHover>;
   readonly openReference: (reference: RustReference) => void;
   readonly path: string;
   readonly lines: readonly string[];
   readonly getCodeSuggestion: GetCodeSuggestion;
+  readonly projectGoalControl: ReactNode;
   readonly onAddSuggestionToDraft: (text: string) => void;
 }) {
   const [request, setRequest] = useState<{
@@ -304,6 +310,10 @@ export function RustReferenceCard({
             <div className="file-reference-card__suggestion-label">Suggestion:</div>
             <strong>{suggestion.title}</strong>
             <p>{suggestion.description}</p>
+          </>
+        ) : null}
+        <div className="file-reference-card__actions">
+          {suggestion ? (
             <button
               type="button"
               className="file-reference-card__action"
@@ -316,9 +326,7 @@ export function RustReferenceCard({
             >
               Add to draft
             </button>
-          </>
-        ) : (
-          <>
+          ) : (
             <button
               type="button"
               className="file-reference-card__action"
@@ -328,14 +336,15 @@ export function RustReferenceCard({
             >
               {pending ? "Getting suggestion…" : "Get suggestion"}
             </button>
-            {current?.result?.state === "none" ? (
-              <p role="status">No suggestion for this code.</p>
-            ) : null}
-            {current?.result?.state === "unavailable" ? (
-              <p role="status">{current.result.message}</p>
-            ) : null}
-          </>
-        )}
+          )}
+          {projectGoalControl}
+        </div>
+        {current?.result?.state === "none" ? (
+          <p role="status">No suggestion for this code.</p>
+        ) : null}
+        {current?.result?.state === "unavailable" ? (
+          <p role="status">{current.result.message}</p>
+        ) : null}
       </section>
       {showReferences ? (
         <section className="file-reference-card__references">
