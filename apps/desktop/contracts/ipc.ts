@@ -1,3 +1,4 @@
+import type { CodeSuggestionRequest, CodeSuggestionResult } from "./code-suggestion";
 import type { RustLookupKind, RustReferenceResult } from "./rust-references";
 import type { DictationEvent } from "./dictation";
 import type {
@@ -232,6 +233,7 @@ export const desktopIpc = {
   closeWindow: "pi-gui:close-window",
   listWorkspaceFiles: "pi-gui:list-workspace-files",
   findRustReferences: "pi-gui:find-rust-references",
+  getCodeSuggestion: "pi-gui:get-code-suggestion",
   readWorkspaceFile: "pi-gui:read-workspace-file",
   revealWorkspaceFile: "pi-gui:reveal-workspace-file",
   showFilePreviewMenu: "pi-gui:show-file-preview-menu",
@@ -922,6 +924,7 @@ export interface PiDesktopApi {
     options?: { readonly force?: boolean },
   ): Promise<string[]>;
   readWorkspaceFile(workspaceId: string, filePath: string): Promise<WorkspaceFilePreview>;
+  getCodeSuggestion(request: CodeSuggestionRequest): Promise<CodeSuggestionResult>;
   findRustReferences(
     workspaceId: string,
     sourcePath: string,

@@ -16,6 +16,7 @@ import {
   type CustomProviderProbeInput,
   type CustomProviderProbeResult,
 } from "../../contracts/ipc";
+import type { CodeLocation, CodeSuggestionResult } from "../../contracts/code-suggestion";
 import type { DesktopAppStore } from "../application/app-store";
 import type { NotificationPermissionService } from "../platform/notification-permission";
 import type { EditorService } from "../platform/editors/editor-service";
@@ -96,6 +97,7 @@ type WorkspaceOwner = Pick<
   | "syncCurrentWorkspace"
   | "getWorkspacePath"
   | "getWorkspaceRecords"
+  | "getCodeSuggestion"
 >;
 
 type ConversationOwner = Pick<
@@ -1131,6 +1133,73 @@ function registerWorkspaceFileIpc(
         throw new Error(`Unknown workspace: ${workspaceId}`);
       }
       await capabilities.revealWorkspaceFile(workspacePath, expectString(rawFilePath, "filePath"));
+    },
+  );
+  const pendingSuggestions = new WeakSet<Electron.WebContents>();
+  mainFrameHandler(windows)(
+    desktopIpc.getCodeSuggestion,
+    (raw) => {
+      const input = expectRecord(raw, "code suggestion request");
+      const location = (value: Record<string, unknown>): CodeLocation => {
+        const path = expectNonEmptyString(value.path, "path");
+        const line = value.line;
+        if (
+          path.length > 4096 ||
+          typeof line !== "number" ||
+          !Number.isSafeInteger(line) ||
+          line < 1
+        )
+          throw new Error("Invalid code location.");
+        return { path, line };
+      };
+      const anchor = location(input);
+      const workspaceId = expectNonEmptyString(input.workspaceId, "workspaceId");
+      const endLine = input.endLine;
+      const codeLine = expectString(input.codeLine, "codeLine");
+      const symbol = input.symbol === undefined ? undefined : expectString(input.symbol, "symbol");
+      if (
+        typeof endLine !== "number" ||
+        !Number.isSafeInteger(endLine) ||
+        endLine < anchor.line ||
+        codeLine.length > 10_000 ||
+        (symbol?.length ?? 0) > 128 ||
+        !Array.isArray(input.related) ||
+        input.related.length > 2
+      )
+        throw new Error("Invalid code suggestion request.");
+      return {
+        ...anchor,
+        workspaceId,
+        endLine,
+        codeLine,
+        ...(symbol ? { symbol } : {}),
+        related: input.related.map((value: unknown) =>
+          location(expectRecord(value, "related location")),
+        ),
+      };
+    },
+    async (input, { contents }): Promise<CodeSuggestionResult> => {
+      const target = windows.targetForSender(contents);
+      if (!target) return { state: "unavailable", message: "Open a thread to get a suggestion." };
+      if (pendingSuggestions.has(contents))
+        return {
+          state: "unavailable",
+          message: "A suggestion is already loading. Try again shortly.",
+        };
+      const controller = new AbortController();
+      const abort = () => controller.abort();
+      const timeout = setTimeout(abort, 30_000);
+      pendingSuggestions.add(contents);
+      contents.once("destroyed", abort);
+      contents.once("render-process-gone", abort);
+      try {
+        return await workspace.getCodeSuggestion(target, input, controller.signal);
+      } finally {
+        clearTimeout(timeout);
+        contents.removeListener("destroyed", abort);
+        contents.removeListener("render-process-gone", abort);
+        pendingSuggestions.delete(contents);
+      }
     },
   );
   mainFrameHandler(windows)(

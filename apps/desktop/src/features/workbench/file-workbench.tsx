@@ -24,6 +24,8 @@ interface FileWorkbenchProps {
   readonly worktree: WorktreeRecord | undefined;
   readonly sessionStatus: string | undefined;
   readonly tabs: FileWorkbenchTabs;
+  readonly setComposerDraft: Dispatch<SetStateAction<string>>;
+  readonly focusComposer: () => void;
   readonly onTabsChange: Dispatch<SetStateAction<FileWorkbenchTabs>>;
 }
 
@@ -33,6 +35,8 @@ export function FileWorkbench({
   worktree,
   sessionStatus,
   tabs,
+  setComposerDraft,
+  focusComposer,
   onTabsChange,
 }: FileWorkbenchProps) {
   const [files, setFiles] = useState<readonly string[] | null>(null);
@@ -100,6 +104,10 @@ export function FileWorkbench({
         tabs={tabs}
         worktree={worktree}
         workspace={workspace}
+        onAddSuggestionToDraft={(text) => {
+          setComposerDraft((draft) => (draft.trim() ? `${draft}\n\n${text}` : text));
+          focusComposer();
+        }}
         onActivate={(path) => onTabsChange((current) => activateFile(current, path))}
         onClose={(path) => onTabsChange((current) => closeFile(current, path))}
         onOpenReference={({ path, line }) =>

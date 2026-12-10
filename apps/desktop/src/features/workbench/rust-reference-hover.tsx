@@ -7,13 +7,14 @@ import {
   type RustReference,
   type RustReferenceResult,
 } from "../../../contracts/rust-references";
+import type { CodeSuggestionResult, GetCodeSuggestion } from "../../../contracts/code-suggestion";
 import { fileNameFromPath } from "./file-workbench-state";
 
 interface RustHoverSymbol {
   readonly name: string;
   readonly line: number;
   readonly endLine: number;
-  readonly kind: RustLookupKind;
+  readonly kind: RustLookupKind | "code";
 }
 
 interface Hover {
@@ -28,7 +29,7 @@ const DWELL_MS = 400;
 const LEAVE_MS = 220;
 const CARD_WIDTH = 340;
 const MIN_CARD_WIDTH = 300;
-const CARD_HEIGHT = 220;
+const CARD_HEIGHT = 300;
 
 export function useRustReferenceHover(
   path: string,
@@ -37,10 +38,13 @@ export function useRustReferenceHover(
 ) {
   const isRust = path.endsWith(".rs");
   const codeLines = useMemo(
-    () => (isRust ? rustCodeOnly(content).split("\n") : []),
+    () => (isRust ? rustCodeOnly(content) : content).split("\n"),
     [content, isRust],
   );
-  const declarations = useMemo(() => rustStructLines(codeLines), [codeLines]);
+  const declarations = useMemo(
+    () => (isRust ? rustStructLines(codeLines) : new Map<number, RustHoverSymbol>()),
+    [codeLines, isRust],
+  );
   const [hover, setHover] = useState<Hover | null>(null);
   const [response, setResponse] = useState<{
     readonly target: Hover;
@@ -56,14 +60,14 @@ export function useRustReferenceHover(
     let cancelled = false;
     const timer = window.setTimeout(() => {
       const { kind, name } = hover.symbol;
-      if (kind === "references") setResponse({ target: hover });
+      setResponse({ target: hover });
+      if (kind === "code") return;
       void findReferences(path, name, kind).then(
         (result) => {
-          if (!cancelled && (kind === "references" || result.matches.length))
-            setResponse({ target: hover, result });
+          if (!cancelled) setResponse({ target: hover, result });
         },
         () => {
-          if (!cancelled && kind === "references") setResponse({ target: hover, failed: true });
+          if (!cancelled) setResponse({ target: hover, failed: true });
         },
       );
     }, DWELL_MS);
@@ -74,7 +78,6 @@ export function useRustReferenceHover(
   }, [findReferences, hover, path]);
 
   useEffect(() => {
-    if (!isRust) return;
     const scroll = sourceRef.current?.closest(".file-editor__body");
     function dismiss() {
       setHover(null);
@@ -89,7 +92,7 @@ export function useRustReferenceHover(
       window.removeEventListener("keydown", onKeyDown);
       window.clearTimeout(leaveTimer.current);
     };
-  }, [isRust]);
+  }, []);
 
   function cancelLeave() {
     window.clearTimeout(leaveTimer.current);
@@ -113,13 +116,15 @@ export function useRustReferenceHover(
     }
     const line = Number(row.dataset.line);
     const declaration = declarations.get(line);
-    const usage = pointer
-      ? rustSymbolAtPointer(row, codeLines[line - 1] ?? "", pointer)
-      : undefined;
+    const usage =
+      isRust && pointer ? rustSymbolAtPointer(row, codeLines[line - 1] ?? "", pointer) : undefined;
     const symbol =
       usage && usage !== declaration?.name
         ? { name: usage, line, endLine: line, kind: "definitions" as const }
-        : declaration;
+        : (declaration ??
+          (/[^\s{}()[\];,]/u.test(codeLines[line - 1] ?? "")
+            ? { name: "", line, endLine: line, kind: "code" as const }
+            : undefined));
     if (!symbol) {
       leave();
       return;
@@ -155,7 +160,6 @@ export function useRustReferenceHover(
 
   function onPointerMove(event: PointerEvent<HTMLPreElement>) {
     if (
-      isRust &&
       event.pointerType === "mouse" &&
       !event.buttons &&
       window.getSelection()?.isCollapsed !== false
@@ -164,7 +168,7 @@ export function useRustReferenceHover(
   }
 
   function onFocus(event: FocusEvent<HTMLPreElement>) {
-    if (isRust) enter(event.target);
+    enter(event.target);
   }
 
   return {
@@ -184,19 +188,70 @@ export function useRustReferenceHover(
 export function RustReferenceCard({
   hover,
   openReference,
+  path,
+  lines,
+  getCodeSuggestion,
+  onAddSuggestionToDraft,
 }: {
   readonly hover: ReturnType<typeof useRustReferenceHover>;
   readonly openReference: (reference: RustReference) => void;
+  readonly path: string;
+  readonly lines: readonly string[];
+  readonly getCodeSuggestion: GetCodeSuggestion;
+  readonly onAddSuggestionToDraft: (text: string) => void;
 }) {
+  const [request, setRequest] = useState<{
+    readonly key: string;
+    readonly result?: CodeSuggestionResult;
+  }>();
   const popup = hover.popup;
   if (!popup) return null;
   const { symbol, left, top, bottom, width, result, failed } = popup;
+  const codeLine = lines[symbol.line - 1] ?? "";
+  const key = JSON.stringify([symbol.line, symbol.name, codeLine]);
+  const current = request?.key === key ? request : undefined;
+  const pending = current !== undefined && current.result === undefined;
+  const suggestion =
+    current?.result?.state === "suggestion" ? current.result.suggestion : undefined;
+  const showReferences = symbol.kind === "references" || Boolean(result?.matches.length);
+
+  function requestSuggestion() {
+    const active = { key };
+    setRequest(active);
+    const complete = (result: CodeSuggestionResult) => {
+      setRequest((current) => (current === active ? { key, result } : current));
+    };
+    getCodeSuggestion({
+      path,
+      line: symbol.line,
+      endLine: symbol.endLine,
+      codeLine,
+      ...(symbol.name ? { symbol: symbol.name } : {}),
+      related: popup?.result?.matches.slice(0, 2).map(({ path, line }) => ({ path, line })) ?? [],
+    }).then(complete, () =>
+      complete({ state: "unavailable", message: "Couldn’t get a suggestion. Try again." }),
+    );
+  }
+
   return (
     <aside
       ref={hover.cardRef}
       className="file-reference-card"
-      aria-label={`Rust ${symbol.kind === "definitions" ? "definitions" : "matches"} for ${symbol.name}`}
-      style={{ left, top, bottom, width }}
+      aria-label={
+        symbol.kind === "code"
+          ? "Code actions"
+          : `Rust ${symbol.kind === "definitions" ? "definitions" : "matches"} for ${symbol.name}`
+      }
+      style={{
+        left,
+        top,
+        bottom,
+        width,
+        maxHeight: Math.min(
+          CARD_HEIGHT,
+          top === undefined ? window.innerHeight - (bottom ?? 0) - 8 : window.innerHeight - top - 8,
+        ),
+      }}
       onPointerEnter={hover.cancelLeave}
       onPointerLeave={() => {
         if (!hover.cardRef.current?.contains(document.activeElement)) hover.leave();
@@ -206,15 +261,17 @@ export function RustReferenceCard({
         if (!event.currentTarget.contains(event.relatedTarget)) hover.leave();
       }}
     >
-      <header className="file-reference-card__header">
-        <strong>{symbol.name}</strong>
-        <span>
-          {symbol.kind === "definitions" ? "Struct declarations" : "Matches in other Rust files"}
-        </span>
-      </header>
-      {failed ? <p role="status">Couldn’t look up matches.</p> : null}
-      {!result && !failed ? <p role="status">Looking up matches…</p> : null}
-      {result && !result.matches.length ? <p>No matches found.</p> : null}
+      {showReferences ? (
+        <header className="file-reference-card__header">
+          <strong>{symbol.name}</strong>
+          <span>
+            {symbol.kind === "definitions" ? "Struct declarations" : "Matches in other Rust files"}
+          </span>
+        </header>
+      ) : null}
+      {showReferences && failed ? <p role="status">Couldn’t look up matches.</p> : null}
+      {showReferences && !result && !failed ? <p role="status">Looking up matches…</p> : null}
+      {showReferences && result && !result.matches.length ? <p>No matches found.</p> : null}
       {result?.matches.map((reference) => (
         <button
           key={`${reference.path}:${reference.line}`}
@@ -231,7 +288,51 @@ export function RustReferenceCard({
           <code title={reference.snippet}>{reference.snippet}</code>
         </button>
       ))}
-      {result?.limited ? <p>Showing a limited search.</p> : null}
+      {showReferences && result?.limited ? <p>Showing a limited search.</p> : null}
+      <section className="file-reference-card__suggestion" aria-label="Suggestion">
+        {suggestion ? (
+          <>
+            <div className="file-reference-card__suggestion-label">Suggestion:</div>
+            <strong>{suggestion.title}</strong>
+            <p>{suggestion.trial}</p>
+            <p>{suggestion.learn}</p>
+            <button
+              type="button"
+              className="file-reference-card__action"
+              onClick={() => {
+                hover.dismiss();
+                onAddSuggestionToDraft(
+                  [
+                    `Explore this suggestion at ${path}:${symbol.line}.`,
+                    `${suggestion.title}\n${suggestion.trial}`,
+                    `What I want to learn: ${suggestion.learn}`,
+                  ].join("\n\n"),
+                );
+              }}
+            >
+              Add to draft
+            </button>
+          </>
+        ) : (
+          <>
+            <button
+              type="button"
+              className="file-reference-card__action"
+              disabled={pending}
+              title="Send relevant code excerpts to the thread’s model"
+              onClick={requestSuggestion}
+            >
+              {pending ? "Getting suggestion…" : "Get suggestion"}
+            </button>
+            {current?.result?.state === "none" ? (
+              <p role="status">No suggestion for this code.</p>
+            ) : null}
+            {current?.result?.state === "unavailable" ? (
+              <p role="status">{current.result.message}</p>
+            ) : null}
+          </>
+        )}
+      </section>
     </aside>
   );
 }

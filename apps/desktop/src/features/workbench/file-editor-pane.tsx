@@ -1,3 +1,4 @@
+import type { GetCodeSuggestion } from "../../../contracts/code-suggestion";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { WorkspaceRecord, WorktreeRecord } from "../../../contracts/desktop-state";
 import type { PiDesktopApi, WorkspaceFilePreview } from "../../../contracts/ipc";
@@ -25,6 +26,7 @@ interface FileEditorPaneProps {
   readonly onActivate: (path: string) => void;
   readonly onClose: (path: string) => void;
   readonly onRevealDirectory: (path: string) => void;
+  readonly onAddSuggestionToDraft: (text: string) => void;
   readonly onOpenReference: (reference: RustReference) => void;
 }
 
@@ -58,12 +60,15 @@ export function FileEditorPane({
   onActivate,
   onClose,
   onRevealDirectory,
+  onAddSuggestionToDraft,
   onOpenReference,
 }: FileEditorPaneProps) {
   const findReferences = useCallback<FindRustReferences>(
     (path, symbol, kind) => api.findRustReferences(workspace.id, path, symbol, kind),
     [api, workspace.id],
   );
+  const getCodeSuggestion: GetCodeSuggestion = (request) =>
+    api.getCodeSuggestion({ ...request, workspaceId: workspace.id });
   const activePath = tabs.active;
   const lineMark = tabs.line;
   const [preview, setPreview] = useState<WorkspaceFilePreview | null>(null);
@@ -233,6 +238,8 @@ export function FileEditorPane({
           preview,
           showSource,
           findReferences,
+          getCodeSuggestion,
+          onAddSuggestionToDraft,
           onOpenReference,
           showFilePreviewMenu: (path, selectionText, lineWrap) =>
             api.showFilePreviewMenu(workspace.id, path, selectionText, lineWrap),
@@ -283,6 +290,8 @@ function renderEditorBody({
   preview,
   showSource,
   findReferences,
+  getCodeSuggestion,
+  onAddSuggestionToDraft,
   onOpenReference,
   showFilePreviewMenu,
   viewerError,
@@ -294,6 +303,8 @@ function renderEditorBody({
   readonly preview: WorkspaceFilePreview | null;
   readonly showSource: boolean;
   readonly findReferences: FindRustReferences;
+  readonly getCodeSuggestion: GetCodeSuggestion;
+  readonly onAddSuggestionToDraft: (text: string) => void;
   readonly onOpenReference: (reference: RustReference) => void;
   readonly showFilePreviewMenu: (
     path: string,
@@ -329,6 +340,8 @@ function renderEditorBody({
           lineMark={lineMark}
           path={activePath}
           findReferences={findReferences}
+          getCodeSuggestion={getCodeSuggestion}
+          onAddSuggestionToDraft={onAddSuggestionToDraft}
           onOpenReference={onOpenReference}
           showFilePreviewMenu={showFilePreviewMenu}
         />
@@ -359,6 +372,8 @@ function SourceView({
   content,
   lineMark,
   findReferences,
+  getCodeSuggestion,
+  onAddSuggestionToDraft,
   onOpenReference,
   showFilePreviewMenu,
 }: {
@@ -366,6 +381,8 @@ function SourceView({
   readonly content: string;
   readonly lineMark: FileLineMark | null;
   readonly findReferences: FindRustReferences;
+  readonly getCodeSuggestion: GetCodeSuggestion;
+  readonly onAddSuggestionToDraft: (text: string) => void;
   readonly onOpenReference: (reference: RustReference) => void;
   readonly showFilePreviewMenu: (
     path: string,
@@ -451,7 +468,9 @@ function SourceView({
               }
               data-reference-hover={
                 (hover.hovered === declaration && declaration !== undefined) ||
-                (hover.hovered?.kind === "definitions" && hover.hovered.line === lineNumber)
+                (hover.hovered &&
+                  hover.hovered.kind !== "references" &&
+                  hover.hovered.line === lineNumber)
                   ? ""
                   : undefined
               }
@@ -470,7 +489,14 @@ function SourceView({
           );
         })}
       </pre>
-      <RustReferenceCard hover={hover} openReference={onOpenReference} />
+      <RustReferenceCard
+        hover={hover}
+        openReference={onOpenReference}
+        path={path}
+        lines={lines}
+        getCodeSuggestion={getCodeSuggestion}
+        onAddSuggestionToDraft={onAddSuggestionToDraft}
+      />
       {menuError ? (
         <p className="file-editor__truncated" role="status">
           {menuError}

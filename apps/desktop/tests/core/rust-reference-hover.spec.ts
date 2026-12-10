@@ -63,7 +63,7 @@ test("hovering a Rust struct shows code matches and opens the selected line", as
     const card = window.getByRole("complementary", { name: "Rust matches for GpuMesh" });
 
     await preview.locator('[data-line="1"]').hover({ position: { x: 100, y: 6 } });
-    await expect(card.getByRole("button")).toHaveCount(3);
+    await expect(card.locator(".file-reference-card__match")).toHaveCount(3);
     await expect(card).toContainText("use crate::mesh::GpuMesh;");
     await expect(card).toContainText("mesh: Option<GpuMesh>");
     await expect(card).toContainText("let mesh = GpuMesh::cube();");

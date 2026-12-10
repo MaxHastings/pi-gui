@@ -1,15 +1,5 @@
-import { join } from "node:path";
-import {
-  SessionManager,
-  SettingsManager,
-  createExtensionRuntime,
-  createAgentSession,
-  ModelRuntime,
-  type CreateAgentSessionOptions,
-  type ResourceLoader,
-} from "@earendil-works/pi-coding-agent";
 import type { SessionModelSelection, WorkspaceRef } from "@pi-gui/session-driver";
-import { messageText as sessionMessageText } from "./session-supervisor-utils.js";
+import { completeInMemory } from "./in-memory-completion.js";
 
 export interface GenerateThreadTitleOptions {
   readonly prompt: string;
@@ -42,79 +32,16 @@ export async function generateThreadTitle(
     return null;
   }
 
-  const settingsManager = SettingsManager.inMemory({
-    compaction: { enabled: false },
-    retry: { enabled: false },
-  });
-  const resourceLoader = createThreadTitleResourceLoader();
-  const modelRuntime = await ModelRuntime.create({
-    authPath: join(deps.agentDir, "auth.json"),
-    modelsPath: join(deps.agentDir, "models.json"),
-    refreshOnCreate: false,
-  });
-  await modelRuntime.refresh({ allowNetwork: false });
-
-  const createOptions: CreateAgentSessionOptions = {
-    cwd: workspace.path,
-    agentDir: deps.agentDir,
-    modelRuntime,
-    resourceLoader,
-    settingsManager,
-    sessionManager: SessionManager.inMemory(),
-    tools: [],
-  };
-  if (options.model) {
-    const selectedModel = modelRuntime.getModel(options.model.provider, options.model.modelId);
-    if (!selectedModel) {
-      return null;
-    }
-    createOptions.model = selectedModel;
-  }
-  if (options.thinkingLevel) {
-    createOptions.thinkingLevel = options.thinkingLevel as NonNullable<
-      CreateAgentSessionOptions["thinkingLevel"]
-    >;
-  }
-
-  const { session } = await createAgentSession(createOptions);
-  const handleAbort = () => {
-    void session.abort().catch(() => undefined);
-  };
-  options.signal?.addEventListener("abort", handleAbort, { once: true });
-  try {
-    if (options.signal?.aborted) {
-      return null;
-    }
-    if (!session.model) {
-      return null;
-    }
-    const auth = await session.modelRuntime.getAuth(session.model.provider);
-    if (!auth?.auth.apiKey) {
-      return null;
-    }
-
-    await session.prompt(buildTitlePrompt(prompt), { source: "interactive" });
-    return normalizeThreadTitle(extractLastAssistantText(session));
-  } finally {
-    options.signal?.removeEventListener("abort", handleAbort);
-    session.dispose();
-  }
-}
-
-function createThreadTitleResourceLoader(): ResourceLoader {
-  return {
-    getExtensions: () => ({ extensions: [], errors: [], runtime: createExtensionRuntime() }),
-    getSkills: () => ({ skills: [], diagnostics: [] }),
-    getPrompts: () => ({ prompts: [], diagnostics: [] }),
-    getThemes: () => ({ themes: [], diagnostics: [] }),
-    getAgentsFiles: () => ({ agentsFiles: [] }),
-    getSystemPrompt: () => THREAD_TITLE_SYSTEM_PROMPT,
-    getSystemPromptSource: () => undefined,
-    getAppendSystemPrompt: () => [],
-    getAppendSystemPromptSources: () => [],
-    extendResources: () => {},
-    reload: async () => {},
-  };
+  const response = await completeInMemory(
+    workspace,
+    {
+      ...options,
+      prompt: buildTitlePrompt(prompt),
+      systemPrompt: THREAD_TITLE_SYSTEM_PROMPT,
+    },
+    deps,
+  );
+  return response === null ? null : normalizeThreadTitle(response);
 }
 
 function buildTitlePrompt(prompt: string): string {
@@ -126,17 +53,6 @@ function buildTitlePrompt(prompt: string): string {
     prompt,
     "</user_message>",
   ].join("\n");
-}
-
-function extractLastAssistantText(session: { messages: readonly unknown[] }): string {
-  for (let index = session.messages.length - 1; index >= 0; index -= 1) {
-    const message = session.messages[index];
-    if (!isRecord(message) || message.role !== "assistant") {
-      continue;
-    }
-    return sessionMessageText(message);
-  }
-  return "";
 }
 
 function normalizeThreadTitle(title: string): string | null {
@@ -175,8 +91,4 @@ function stripWrappingQuotes(value: string): string {
     break;
   }
   return current;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
 }

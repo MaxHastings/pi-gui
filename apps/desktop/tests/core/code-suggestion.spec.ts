@@ -1,0 +1,106 @@
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { expect, test } from "@playwright/test";
+import {
+  createNamedThread,
+  launchDesktop,
+  makeUserDataDir,
+  makeWorkspace,
+  seedAgentDir,
+  selectSidePanel,
+  type DesktopHarness,
+} from "../helpers/electron-app";
+import { startScriptedOpenAiServer } from "../helpers/scripted-openai-server";
+
+test("requests a suggestion from the thread's model and adds it to its draft", async ({}, info) => {
+  const title = "Compare a composite index";
+  const trial = "Compare query plans before and after indexing the filter columns.";
+  const learn = "The plans show whether the database can avoid scanning the table.";
+  let tsResponses = 0;
+  const server = await startScriptedOpenAiServer(({ messages }) => {
+    const content = messages.at(-1)?.content;
+    if (typeof content !== "string" || !content.startsWith('{"anchor":')) return { text: "Test" };
+    if (content.includes('"path":"main.ts"')) {
+      tsResponses += 1;
+      return { text: tsResponses === 1 ? "invalid response" : "null" };
+    }
+    return { text: JSON.stringify({ title, trial, learn }) };
+  });
+
+  let app: DesktopHarness | undefined;
+  try {
+    const profile = await makeUserDataDir();
+    const agentDir = join(profile, "agent");
+    const workspace = await makeWorkspace("code-suggestion");
+    const query = "SELECT id FROM users WHERE active AND created_at > $1;";
+    await writeFile(join(workspace, "queries.sql"), query);
+    await writeFile(join(workspace, "main.ts"), "export const enabled = true;");
+    await seedAgentDir(agentDir, { withOpenAiAuth: false, withDefaultModel: false });
+    await writeFile(
+      join(agentDir, "settings.json"),
+      JSON.stringify({ defaultProvider: "scripted", defaultModel: "scripted" }),
+    );
+    await writeFile(
+      join(agentDir, "models.json"),
+      JSON.stringify({
+        providers: {
+          scripted: {
+            baseUrl: server.baseUrl,
+            api: "openai-completions",
+            apiKey: "unused",
+            models: [{ id: "scripted" }],
+          },
+        },
+      }),
+    );
+    app = await launchDesktop(profile, {
+      agentDir,
+      initialWorkspaces: [workspace],
+      scrubProviderEnv: true,
+      testMode: "background",
+    });
+    const page = await app.firstWindow();
+    await createNamedThread(page, "Suggestion test");
+    const composer = page.getByTestId("composer");
+    await composer.fill("Keep this draft.");
+    await selectSidePanel(page, "Files");
+    const tree = page.getByTestId("file-workbench-tree");
+    const line = page.getByTestId("file-workbench-preview").locator('[data-line="1"]');
+    const card = page.getByRole("complementary", { name: "Code actions" });
+    const getSuggestion = card.getByRole("button", { name: "Get suggestion" });
+
+    await tree.getByRole("button", { name: "queries.sql", exact: true }).click();
+    await line.hover({ position: { x: 26, y: 6 } });
+    await expect(getSuggestion).toBeVisible();
+    expect(server.requests).toHaveLength(0);
+    await getSuggestion.click();
+    await expect(card.getByText(title)).toBeVisible();
+    const request = server.requests.at(0);
+    expect(request?.messages.at(-1)?.content).toContain(query);
+    expect(request?.toolNames).toEqual([]);
+    await page.screenshot({ path: info.outputPath("suggestion.png") });
+
+    await card.getByRole("button", { name: "Add to draft" }).click();
+    await expect(composer).toBeFocused();
+    await expect(composer).toHaveValue(
+      `Keep this draft.\n\nExplore this suggestion at queries.sql:1.\n\n${title}\n${trial}\n\nWhat I want to learn: ${learn}`,
+    );
+    await expect(page.locator(".timeline-item--user")).toHaveCount(0);
+    expect(server.requests).toHaveLength(1);
+
+    await tree.getByRole("button", { name: "main.ts", exact: true }).click();
+    await line.hover({ position: { x: 26, y: 6 } });
+    await getSuggestion.click();
+    await expect(card.getByRole("status")).toHaveText("Couldn’t get a suggestion. Try again.");
+    await getSuggestion.click();
+    await expect(card.getByRole("status")).toHaveText("No suggestion for this code.");
+    await expect(card.getByRole("button", { name: "Add to draft" })).toHaveCount(0);
+    expect(server.requests.at(-1)?.messages.at(-1)?.content).toContain("export const enabled");
+  } finally {
+    try {
+      await app?.close();
+    } finally {
+      await server.close();
+    }
+  }
+});

@@ -1395,6 +1395,8 @@ export default function App() {
                       key={selectedSessionKey}
                       api={api}
                       onTabsChange={workbench.setFiles}
+                      setComposerDraft={setComposerDraft}
+                      focusComposer={focusComposer}
                       sessionStatus={selectedSession.status}
                       tabs={workbench.view.files.tabs}
                       worktree={filesWorktree}

@@ -1,3 +1,8 @@
+import type { CodeSuggestionRequest, CodeSuggestionResult } from "../../contracts/code-suggestion";
+import {
+  buildCodeSuggestionPrompt,
+  parseCodeSuggestion,
+} from "../platform/files/code-suggestion-context";
 import { JsonCatalogStore } from "@pi-gui/catalogs/node";
 import { sessionKey } from "@pi-gui/session-driver";
 import type { ExtensionFlagValues, SessionSchemaInfo } from "@pi-gui/session-driver";
@@ -908,6 +913,60 @@ export class DesktopAppStore {
 
   async addWorkspace(path: string): Promise<DesktopAppState> {
     return this.workspaceOwner.addWorkspace(path);
+  }
+
+  async getCodeSuggestion(
+    target: SessionRef,
+    request: CodeSuggestionRequest,
+    signal: AbortSignal,
+  ): Promise<CodeSuggestionResult> {
+    const workspace = this.workspaceRefFromState(request.workspaceId);
+    const sourceRoot = resolveRepoWorkspaceId(this.state.workspaces, request.workspaceId);
+    const targetRoot = resolveRepoWorkspaceId(this.state.workspaces, target.workspaceId);
+    const session = this.findSessionRecord(target);
+    if (!workspace || !sourceRoot || sourceRoot !== targetRoot || !session || session.archivedAt) {
+      return { state: "unavailable", message: "Open a file in the current thread’s project." };
+    }
+    const settings =
+      this.state.modelSettingsScopeMode === "app-global"
+        ? this.state.globalModelSettings
+        : this.runtimeByWorkspace.get(target.workspaceId)?.settings;
+    const provider = session.config?.provider ?? settings?.defaultProvider;
+    const modelId = session.config?.modelId ?? settings?.defaultModelId;
+    if (!provider || !modelId) {
+      return {
+        state: "unavailable",
+        message: "Select a model for this thread to get a suggestion.",
+      };
+    }
+    const prompt = await buildCodeSuggestionPrompt(workspace.path, request).catch(() => null);
+    if (!prompt) {
+      return {
+        state: "unavailable",
+        message: "The file changed or couldn’t be read. Reopen it and try again.",
+      };
+    }
+    try {
+      const response = await this.driver.generateCodeSuggestion(
+        workspace,
+        prompt,
+        { provider, modelId },
+        signal,
+      );
+      if (signal.aborted) {
+        return { state: "unavailable", message: "The suggestion timed out. Try again." };
+      }
+      if (response === null) {
+        return {
+          state: "unavailable",
+          message: "The selected model is unavailable. Check your provider settings.",
+        };
+      }
+      const suggestion = parseCodeSuggestion(response);
+      return suggestion ? { state: "suggestion", suggestion } : { state: "none" };
+    } catch {
+      return { state: "unavailable", message: "Couldn’t get a suggestion. Try again." };
+    }
   }
 
   getWorkspacePath(workspaceId: string): string | undefined {
