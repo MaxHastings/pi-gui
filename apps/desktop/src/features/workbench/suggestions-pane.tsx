@@ -31,6 +31,11 @@ const availabilityLabels = {
   after: "After this run",
 } as const;
 
+interface SuggestionBatch {
+  readonly result: CodeSuggestionResult;
+  readonly running: boolean;
+}
+
 export function useSuggestionsPane(
   threadKey: string,
   setDraft: Dispatch<SetStateAction<string>>,
@@ -40,6 +45,7 @@ export function useSuggestionsPane(
     readonly target: SessionRef | null;
     readonly editingQueuedMessageId?: string;
     readonly readText: () => string;
+    readonly running: boolean;
     readonly prefetchAfter?: readonly TranscriptMessage[];
   },
 ) {
@@ -91,6 +97,7 @@ export function useSuggestionsPane(
 
   return {
     entry: entry?.threadKey === threadKey ? entry : undefined,
+    running: draft.running,
     open,
     openNextStep: () => open({ kind: "project", intent: "next-step" }),
     openHistory: () => setEntry({ kind: "history", threadKey }),
@@ -143,6 +150,7 @@ export function SuggestionSurface({
       source={entry.source}
       api={api}
       sessionId={sessionId}
+      running={state.running}
       onClose={close}
       onAddToDraft={addToDraft}
       onOpenSource={onOpenSource}
@@ -157,6 +165,7 @@ export function SuggestionsPane({
   sessionId,
   runId,
   source,
+  running,
   onClose,
   onAddToDraft,
   onOpenSource,
@@ -167,17 +176,19 @@ export function SuggestionsPane({
   readonly sessionId: string;
   readonly runId: string;
   readonly source: SuggestionSource;
+  readonly running: boolean;
   readonly onClose: () => void;
   readonly onAddToDraft: (text: string) => void;
   readonly onOpenSource: (source: CodeSuggestionRequest) => Promise<void>;
   readonly onOpenThread: (target: WorkspaceSessionTarget) => void;
   readonly onProjectIntent: (intent: ProjectSuggestionSource["intent"]) => void;
 }) {
-  const [result, setResult] = useState<CodeSuggestionResult>();
+  const [batch, setBatch] = useState<SuggestionBatch>();
+  const result = batch?.result;
   const [similarTo, setSimilarTo] = useState<CodeSuggestion>();
   const [previousSets, setPreviousSets] = useState<
     readonly {
-      result: CodeSuggestionResult;
+      batch: SuggestionBatch;
       similarTo?: CodeSuggestion;
     }[]
   >([]);
@@ -185,6 +196,7 @@ export function SuggestionsPane({
   const [separateThread, setSeparateThread] = useState<WorkspaceSessionTarget>();
   const [sourceError, setSourceError] = useState(false);
   const started = useRef(false);
+  const requestVersion = useRef(0);
   const warmedSet = useRef<CodeSuggestionResult | undefined>(undefined);
   const seen = useRef<readonly CodeSuggestion[]>([]);
   const pane = useRef<HTMLElement>(null);
@@ -212,7 +224,11 @@ export function SuggestionsPane({
   }
 
   function load(preference?: CodeSuggestion) {
-    setResult(undefined);
+    const version = ++requestVersion.current;
+    setBatch(undefined);
+    const finish = (result: CodeSuggestionResult) => {
+      if (requestVersion.current === version) setBatch({ result, running });
+    };
     api
       .getCodeSuggestion({
         source,
@@ -221,17 +237,17 @@ export function SuggestionsPane({
         previous: seen.current,
         similarTo: preference,
       })
-      .then(setResult, () =>
-        setResult({ state: "unavailable", message: "Couldn’t get suggestions. Try again." }),
+      .then(finish, () =>
+        finish({ state: "unavailable", message: "Couldn’t get suggestions. Try again." }),
       );
   }
 
   function getMore(preference?: CodeSuggestion) {
-    if (!result) return;
+    if (!batch) return;
     track({ type: "more", similarTo: preference });
-    setPreviousSets([...previousSets, { result, similarTo }]);
-    if (result.state === "suggestion") {
-      seen.current = [...seen.current, ...result.suggestions].slice(-12);
+    setPreviousSets([...previousSets, { batch, similarTo }]);
+    if (batch.result.state === "suggestion") {
+      seen.current = [...seen.current, ...batch.result.suggestions].slice(-12);
     }
     setSimilarTo(preference);
     load(preference);
@@ -240,10 +256,11 @@ export function SuggestionsPane({
   function previousSet() {
     const previous = previousSets.at(-1);
     if (!previous) return;
+    requestVersion.current += 1;
     track({ type: "back" });
     setPreviousSets(previousSets.slice(0, -1));
     setSimilarTo(previous.similarTo);
-    setResult(previous.result);
+    setBatch(previous.batch);
   }
 
   useEffect(() => {
@@ -361,6 +378,7 @@ export function SuggestionsPane({
         ) : selected ? (
           <SuggestionWorkflow
             suggestion={selected}
+            running={running}
             actionLabel={investigating ? "Investigate this issue" : undefined}
             plan={(request, prefetch) =>
               api.planCodeSuggestion({ ...request, source, sessionId, runId, prefetch })
@@ -451,6 +469,20 @@ export function SuggestionsPane({
             {similarTo ? (
               <p className="suggestions-pane__hint">More like · {similarTo.title}</p>
             ) : null}
+            {fromProject && batch && batch.running !== running ? (
+              <div className="suggestions-pane__actions">
+                <p className="suggestions-pane__hint">
+                  {running ? "The agent started working." : "The active run ended."}
+                </p>
+                <button
+                  type="button"
+                  className="button button--secondary"
+                  onClick={() => load(similarTo)}
+                >
+                  Refresh suggestions
+                </button>
+              </div>
+            ) : null}
             {!result ? <p role="status">Getting suggestions…</p> : null}
             {result?.state === "none" ? (
               <p role="status">
@@ -516,7 +548,7 @@ export function SuggestionsPane({
                   Get more suggestions
                 </button>
               )}
-              {result && previousSets.length > 0 && (
+              {previousSets.length > 0 && (
                 <button type="button" className="button button--secondary" onClick={previousSet}>
                   Previous suggestions
                 </button>

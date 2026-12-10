@@ -143,8 +143,10 @@ export function formatSuggestionStep(
   step?: SuggestionBuildStep,
 ): string[] {
   return [
-    ...(step ? [`Outcome: ${step.outcome}`, `Scope: ${step.work}`] : []),
+    ...(step ? [`Outcome: ${step.outcome}`, `Scope: ${step.work}`, `Verify: ${step.verify}`] : []),
+    ...(step && choices.length
+      ? ["Earlier choices (context only). Follow the approved scope if any choice goes further."]
+      : []),
     ...choices.map(({ question, answer }) => `- ${question} ${answer}`),
-    ...(step ? [`Verify: ${step.verify}`] : []),
   ];
 }

@@ -165,6 +165,10 @@ test("prefetches the next step and each visible branch without recording unseen 
     await expect(history).not.toContainText("Show photos from the last month");
 
     await history.getByRole("button", { name: "Close history" }).click();
+    await page.getByRole("button", { name: "Next step", exact: true }).click();
+    await pane.getByRole("button", { name: /Search by camera/ }).click();
+    await pane.getByRole("button", { name: answers[0]!, exact: true }).click();
+    await expect(pane.getByRole("button", { name: "Build this step" })).toBeVisible();
     await composer.fill(workPrompt);
     await composer.press("Enter");
     await expect(page.getByTestId("timeline-working")).toBeVisible();
@@ -176,7 +180,10 @@ test("prefetches the next step and each visible branch without recording unseen 
     await expect(
       page.getByTestId("queued-composer-message").filter({ hasText: queuedPrompt }),
     ).toHaveCount(1);
-    await page.getByRole("button", { name: "Next step", exact: true }).click();
+    await expect(pane.getByRole("button", { name: "Save for later" })).toBeEnabled();
+    await expect(pane.getByRole("button", { name: "Build this step" })).toHaveCount(0);
+    await pane.getByRole("button", { name: "Back to suggestions" }).click();
+    await pane.getByRole("button", { name: "Refresh suggestions" }).click();
     await expect(pane.getByRole("button", { name: /Show recent photos/ })).toBeVisible();
     await pane.getByText("Context used", { exact: true }).click();
     await expect(pane.getByText("Work in progress", { exact: true })).toBeVisible();

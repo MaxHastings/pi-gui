@@ -393,9 +393,7 @@ export default function App() {
   const threadShortcutOrderRef = useRef<readonly ThreadListEntry[] | null>(null);
   const focusComposer = () => {
     window.requestAnimationFrame(() => {
-      if (restoreTopmostDialogFocus()) {
-        return;
-      }
+      if (restoreTopmostDialogFocus()) return;
       composerRef.current?.focus();
     });
   };
@@ -408,6 +406,7 @@ export default function App() {
       target: workbenchTarget,
       editingQueuedMessageId,
       readText: () => composerDraftRef.current,
+      running: selectedSessionRunning,
       prefetchAfter: selectedSessionRunning ? undefined : selectedTranscriptForSession?.transcript,
     },
   );

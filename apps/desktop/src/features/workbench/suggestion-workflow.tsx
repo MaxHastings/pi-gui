@@ -35,6 +35,7 @@ function selectedChoices(decisions: readonly Decision[]): SuggestionChoice[] {
 
 export function SuggestionWorkflow({
   suggestion,
+  running,
   actionLabel = "Build this step",
   plan,
   run,
@@ -45,6 +46,7 @@ export function SuggestionWorkflow({
   onBack,
 }: {
   readonly suggestion: CodeSuggestionPlanRequest["suggestion"];
+  readonly running: boolean;
   readonly actionLabel?: string;
   readonly plan: (request: PlanRequest, prefetch?: true) => Promise<CodeSuggestionPlanResult>;
   readonly run: (request: BuildRequest) => Promise<string | null>;
@@ -157,6 +159,7 @@ export function SuggestionWorkflow({
   }
 
   const availability = suggestion.availability;
+  const saveForLater = availability === "after" || (!availability && running);
   const question = editing ?? (result?.state === "question" ? result : undefined);
 
   function answer(current: Pick<Question, "question" | "options">, selected: string) {
@@ -227,7 +230,7 @@ export function SuggestionWorkflow({
               disabled={starting}
               onClick={() => {
                 if (availability === "try-now") onBuildStarted();
-                else if (availability === "after") onAddToDraft(selectedChoices(decisions), result);
+                else if (saveForLater) onAddToDraft(selectedChoices(decisions), result);
                 else buildStep(result.step);
               }}
             >
@@ -235,7 +238,7 @@ export function SuggestionWorkflow({
                 ? "Starting…"
                 : availability === "try-now"
                   ? "Done"
-                  : availability === "after"
+                  : saveForLater
                     ? "Save for later"
                     : availability === "parallel"
                       ? "Run separately"
@@ -328,7 +331,7 @@ export function SuggestionWorkflow({
             >
               Back to suggestions
             </button>
-            {!availability && (
+            {!availability && !(saveForLater && result?.state === "ready") && (
               <button
                 type="button"
                 className="button button--secondary"

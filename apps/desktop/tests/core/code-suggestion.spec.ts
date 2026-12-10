@@ -143,6 +143,11 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
   };
   let planFailures = 0;
   let pythonResponses = 0;
+  let finishFreshIdeas = () => {};
+  const finishFreshIdeasAfter = new Promise<void>((resolve) => {
+    finishFreshIdeas = resolve;
+  });
+  let holdFirstFreshIdeas = true;
   const server = await startScriptedOpenAiServer(({ messages }) => {
     const content = messages.at(-1)?.content;
     if (content === historyPrompt) return { text: replyWithOptions };
@@ -150,7 +155,13 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
       return { text: buildReply, finishAfter: finishBuildAfter };
     }
     if (typeof content === "string" && content.startsWith('{"kind":"project"')) {
+      const hold =
+        holdFirstFreshIdeas &&
+        content.includes("previousSuggestions") &&
+        !content.includes('"similarTo"');
+      if (hold) holdFirstFreshIdeas = false;
       return {
+        finishAfter: hold ? finishFreshIdeasAfter : undefined,
         text: JSON.stringify(
           content.includes('"investigate"')
             ? symptomIdeas
@@ -739,11 +750,14 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     const draftText = "Edited before sending. Keep the history linked.";
     await composer.fill(draftText);
     await composer.press("Enter");
+    await expect.poll(() => server.requests.at(-1)?.messages.at(-1)?.content).toBe(draftText);
+    await expect(page.getByTestId("timeline-working")).toHaveCount(0);
+    await waitForTimelineLayout(page);
+    const latestActivity = page.getByTestId("timeline-jump");
+    if (await latestActivity.isVisible()) await latestActivity.click();
     await expect(
       page.locator(".timeline-item--user").getByText(draftText, { exact: true }),
     ).toBeVisible();
-    await expect(page.getByTestId("timeline-working")).toHaveCount(0);
-
     await app.close();
     app = await launchDesktop(profile, {
       agentDir,
@@ -836,6 +850,11 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     expect(focusedRequest).toContain(projectGoal);
     await restarted.screenshot({ path: info.outputPath("more-like-this.png") });
     await projectPane.getByRole("button", { name: "Get more suggestions" }).click();
+    await expect(projectPane.getByRole("status")).toHaveText("Getting suggestions…");
+    await projectPane.getByRole("button", { name: "Previous suggestions" }).click();
+    await expect(projectChoices.locator(".suggestions-pane__choice")).toHaveCount(3);
+    finishFreshIdeas();
+    await projectPane.getByRole("button", { name: "Get more suggestions" }).click();
     await expect(
       projectChoices.getByRole("button", { name: new RegExp(alternativeProject.title) }),
     ).toBeVisible();
@@ -913,8 +932,15 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     await expect(projectDraft).toHaveValue("Keep my draft while the next step runs.");
     const projectBuild = server.requests.at(-1)?.messages.at(-1)?.content;
     expect(projectBuild).toContain(projectGoal);
-    expect(projectBuild).toContain(projectAnswer);
-    expect(projectBuild).toContain(narrowProjectStep.verify);
+    expect(projectBuild).toContain(
+      [
+        `Outcome: ${narrowProjectStep.outcome}`,
+        `Scope: ${narrowProjectStep.work}`,
+        `Verify: ${narrowProjectStep.verify}`,
+        "Earlier choices (context only). Follow the approved scope if any choice goes further.",
+        `- ${projectQuestion} ${projectAnswer}`,
+      ].join("\n"),
+    );
     expect(projectBuild).not.toContain(projectStep.work);
     await expect(restarted.getByTestId("timeline-working")).toHaveCount(0);
     await restarted.getByRole("button", { name: "Thread actions" }).click();
@@ -925,6 +951,7 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
   } finally {
     finishReply();
     finishBuild();
+    finishFreshIdeas();
     try {
       await app?.close();
     } finally {
