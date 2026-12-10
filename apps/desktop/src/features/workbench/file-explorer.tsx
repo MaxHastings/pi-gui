@@ -1,4 +1,12 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import {
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type Ref,
+} from "react";
 import {
   ChevronDownIcon,
   ChevronRightIcon,
@@ -9,7 +17,12 @@ import {
 import { ancestorDirectoryPaths } from "./file-workbench-state";
 import { buildFileTree, filterWorkspaceFiles, type FileTreeNode } from "./file-tree";
 
+export interface FileExplorerHandle {
+  revealDirectory(path: string): void;
+}
+
 interface FileExplorerProps {
+  readonly ref: Ref<FileExplorerHandle>;
   readonly files: readonly string[] | null;
   readonly loading: boolean;
   readonly error: string | null;
@@ -19,6 +32,7 @@ interface FileExplorerProps {
 }
 
 export function FileExplorer({
+  ref,
   files,
   loading,
   error,
@@ -28,6 +42,8 @@ export function FileExplorer({
 }: FileExplorerProps) {
   const [filter, setFilter] = useState("");
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
+  const [directoryToReveal, setDirectoryToReveal] = useState<string | null>(null);
+  const treeRef = useRef<HTMLDivElement>(null);
   const filterActive = filter.trim().length > 0;
   const visibleFiles = useMemo(
     () => (files ? filterWorkspaceFiles(files, filter) : []),
@@ -51,6 +67,30 @@ export function FileExplorer({
       return changed ? next : current;
     });
   }, [selectedPath]);
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      revealDirectory(path) {
+        setFilter("");
+        setExpanded((current) => new Set([...current, ...ancestorDirectoryPaths(path), path]));
+        setDirectoryToReveal(path);
+      },
+    }),
+    [],
+  );
+
+  useEffect(() => {
+    if (!directoryToReveal || (files === null && !error)) return;
+    const row = treeRef.current?.querySelector<HTMLButtonElement>(
+      `[data-directory-path="${CSS.escape(directoryToReveal)}"]`,
+    );
+    if (row) {
+      scrollIntoContainer(row, ".file-workbench__tree");
+      row.focus({ preventScroll: true });
+    }
+    setDirectoryToReveal(null);
+  }, [directoryToReveal, error, files]);
 
   const emptyCopy = error
     ? error
@@ -87,7 +127,7 @@ export function FileExplorer({
       {emptyCopy ? (
         <div className="diff-panel__empty">{emptyCopy}</div>
       ) : (
-        <div className="file-workbench__tree" data-testid="file-workbench-tree">
+        <div className="file-workbench__tree" data-testid="file-workbench-tree" ref={treeRef}>
           {tree.map((node) => (
             <FileTreeRow
               key={node.path || node.name}
@@ -137,6 +177,7 @@ function FileTreeRow({
         <button
           aria-expanded={isExpanded}
           className="file-workbench__tree-row file-workbench__tree-row--dir"
+          data-directory-path={node.path}
           style={{ "--depth": depthFromPath(node.path) } as CSSProperties}
           type="button"
           onClick={() => onToggleDirectory(node.path)}

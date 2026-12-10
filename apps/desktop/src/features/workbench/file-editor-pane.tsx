@@ -21,6 +21,7 @@ interface FileEditorPaneProps {
   readonly tabs: FileWorkbenchTabs;
   readonly onActivate: (path: string) => void;
   readonly onClose: (path: string) => void;
+  readonly onRevealDirectory: (path: string) => void;
 }
 
 const FILE_MARKDOWN_COMPONENTS = {
@@ -52,6 +53,7 @@ export function FileEditorPane({
   tabs,
   onActivate,
   onClose,
+  onRevealDirectory,
 }: FileEditorPaneProps) {
   const activePath = tabs.active;
   const lineMark = tabs.line;
@@ -198,10 +200,25 @@ export function FileEditorPane({
         >
           {breadcrumbSegments(activePath).map((segment, index, segments) => (
             <span key={`${segment}-${index}`}>
-              {index > 0 ? <span className="file-editor__breadcrumb-sep">›</span> : null}
-              <span className={index === segments.length - 1 ? "file-editor__breadcrumb-file" : ""}>
-                {segment}
-              </span>
+              {index > 0 ? (
+                <span className="file-editor__breadcrumb-sep" aria-hidden="true">
+                  ›
+                </span>
+              ) : null}
+              {index === segments.length - 1 ? (
+                <span aria-current="page" className="file-editor__breadcrumb-file">
+                  {segment}
+                </span>
+              ) : (
+                <button
+                  aria-label={`Reveal ${segment} in Files`}
+                  className="file-editor__breadcrumb-directory"
+                  type="button"
+                  onClick={() => onRevealDirectory(segments.slice(0, index + 1).join("/"))}
+                >
+                  {segment}
+                </button>
+              )}
             </span>
           ))}
         </nav>

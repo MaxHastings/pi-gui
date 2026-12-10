@@ -37,8 +37,12 @@ test("Files workbench puts the explorer to the right of an open file pane", asyn
   test.setTimeout(45_000);
   const userDataDir = await makeUserDataDir();
   const workspacePath = await makeWorkspace("plain-files-workspace");
-  await mkdir(join(workspacePath, "src"), { recursive: true });
-  await writeFile(join(workspacePath, "src", "app.ts"), "export const ready = true;\n", "utf8");
+  await mkdir(join(workspacePath, "src", "nested"), { recursive: true });
+  await writeFile(
+    join(workspacePath, "src", "nested", "app.ts"),
+    "export const ready = true;\n",
+    "utf8",
+  );
 
   const harness = await launchDesktop(userDataDir, {
     initialWorkspaces: [workspacePath],
@@ -63,14 +67,19 @@ test("Files workbench puts the explorer to the right of an open file pane", asyn
       tree.locator('.file-workbench__tree-row--file[data-file-path="README.md"]'),
     ).toBeVisible();
     await expect(
-      tree.locator('.file-workbench__tree-row--file[data-file-path="src/app.ts"]'),
+      tree.locator('.file-workbench__tree-row--file[data-file-path="src/nested/app.ts"]'),
     ).toHaveCount(0);
 
-    await tree.locator(".file-workbench__tree-row--dir", { hasText: "src" }).click();
+    const srcFolder = tree.getByRole("button", { name: "src", exact: true });
+    const nestedFolder = tree.getByRole("button", { name: "nested", exact: true });
+    await srcFolder.click();
+    await nestedFolder.click();
     await expect(
-      tree.locator('.file-workbench__tree-row--file[data-file-path="src/app.ts"]'),
+      tree.locator('.file-workbench__tree-row--file[data-file-path="src/nested/app.ts"]'),
     ).toBeVisible();
-    await tree.locator('.file-workbench__tree-row--file[data-file-path="src/app.ts"]').click();
+    await tree
+      .locator('.file-workbench__tree-row--file[data-file-path="src/nested/app.ts"]')
+      .click();
 
     const editor = window.getByTestId("file-editor");
     await expect(editor.getByTestId("file-workbench-tab")).toContainText("app.ts");
@@ -85,8 +94,24 @@ test("Files workbench puts the explorer to the right of an open file pane", asyn
       tree.locator('.file-workbench__tree-row--file[data-file-path="README.md"]'),
     ).toHaveCount(0);
     await expect(
-      tree.locator('.file-workbench__tree-row--file[data-file-path="src/app.ts"]'),
+      tree.locator('.file-workbench__tree-row--file[data-file-path="src/nested/app.ts"]'),
     ).toBeVisible();
+
+    const breadcrumb = editor.getByTestId("file-editor-breadcrumb");
+    await breadcrumb.getByRole("button", { name: "Reveal src in Files" }).press("Enter");
+    await expect(window.getByTestId("file-workbench-filter")).toHaveValue("");
+    await expect(srcFolder).toBeFocused();
+    await expect(tree.locator('[data-file-path="README.md"]')).toBeVisible();
+
+    await srcFolder.click();
+    await expect(srcFolder).toHaveAttribute("aria-expanded", "false");
+    await breadcrumb.getByRole("button", { name: "Reveal nested in Files" }).click();
+    await expect(srcFolder).toHaveAttribute("aria-expanded", "true");
+    await expect(nestedFolder).toHaveAttribute("aria-expanded", "true");
+    await expect(nestedFolder).toBeFocused();
+    await expect(editor.getByTestId("file-workbench-tab")).toHaveCount(1);
+    await expect(breadcrumb.locator('[aria-current="page"]')).toHaveText("app.ts");
+    await expect(editor.getByTestId("file-workbench-preview")).toContainText("export const ready");
   } finally {
     await harness.close();
   }

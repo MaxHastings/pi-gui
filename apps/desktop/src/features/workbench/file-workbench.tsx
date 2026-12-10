@@ -9,7 +9,7 @@ import {
 import type { WorkspaceRecord, WorktreeRecord } from "../../../contracts/desktop-state";
 import type { PiDesktopApi } from "../../../contracts/ipc";
 import { FileEditorPane } from "./file-editor-pane";
-import { FileExplorer } from "./file-explorer";
+import { FileExplorer, type FileExplorerHandle } from "./file-explorer";
 import { activateFile, closeFile, openFile, type FileWorkbenchTabs } from "./file-workbench-state";
 
 interface FileWorkbenchProps {
@@ -33,6 +33,7 @@ export function FileWorkbench({
   const [loading, setLoading] = useState(false);
   const [listError, setListError] = useState<string | null>(null);
   const requestIdRef = useRef(0);
+  const explorerRef = useRef<FileExplorerHandle>(null);
 
   const refresh = useCallback(
     (options: { readonly force?: boolean } = {}) => {
@@ -94,8 +95,10 @@ export function FileWorkbench({
         workspace={workspace}
         onActivate={(path) => onTabsChange((current) => activateFile(current, path))}
         onClose={(path) => onTabsChange((current) => closeFile(current, path))}
+        onRevealDirectory={(path) => explorerRef.current?.revealDirectory(path)}
       />
       <FileExplorer
+        ref={explorerRef}
         error={listError}
         files={files}
         loading={loading}
