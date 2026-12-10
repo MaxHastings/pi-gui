@@ -3,6 +3,7 @@ import bash from "@shikijs/langs/bash";
 import javascript from "@shikijs/langs/javascript";
 import json from "@shikijs/langs/json";
 import python from "@shikijs/langs/python";
+import rust from "@shikijs/langs/rust";
 import tsx from "@shikijs/langs/tsx";
 import typescript from "@shikijs/langs/typescript";
 import catppuccinLatte from "@shikijs/themes/catppuccin-latte";
@@ -47,7 +48,7 @@ export const syntaxThemes: Readonly<Record<SyntaxThemeId, ThemeRegistration>> = 
   "dark-plus": darkPlus,
 };
 
-const languages = [typescript, tsx, javascript, json, python, bash];
+const languages = [typescript, tsx, javascript, json, python, bash, rust];
 
 // Oniguruma (VS Code's regex engine, as wasm) tokenises several times faster
 // than shiki's JavaScript engine. It loads asynchronously at startup; code
@@ -125,6 +126,7 @@ const EXTENSION_TO_LANGUAGE: Readonly<Record<string, string>> = {
   jsx: "tsx",
   json: "json",
   py: "python",
+  rs: "rust",
   sh: "bash",
   bash: "bash",
   zsh: "bash",

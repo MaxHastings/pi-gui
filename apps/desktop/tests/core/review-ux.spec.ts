@@ -71,10 +71,11 @@ async function launchSeeded(threadTitle: string): Promise<{
   return { harness, window, userDataDir, workspacePath };
 }
 
-test("syntax-highlights known languages and leaves unknown extensions plain", async () => {
+test("syntax-highlights known languages and leaves unknown extensions plain", async ({}, info) => {
   test.setTimeout(45_000);
-  const { harness, window } = await launchSeeded("Review UX highlight");
+  const { harness, window, workspacePath } = await launchSeeded("Review UX highlight");
   try {
+    await writeFile(join(workspacePath, "mesh.rs"), "pub fn vertices() -> usize { 4 }\n");
     await selectSidePanel(window, "Review");
     const diffPanel = window.locator(".diff-panel");
     await expect(diffPanel).toBeVisible();
@@ -107,6 +108,28 @@ test("syntax-highlights known languages and leaves unknown extensions plain", as
       .locator(".diff-inline");
     await expect(mdDiff).not.toHaveAttribute("data-language", /.*/);
     await expect(mdDiff.locator('span[style*="color"]')).toHaveCount(0);
+
+    await diffPanel
+      .locator('.diff-panel__file[data-file-path="mesh.rs"] .diff-panel__file-name')
+      .click();
+    const rustDiff = diffPanel
+      .getByRole("region", { name: "Diff", exact: true })
+      .locator(".diff-inline");
+    await expect(rustDiff).toHaveAttribute("data-language", "rust");
+    await expect(
+      rustDiff.locator('span[style*="color"]').filter({ hasText: /^fn$/ }),
+    ).toBeVisible();
+    await rustDiff.screenshot({ path: info.outputPath("rust-review.png") });
+
+    await selectSidePanel(window, "Files");
+    await window.getByTestId("file-explorer").getByRole("button", { name: "Refresh" }).click();
+    await window.getByTestId("file-workbench-tree").locator('[data-file-path="mesh.rs"]').click();
+    const rustSource = window.getByTestId("file-workbench-preview");
+    await expect(rustSource).toContainText("pub fn vertices()");
+    await expect(
+      rustSource.locator('span[style*="color"]').filter({ hasText: /^fn$/ }),
+    ).toBeVisible();
+    await rustSource.screenshot({ path: info.outputPath("rust-files.png") });
   } finally {
     await harness.close();
   }
