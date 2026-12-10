@@ -775,7 +775,11 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
       .getByRole("button", { name: "Next step", exact: true });
     const draftBounds = await restarted.getByTestId("composer").boundingBox();
     const nextStepBounds = await nextStep.boundingBox();
+    expect(nextStepBounds!.height).toBeGreaterThanOrEqual(48);
+    expect(nextStepBounds!.width).toBeGreaterThanOrEqual(148);
     expect(nextStepBounds!.y + nextStepBounds!.height).toBeLessThanOrEqual(draftBounds!.y);
+    const goalBounds = await restarted.locator(".thread-goal").boundingBox();
+    expect(goalBounds!.height).toBeGreaterThanOrEqual(52);
     const projectPane = restarted.getByRole("region", { name: "Suggestions", exact: true });
     const projectChoices = projectPane.getByLabel("Suggested ideas");
     await nextStep.click();

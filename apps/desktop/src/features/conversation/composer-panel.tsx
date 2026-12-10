@@ -169,7 +169,7 @@ export function ComposerPanel({
           <div className="composer__guidance">
             <button
               type="button"
-              className="button button--secondary composer__next-step"
+              className="button button--primary composer__next-step"
               onClick={onOpenNextStep}
             >
               <SparkIcon /> Next step
