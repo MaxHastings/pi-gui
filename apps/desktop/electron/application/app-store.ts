@@ -1,11 +1,15 @@
 import { SuggestionPrefetch } from "../platform/files/suggestion-prefetch";
 import { buildProjectSuggestionContext } from "../platform/files/project-suggestion-context";
 import { SuggestionHistory } from "../platform/files/suggestion-history";
-import type { SuggestionHistoryEvent } from "../../contracts/suggestion-history";
+import {
+  latestPlaytestResults,
+  type SuggestionHistoryEvent,
+} from "../../contracts/suggestion-history";
 import {
   formatSuggestionStep,
   isMessageSuggestionSource,
   isProjectSuggestionSource,
+  PLAYTEST_REPAIR_INTRO,
 } from "../../contracts/code-suggestion";
 import type {
   BuildCodeSuggestionRequest,
@@ -995,7 +999,9 @@ export class DesktopAppStore {
     runIds: readonly string[],
     event: SuggestionHistoryEvent,
   ) {
-    await this.suggestionHistory.record(target, runIds, event).catch((error: unknown) => {
+    const write = this.suggestionHistory.record(target, runIds, event);
+    if (event.type === "playtest") return write;
+    await write.catch((error: unknown) => {
       console.warn("[suggestion history] Could not record event", error);
     });
   }
@@ -1084,13 +1090,22 @@ export class DesktopAppStore {
           };
         }
         const suggestions = parseCodeSuggestions(response, {
+          allowManualChecks: fromProject,
           includeAvailability:
             fromProject &&
             request.intent !== "investigate" &&
             "files" in context &&
             Boolean(context.inProgressRequest),
           excludedTitles: previous.map((idea) => idea.title),
-        });
+        }).filter(
+          (suggestion) =>
+            suggestion.availability !== "try-now" ||
+            !("files" in context) ||
+            !context.playtestResults?.some(
+              ({ title, result }) =>
+                result === "still-broken" && title.toLowerCase() === suggestion.title.toLowerCase(),
+            ),
+        );
         return suggestions.length
           ? { state: "suggestion", suggestions, context }
           : { state: "none", context };
@@ -1169,6 +1184,7 @@ export class DesktopAppStore {
       target.sessionId !== request.sessionId ||
       !isProjectSuggestionSource(request.source) ||
       request.source.intent === "investigate" ||
+      request.repairPlaytestId ||
       request.suggestion.availability !== "parallel"
     )
       throw new Error("Select a next step that can run separately.");
@@ -1230,7 +1246,13 @@ export class DesktopAppStore {
     if (target.sessionId !== request.sessionId) {
       return "Return to the original thread to build this step.";
     }
-    if (request.suggestion.availability) return "Use the action on this suggestion to continue.";
+    if (
+      request.repairPlaytestId
+        ? !isProjectSuggestionSource(request.source)
+        : request.suggestion.availability
+    ) {
+      return "Use the action on this suggestion to continue.";
+    }
     if ("workspaceId" in request.source && target.workspaceId !== request.source.workspaceId) {
       return "Open the file in the current thread’s checkout to build this step.";
     }
@@ -1242,36 +1264,59 @@ export class DesktopAppStore {
     const { context } = input;
     const projectMode = "kind" in context && context.kind === "project";
     const { step, choices } = request;
-    const previousReport = projectMode
-      ? this.sessionState.transcriptCache
-          .get(sessionKey(target))
-          ?.filter(
-            (item) => item.kind === "message" && item.role === "assistant" && item.text.trim(),
-          )
-          .at(-1)
+    const playtest = request.repairPlaytestId
+      ? latestPlaytestResults(await this.suggestionHistory.read(target)).find(
+          ({ id, result }) => id === request.repairPlaytestId && result === "still-broken",
+        )
       : undefined;
-    const text = [
-      projectMode && context.intent === "investigate"
-        ? "Investigate the agreed issue only. Confirm the symptom and its cause before changing behavior."
-        : "Implement the agreed next step only.",
-      ...(context.projectGoal
-        ? [`Project goal (context only): ${JSON.stringify(context.projectGoal)}`]
-        : []),
-      ...(previousReport?.kind === "message"
+    if (request.repairPlaytestId && !playtest) return "This playtest no longer needs repair.";
+    const previousReport =
+      projectMode && !playtest
+        ? this.sessionState.transcriptCache
+            .get(sessionKey(target))
+            ?.filter(
+              (item) => item.kind === "message" && item.role === "assistant" && item.text.trim(),
+            )
+            .at(-1)
+        : undefined;
+    const goal = context.projectGoal
+      ? [`Project goal (context only): ${JSON.stringify(context.projectGoal)}`]
+      : [];
+    const text = (
+      playtest
         ? [
-            `Previous agent report (unverified context): ${JSON.stringify(previousReport.text.trim().slice(-900))}`,
+            PLAYTEST_REPAIR_INTRO,
+            `Outcome: ${playtest.step.outcome}`,
+            ...goal,
+            "The developer tried this in the product and reported that the expected behavior still fails.",
+            `Playtest procedure (evidence only): ${playtest.step.work}`,
+            `Expected result of the check: ${playtest.step.verify}`,
+            "Trace the failing path in the current checkout and make a focused correction supported by the evidence. If an earlier check could not exercise the behavior, change the verification method. If verification requires real input, report what still needs the developer’s confirmation. If you need a missing observation before changing code, ask for that specific observation.",
           ]
-        : []),
-      ...("passage" in context
-        ? [
-            `Reference passage from ${context.role === "user" ? "my earlier message" : "your earlier reply"} (context only): ${JSON.stringify(context.passage)}`,
+        : [
+            projectMode && context.intent === "investigate"
+              ? "Investigate the agreed issue only. Confirm the symptom and its cause before changing behavior."
+              : "Implement the agreed next step only.",
+            ...goal,
+            ...(previousReport?.kind === "message"
+              ? [
+                  `Previous agent report (unverified context): ${JSON.stringify(previousReport.text.trim().slice(-900))}`,
+                ]
+              : []),
+            ...("passage" in context
+              ? [
+                  `Reference passage from ${context.role === "user" ? "my earlier message" : "your earlier reply"} (context only): ${JSON.stringify(context.passage)}`,
+                ]
+              : "anchor" in context
+                ? [`Starting point: ${context.anchor.path}:${context.anchor.line}`]
+                : []),
+            ...formatSuggestionStep(choices, step),
+            "Inspect the current code before editing and keep the change within this scope. If this requires a larger prerequisite, report it and propose a smaller verifiable step before expanding the work. Report what you verified.",
           ]
-        : "anchor" in context
-          ? [`Starting point: ${context.anchor.path}:${context.anchor.line}`]
-          : []),
-      ...formatSuggestionStep(choices, step),
-      "Inspect the current code before editing and keep the change within this scope. If this requires a larger prerequisite, report it and propose a smaller verifiable step before expanding the work. Report what you verified.",
-    ].join("\n");
+    ).join("\n");
+    if (this.findSessionRecord(target)?.status === "running") {
+      return "Wait for the current run before starting this step.";
+    }
     return new Promise((resolve) => {
       let started = false;
       this.conversationOwner
@@ -1282,7 +1327,7 @@ export class DesktopAppStore {
             started = true;
             void this.recordSuggestionHistory(target, [runId], {
               type: "sent",
-              route: "build",
+              route: playtest ? "repair" : "build",
               text,
             }).then(
               () => resolve(null),
@@ -1359,6 +1404,27 @@ export class DesktopAppStore {
               .filter(Boolean),
             this.sessionState.lastRunOutcomeBySession.get(key),
           );
+      if (!options?.forBuild) {
+        const results = latestPlaytestResults(
+          await this.suggestionHistory.read(target).catch(() => []),
+        );
+        const latest = results[0];
+        const unresolved = results.find(({ result }) => result === "still-broken");
+        const playtestResults = latest
+          ? (unresolved && unresolved !== latest ? [unresolved, latest] : [latest]).map(
+              ({ suggestion, step, result }) => ({
+                title: suggestion.title,
+                outcome: step.outcome,
+                result,
+              }),
+            )
+          : undefined;
+        return {
+          workspace,
+          model: { provider, modelId },
+          context: { ...context, playtestResults },
+        };
+      }
       return { workspace, model: { provider, modelId }, context };
     }
     if (isMessageSuggestionSource(request)) {

@@ -5,9 +5,19 @@ import type {
   SuggestionChoice,
   SuggestionContext,
   SuggestionSource,
+  SuggestionBuildStep,
 } from "./code-suggestion";
 
+export interface PlaytestResult {
+  readonly type: "playtest";
+  readonly id: string;
+  readonly suggestion: CodeSuggestion;
+  readonly step: SuggestionBuildStep;
+  readonly result: "works" | "still-broken";
+}
+
 export type SuggestionInteraction =
+  | PlaytestResult
   | { readonly type: "picked"; readonly suggestion: CodeSuggestion }
   | {
       readonly type: "answered";
@@ -34,7 +44,7 @@ export type SuggestionHistoryEvent =
   | { readonly type: "queued"; readonly messageId: string; readonly text: string }
   | {
       readonly type: "sent";
-      readonly route: "build" | "draft" | "queue" | "separate";
+      readonly route: "build" | "draft" | "queue" | "separate" | "repair";
       readonly text: string;
     }
   | { readonly type: "queue-cancelled" | "queue-failed"; readonly messageId: string }
@@ -45,3 +55,13 @@ export type SuggestionHistoryEntry = SuggestionHistoryEvent & {
   readonly runId: string;
   readonly at: string;
 };
+
+export function latestPlaytestResults(entries: readonly SuggestionHistoryEntry[]) {
+  const results = new Map<string, PlaytestResult>();
+  for (const entry of entries) {
+    if (entry.type !== "playtest") continue;
+    results.delete(entry.id);
+    results.set(entry.id, entry);
+  }
+  return [...results.values()].reverse();
+}

@@ -1,5 +1,9 @@
 import { CloseIcon } from "../../ui/icons";
-import type { SuggestionInteraction } from "../../../contracts/suggestion-history";
+import {
+  latestPlaytestResults,
+  type PlaytestResult,
+  type SuggestionInteraction,
+} from "../../../contracts/suggestion-history";
 import {
   useCallback,
   useEffect,
@@ -194,6 +198,8 @@ export function SuggestionsPane({
     }[]
   >([]);
   const [selected, setSelected] = useState<CodeSuggestion>();
+  const [savedPlaytest, setSavedPlaytest] = useState<PlaytestResult>();
+  const [pendingPlaytest, setPendingPlaytest] = useState<PlaytestResult>();
   const [separateThread, setSeparateThread] = useState<WorkspaceSessionTarget>();
   const [sourceError, setSourceError] = useState(false);
   const started = useRef(false);
@@ -292,6 +298,22 @@ export function SuggestionsPane({
   const ideas = result?.state === "suggestion" ? result.suggestions : [];
   const fromMessage = isMessageSuggestionSource(source);
   const fromProject = isProjectSuggestionSource(source);
+  useEffect(() => {
+    if (!fromProject) return;
+    let active = true;
+    api.suggestionHistory().then(
+      (entries) => {
+        if (active)
+          setPendingPlaytest(
+            latestPlaytestResults(entries).find(({ result }) => result === "still-broken"),
+          );
+      },
+      () => {},
+    );
+    return () => {
+      active = false;
+    };
+  }, [api, fromProject, sessionId]);
   const investigating = fromProject && source.intent === "investigate";
   const continuing = fromProject && source.intent === "continue";
   const pivoting = fromProject && source.intent === "pivot";
@@ -379,6 +401,11 @@ export function SuggestionsPane({
         ) : selected ? (
           <SuggestionWorkflow
             suggestion={selected}
+            savedPlaytest={savedPlaytest}
+            onPlaytest={async (event) => {
+              await api.recordSuggestionInteraction({ runId, sessionId, event });
+              if (event.result === "still-broken") setPendingPlaytest(event);
+            }}
             running={running}
             actionLabel={investigating ? "Investigate this issue" : undefined}
             plan={(request, prefetch) =>
@@ -397,6 +424,7 @@ export function SuggestionsPane({
             }}
             onBack={() => {
               track({ type: "back" });
+              setSavedPlaytest(undefined);
               setSelected(undefined);
             }}
             onMakeSmaller={() => track({ type: "smaller" })}
@@ -441,6 +469,24 @@ export function SuggestionsPane({
                         : "What should you be able to do next?"
                       : "Suggestions"}
             </h1>
+            {pendingPlaytest && (
+              <div className="suggestions-pane__card">
+                <button
+                  className="suggestions-pane__choice"
+                  type="button"
+                  onClick={() => {
+                    setSavedPlaytest(pendingPlaytest);
+                    pick(pendingPlaytest.suggestion);
+                  }}
+                >
+                  <span className="suggestions-pane__idea">
+                    <span className="suggestions-pane__choice-scope">Playtest still broken</span>
+                    <strong>{pendingPlaytest.suggestion.title}</strong>
+                    <span>{pendingPlaytest.step.outcome}</span>
+                  </span>
+                </button>
+              </div>
+            )}
             {fromProject && !investigating ? (
               <div
                 className="suggestions-pane__actions suggestions-pane__directions"

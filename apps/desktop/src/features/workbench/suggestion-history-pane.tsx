@@ -187,7 +187,9 @@ function HistoryEvent({ entry }: { readonly entry: SuggestionHistoryEntry }) {
             {entry.type === "sent"
               ? entry.route === "separate"
                 ? "Sent to separate task"
-                : "Sent to agent"
+                : entry.route === "repair"
+                  ? "Repair sent to agent"
+                  : "Sent to agent"
               : entry.type === "queued"
                 ? "Queued"
                 : "Added to draft"}
@@ -205,6 +207,14 @@ function HistoryEvent({ entry }: { readonly entry: SuggestionHistoryEntry }) {
       break;
     case "smaller":
       content = <p>Asked for a smaller step</p>;
+      break;
+    case "playtest":
+      content = (
+        <p>
+          {entry.result === "works" ? "Playtest passed" : "Playtest still broken"} ·{" "}
+          {entry.step.outcome}
+        </p>
+      );
       break;
     case "back":
       content = <p>Returned to suggestions</p>;

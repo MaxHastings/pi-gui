@@ -218,6 +218,7 @@ export function parseCodeSuggestions(
   text: string,
   options: {
     readonly includeAvailability?: boolean;
+    readonly allowManualChecks?: boolean;
     readonly excludedTitles?: readonly string[];
   } = {},
 ): readonly CodeSuggestion[] {
@@ -241,9 +242,10 @@ export function parseCodeSuggestions(
     validEntry = true;
     if (titles.has(cleanTitle.toLowerCase())) continue;
     titles.add(cleanTitle.toLowerCase());
-    const availability = options.includeAvailability
-      ? SUGGESTION_AVAILABILITIES.find((candidate) => candidate === rawAvailability)
-      : undefined;
+    const availability =
+      options.includeAvailability || (options.allowManualChecks && rawAvailability === "try-now")
+        ? SUGGESTION_AVAILABILITIES.find((candidate) => candidate === rawAvailability)
+        : undefined;
     suggestions.push({
       title: cleanTitle,
       description: cleanDescription,

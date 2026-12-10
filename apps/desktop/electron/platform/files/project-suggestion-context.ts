@@ -1,4 +1,5 @@
 import type { SessionRunOutcome, SessionTranscriptMessage } from "@pi-gui/session-driver";
+import { PLAYTEST_REPAIR_INTRO } from "../../../contracts/code-suggestion";
 import type {
   ProjectSuggestionContext,
   ProjectSuggestionSource,
@@ -45,6 +46,7 @@ export async function buildProjectSuggestionContext(
         !/^(?:yes|yep|yeah|no|ok(?:ay)?|sure|thanks|continue|go ahead|go for it|do it|please do)[.!]?$/i.test(
           text.trim(),
         ) &&
+        !text.trim().startsWith(PLAYTEST_REPAIR_INTRO) &&
         !/^(Implement the agreed next step only\.|Investigate the agreed issue only\.|Complete this independent task in this checkout only\.)/.test(
           text.trim(),
         ),

@@ -52,6 +52,11 @@ export interface ProjectSuggestionContext extends ProjectSuggestionSource {
   readonly recentRequest?: string;
   readonly recentReply?: string;
   readonly recentFeedback?: string;
+  readonly playtestResults?: readonly {
+    readonly title: string;
+    readonly outcome: string;
+    readonly result: "works" | "still-broken";
+  }[];
   readonly lastRunOutcome?: "completed" | "stopped" | "failed" | "incomplete";
   readonly inProgressRequest?: string;
   readonly queuedRequests?: readonly string[];
@@ -143,7 +148,10 @@ export type CodeSuggestionPlanResult =
 
 export interface BuildCodeSuggestionRequest extends CodeSuggestionPlanRequest {
   readonly step: SuggestionBuildStep;
+  readonly repairPlaytestId?: string;
 }
+
+export const PLAYTEST_REPAIR_INTRO = "Repair the failed playtest.";
 
 export const SUGGESTION_DRAFT_INTRO = {
   project: "Explore this next step for the current project.",

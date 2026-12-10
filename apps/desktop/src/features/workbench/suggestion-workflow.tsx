@@ -6,6 +6,7 @@ import type {
   SuggestionBuildStep,
   SuggestionChoice,
 } from "../../../contracts/code-suggestion";
+import type { PlaytestResult } from "../../../contracts/suggestion-history";
 
 export function numberedChoice(event: KeyboardEvent, count: number): number | undefined {
   if (
@@ -35,6 +36,8 @@ function selectedChoices(decisions: readonly Decision[]): SuggestionChoice[] {
 
 export function SuggestionWorkflow({
   suggestion,
+  savedPlaytest,
+  onPlaytest,
   running,
   actionLabel = "Build this step",
   plan,
@@ -46,6 +49,8 @@ export function SuggestionWorkflow({
   onBack,
 }: {
   readonly suggestion: CodeSuggestionPlanRequest["suggestion"];
+  readonly savedPlaytest?: PlaytestResult;
+  readonly onPlaytest: (result: PlaytestResult) => Promise<void>;
   readonly running: boolean;
   readonly actionLabel?: string;
   readonly plan: (request: PlanRequest, prefetch?: true) => Promise<CodeSuggestionPlanResult>;
@@ -62,7 +67,11 @@ export function SuggestionWorkflow({
   const [decisions, setDecisions] = useState<readonly Decision[]>([]);
   const [editIndex, setEditIndex] = useState<number>();
   const editing = editIndex === undefined ? undefined : decisions[editIndex];
-  const [result, setResult] = useState<CodeSuggestionPlanResult>();
+  const [result, setResult] = useState<CodeSuggestionPlanResult | undefined>(
+    savedPlaytest && { state: "ready", step: savedPlaytest.step },
+  );
+  const [playtestId] = useState(() => savedPlaytest?.id ?? crypto.randomUUID());
+  const [failedPlaytest, setFailedPlaytest] = useState(Boolean(savedPlaytest));
   const [starting, setStarting] = useState(false);
   const [buildError, setBuildError] = useState<string>();
   const active = useRef(false);
@@ -101,7 +110,7 @@ export function SuggestionWorkflow({
   useEffect(() => {
     if (didStart.current) return;
     didStart.current = true;
-    next([]);
+    if (!savedPlaytest) next([]);
   });
 
   useEffect(() => {
@@ -134,27 +143,51 @@ export function SuggestionWorkflow({
     }
   }, [editing, result]);
 
-  function buildStep(step: SuggestionBuildStep) {
+  async function act(step: SuggestionBuildStep, playtest?: PlaytestResult["result"]) {
     if (busy.current) return;
     busy.current = true;
     setStarting(true);
     setBuildError(undefined);
-    const finish = (error: string | null) => {
-      busy.current = false;
-      if (!active.current) return;
-      if (error === null) {
-        onBuildStarted();
-        return;
+    try {
+      if (playtest) {
+        if (playtest === "works" || !failedPlaytest) {
+          await onPlaytest({
+            type: "playtest",
+            id: playtestId,
+            suggestion,
+            step,
+            result: playtest,
+          });
+        }
+        if (!active.current) return;
+        if (playtest === "works") {
+          onBuildStarted();
+          return;
+        }
+        setFailedPlaytest(true);
+        if (running) return;
       }
-      setStarting(false);
-      setBuildError(error);
-    };
-    run({ suggestion, choices: selectedChoices(decisions), step }).then(finish, (error: unknown) =>
-      finish(
-        error instanceof Error
-          ? error.message.replace(/^Error invoking remote method '[^']+': Error: /, "")
-          : "Couldn’t start this step. Check the current thread before retrying.",
-      ),
+      const error = await run({
+        suggestion,
+        choices: selectedChoices(decisions),
+        step,
+        ...(playtest === "still-broken" ? { repairPlaytestId: playtestId } : {}),
+      });
+      if (!active.current) return;
+      if (error === null) onBuildStarted();
+      else setBuildError(error);
+    } finally {
+      busy.current = false;
+      if (active.current) setStarting(false);
+    }
+  }
+
+  function showActionError(error: unknown) {
+    if (!active.current) return;
+    setBuildError(
+      error instanceof Error
+        ? error.message.replace(/^Error invoking remote method '[^']+': Error: /, "")
+        : "Couldn’t complete the action. Try again.",
     );
   }
 
@@ -231,22 +264,33 @@ export function SuggestionWorkflow({
               className="button button--primary"
               disabled={starting}
               onClick={() => {
-                if (availability === "try-now") onBuildStarted();
+                if (availability === "try-now") act(result.step, "works").catch(showActionError);
                 else if (saveForLater) onAddToDraft(selectedChoices(decisions), result);
-                else buildStep(result.step);
+                else act(result.step).catch(showActionError);
               }}
             >
               {starting
                 ? "Starting…"
                 : availability === "try-now"
-                  ? "Done"
+                  ? "Works"
                   : saveForLater
                     ? "Save for later"
                     : availability === "parallel"
                       ? "Run separately"
                       : actionLabel}
             </button>
-            {availability !== "try-now" ? (
+            {availability === "try-now" ? (
+              <button
+                type="button"
+                className="button button--secondary"
+                disabled={starting || (failedPlaytest && running)}
+                onClick={() => {
+                  act(result.step, "still-broken").catch(showActionError);
+                }}
+              >
+                {failedPlaytest ? "Fix this" : "Still broken"}
+              </button>
+            ) : (
               <button
                 type="button"
                 className="button button--secondary"
@@ -259,8 +303,11 @@ export function SuggestionWorkflow({
               >
                 Make it smaller
               </button>
-            ) : null}
+            )}
           </div>
+          {failedPlaytest && running ? (
+            <p role="status">Failure saved. You can start the repair when the current run ends.</p>
+          ) : null}
           {buildError ? <p role="alert">{buildError}</p> : null}
         </>
       ) : null}

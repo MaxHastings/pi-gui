@@ -1220,7 +1220,11 @@ function registerWorkspaceFileIpc(
     expectSuggestionInteraction,
     (input, { contents }) => {
       const target = windows.targetForSender(contents);
-      if (target?.sessionId !== input.sessionId) return;
+      if (target?.sessionId !== input.sessionId) {
+        if (input.event.type === "playtest")
+          throw new Error("Return to the thread for this playtest.");
+        return;
+      }
       return workspace.recordSuggestionHistory(target, [input.runId], input.event);
     },
   );
@@ -1295,6 +1299,10 @@ function registerWorkspaceFileIpc(
   const expectBuild = (raw: unknown) => ({
     ...expectPlanRun(raw),
     step: expectSuggestionBuildStep(expectRecord(raw, "suggestion build").step),
+    repairPlaytestId:
+      expectRecord(raw, "suggestion build").repairPlaytestId === undefined
+        ? undefined
+        : expectSuggestionRunId(expectRecord(raw, "suggestion build").repairPlaytestId),
   });
   handleSuggestion(desktopIpc.runSuggestionSeparately, expectBuild, (input, { contents }) => {
     const target = windows.targetForSender(contents);
@@ -1533,6 +1541,23 @@ function expectSuggestionInteraction(raw: unknown) {
   const value = expectRecord(input.event, "suggestion interaction event");
   let event: SuggestionInteraction;
   switch (value.type) {
+    case "playtest": {
+      const suggestion = expectSuggestionIdea(value.suggestion);
+      if (
+        suggestion.availability !== "try-now" ||
+        (value.result !== "works" && value.result !== "still-broken")
+      ) {
+        throw new Error("Invalid playtest result.");
+      }
+      event = {
+        type: value.type,
+        id: expectSuggestionRunId(value.id),
+        suggestion,
+        step: expectSuggestionBuildStep(value.step),
+        result: value.result,
+      };
+      break;
+    }
     case "picked":
       event = { type: value.type, suggestion: expectSuggestionIdea(value.suggestion) };
       break;

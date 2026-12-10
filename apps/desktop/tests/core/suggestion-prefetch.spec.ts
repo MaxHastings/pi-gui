@@ -218,7 +218,7 @@ test("prefetches the next step and each visible branch without recording unseen 
     await expect(page.getByTestId("timeline-working")).toBeVisible();
     finishPlan();
     await pane.getByRole("button", { name: answers[0]!, exact: true }).click();
-    await pane.getByRole("button", { name: "Done", exact: true }).click();
+    await pane.getByRole("button", { name: "Works", exact: true }).click();
     await expect(page.getByTestId("timeline-working")).toBeVisible();
 
     await page.getByRole("button", { name: "Next step", exact: true }).click();
@@ -251,6 +251,138 @@ test("prefetches the next step and each visible branch without recording unseen 
     ).toHaveLength(1);
   } finally {
     finishPlan();
+    finishWork();
+    try {
+      await app.close();
+    } finally {
+      await server.close();
+    }
+  }
+});
+
+test("keeps a failed manual check actionable while another run is active", async () => {
+  const title = "Check keyboard focus";
+  const step = {
+    outcome: "Closing the photo preview restores keyboard focus.",
+    work: "Open a preview from the photo grid, then press Escape.",
+    verify: "The photo that opened the preview has keyboard focus.",
+  };
+  const repairReply = "Restored focus to the originating photo.";
+  const activePrompt = "Work on album sorting.";
+  let finishWork = () => {};
+  const workFinished = new Promise<void>((resolve) => {
+    finishWork = resolve;
+  });
+  const server = await startScriptedOpenAiServer(({ messages }) => {
+    const content = messages.at(-1)?.content;
+    if (typeof content !== "string") return { text: "The photo grid is ready." };
+    if (content === activePrompt) return { text: "Sorting albums.", finishAfter: workFinished };
+    if (content.startsWith("Repair the failed playtest.")) return { text: repairReply };
+    if (content.startsWith('{"kind":"project"')) {
+      return {
+        text: JSON.stringify([{ title, description: step.outcome, availability: "try-now" }]),
+      };
+    }
+    if (content.startsWith('{"context":'))
+      return { text: JSON.stringify({ state: "ready", step }) };
+    return { text: "The photo grid is ready." };
+  });
+  const profile = await makeUserDataDir();
+  const agentDir = join(profile, "agent");
+  const workspace = await makeGitWorkspace("failed-playtest");
+  await seedAgentDir(agentDir);
+  await writeFile(
+    join(agentDir, "settings.json"),
+    JSON.stringify({ defaultProvider: "scripted", defaultModel: "scripted" }),
+  );
+  await writeFile(
+    join(agentDir, "models.json"),
+    JSON.stringify({
+      providers: {
+        scripted: {
+          baseUrl: server.baseUrl,
+          api: "openai-completions",
+          apiKey: "unused",
+          models: [{ id: "scripted" }],
+        },
+      },
+    }),
+  );
+  const app = await launchDesktop(profile, {
+    agentDir,
+    initialWorkspaces: [workspace],
+    testMode: "background",
+  });
+  try {
+    const page = await app.firstWindow();
+    await createNamedThread(page, "Test photo preview focus");
+    const composer = page.getByTestId("composer");
+    const nextStep = page.getByRole("button", { name: "Next step", exact: true });
+    const pane = page.getByRole("region", { name: "Suggestions" });
+    const repairRequests = () =>
+      server.requests.filter(({ messages }) => {
+        const last = messages.at(-1)?.content;
+        return typeof last === "string" && last.startsWith("Repair the failed playtest.");
+      });
+
+    await nextStep.click();
+    await expect(pane.getByText("Try now", { exact: true })).toBeVisible();
+    await pane.getByRole("button", { name: new RegExp(title) }).click();
+    await expect(pane.getByRole("button", { name: "Still broken", exact: true })).toBeVisible();
+    await pane.getByRole("button", { name: "Close suggestions" }).click();
+    await composer.fill(activePrompt);
+    await composer.press("Enter");
+    await expect(page.getByTestId("timeline-working")).toBeVisible();
+    await composer.fill("Keep this draft.");
+    await nextStep.click();
+    await pane.getByRole("button", { name: new RegExp(title) }).click();
+    await pane.getByRole("button", { name: "Still broken", exact: true }).click();
+    await expect(pane.getByRole("status")).toContainText("Failure saved");
+    await expect(pane.getByRole("button", { name: "Fix this" })).toBeDisabled();
+    expect(repairRequests()).toHaveLength(0);
+
+    await pane.getByRole("button", { name: "Close suggestions" }).click();
+    finishWork();
+    await expect(page.getByTestId("timeline-working")).toBeHidden();
+    await nextStep.click();
+    const savedCheck = pane.getByRole("button", {
+      name: /Playtest still broken.*Check keyboard focus/,
+    });
+    await savedCheck.click();
+    await expect(pane.getByRole("heading", { name: step.outcome })).toBeVisible();
+    await pane.getByRole("button", { name: "Fix this" }).click();
+    await expect(page.locator(".timeline-item--assistant").getByText(repairReply)).toBeVisible();
+    await expect(page.getByTestId("timeline-working")).toBeHidden();
+    await expect(composer).toHaveValue("Keep this draft.");
+    expect(repairRequests()).toHaveLength(1);
+    const repair = repairRequests()[0]!;
+    expect(repair.messages.at(-1)?.content).toContain(step.outcome);
+    expect(repair.messages.at(-1)?.content).toContain(step.verify);
+    expect(repair.messages.at(-1)?.content).toContain(
+      "reported that the expected behavior still fails",
+    );
+    expect(repair.messages.some(({ content }) => content === activePrompt)).toBe(false);
+
+    await nextStep.click();
+    await savedCheck.click();
+    await pane.getByRole("button", { name: "Works", exact: true }).click();
+    await expect(pane).toBeHidden();
+    await nextStep.click();
+    await expect(savedCheck).toHaveCount(0);
+    await expect
+      .poll(() =>
+        server.requests.some(({ messages }) => {
+          const text = messages.at(-1)?.content;
+          return (
+            typeof text === "string" &&
+            text.startsWith('{"kind":"project"') &&
+            text.includes('"result":"works"')
+          );
+        }),
+      )
+      .toBe(true);
+    expect(repairRequests()).toHaveLength(1);
+  } finally {
     finishWork();
     try {
       await app.close();
