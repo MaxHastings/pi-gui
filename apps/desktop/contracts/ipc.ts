@@ -249,6 +249,7 @@ export const desktopIpc = {
   getCodeSuggestion: "pi-gui:get-code-suggestion",
   planCodeSuggestion: "pi-gui:plan-code-suggestion",
   buildCodeSuggestion: "pi-gui:build-code-suggestion",
+  runSuggestionSeparately: "pi-gui:run-suggestion-separately",
   getSuggestionProjectGoal: "pi-gui:get-suggestion-project-goal",
   saveSuggestionProjectGoal: "pi-gui:save-suggestion-project-goal",
   readWorkspaceFile: "pi-gui:read-workspace-file",
@@ -962,6 +963,9 @@ export interface PiDesktopApi {
   buildCodeSuggestion(
     request: BuildCodeSuggestionRequest & { readonly runId: string },
   ): Promise<string | null>;
+  runSuggestionSeparately(
+    request: BuildCodeSuggestionRequest & { readonly runId: string },
+  ): Promise<WorkspaceSessionTarget>;
   getSuggestionProjectGoal(workspaceId: string): Promise<SuggestionProjectGoal>;
   saveSuggestionProjectGoal(input: SaveSuggestionProjectGoal): Promise<SuggestionProjectGoal>;
   findRustReferences(

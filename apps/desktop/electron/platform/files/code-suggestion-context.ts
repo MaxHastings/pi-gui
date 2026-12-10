@@ -1,5 +1,5 @@
 import {
-  CODE_SUGGESTION_SCOPES,
+  SUGGESTION_AVAILABILITIES,
   MAX_SUGGESTION_STEP_LENGTH,
   type CodeLocation,
   type CodeSuggestion,
@@ -8,7 +8,6 @@ import {
   type CodeSuggestionRequest,
   type CodeSuggestionPlanResult,
   type SuggestionChoice,
-  type CodeSuggestionScope,
   type MessageSuggestionContext,
   type MessageSuggestionSource,
 } from "../../../contracts/code-suggestion";
@@ -217,7 +216,10 @@ function parseModelJson(text: string): unknown {
 
 export function parseCodeSuggestions(
   text: string,
-  options: { readonly uniqueScopes?: boolean; readonly excludedTitles?: readonly string[] } = {},
+  options: {
+    readonly includeAvailability?: boolean;
+    readonly excludedTitles?: readonly string[];
+  } = {},
 ): readonly CodeSuggestion[] {
   const value = parseModelJson(text);
   if (value === null || (Array.isArray(value) && value.length === 0)) return [];
@@ -225,37 +227,34 @@ export function parseCodeSuggestions(
     throw new Error("The model returned invalid suggestions.");
   }
 
-  const byScope = new Map<CodeSuggestionScope, CodeSuggestion>();
   const suggestions: CodeSuggestion[] = [];
   let validEntry = false;
   const titles = new Set(options.excludedTitles?.map((title) => title.trim().toLowerCase()));
   for (const entry of value as unknown[]) {
     if (!entry || typeof entry !== "object") continue;
-    const { scope, title, description } = entry as Record<string, unknown>;
-    if (scope !== "small" && scope !== "medium" && scope !== "big") continue;
+    const { title, description, availability: rawAvailability } = entry as Record<string, unknown>;
     if (typeof title !== "string" || typeof description !== "string") continue;
     const cleanTitle = title.trim();
     const cleanDescription = description.trim();
     if (!cleanTitle || cleanTitle.length > 90 || !cleanDescription || cleanDescription.length > 320)
       continue;
     validEntry = true;
-    if (
-      titles.has(cleanTitle.toLowerCase()) ||
-      (options.uniqueScopes !== false && byScope.has(scope))
-    )
-      continue;
+    if (titles.has(cleanTitle.toLowerCase())) continue;
     titles.add(cleanTitle.toLowerCase());
-    const suggestion: CodeSuggestion = { scope, title: cleanTitle, description: cleanDescription };
-    suggestions.push(suggestion);
-    byScope.set(scope, suggestion);
-    if (suggestions.length === CODE_SUGGESTION_SCOPES.length) break;
+    const availability = options.includeAvailability
+      ? SUGGESTION_AVAILABILITIES.find((candidate) => candidate === rawAvailability)
+      : undefined;
+    suggestions.push({
+      title: cleanTitle,
+      description: cleanDescription,
+      ...(availability ? { availability } : {}),
+    });
+    if (suggestions.length === 3) break;
   }
   if (!validEntry) {
     throw new Error("The model returned invalid suggestions.");
   }
-  return options.uniqueScopes === false
-    ? suggestions
-    : CODE_SUGGESTION_SCOPES.flatMap((scope) => byScope.get(scope) ?? []);
+  return suggestions;
 }
 
 export function parseSuggestionPlan(

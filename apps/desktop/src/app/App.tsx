@@ -1066,7 +1066,6 @@ export default function App() {
             />
           ) : null}
         </Topbar>
-
         <StartupDiagnostics entries={snapshot.startupDiagnostics} />
 
         <>
@@ -1277,6 +1276,7 @@ export default function App() {
                   sessionId={selectedSession.id}
                   state={suggestions}
                   onOpenSource={workbench.openFile}
+                  onOpenThread={handleSelectSession}
                 />
               </div>
               {activeExtensionDialog ? (

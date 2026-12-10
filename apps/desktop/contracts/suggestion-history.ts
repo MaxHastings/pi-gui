@@ -14,7 +14,7 @@ export type SuggestionInteraction =
       readonly choice: SuggestionChoice;
       readonly previousAnswer?: string;
     }
-  | { readonly type: "back" }
+  | { readonly type: "back" | "smaller" }
   | { readonly type: "more"; readonly similarTo?: CodeSuggestion }
   | { readonly type: "closed" }
   | { readonly type: "drafted"; readonly text: string };
@@ -32,7 +32,11 @@ export type SuggestionHistoryEvent =
       readonly result: CodeSuggestionPlanResult;
     }
   | { readonly type: "queued"; readonly messageId: string; readonly text: string }
-  | { readonly type: "sent"; readonly route: "build" | "draft" | "queue"; readonly text: string }
+  | {
+      readonly type: "sent";
+      readonly route: "build" | "draft" | "queue" | "separate";
+      readonly text: string;
+    }
   | { readonly type: "queue-cancelled" | "queue-failed"; readonly messageId: string }
   | { readonly type: "draft-cleared" }
   | { readonly type: "build-failed"; readonly message: string };

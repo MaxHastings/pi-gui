@@ -99,7 +99,10 @@ export interface WorkspaceOwnerHost {
     sessionRef: SessionRef,
     text: string,
     attachments: readonly ComposerAttachment[],
-    options?: { readonly rollbackOptimisticMessageOnError?: boolean },
+    options?: {
+      readonly rollbackOptimisticMessageOnError?: boolean;
+      readonly onStarted?: () => void;
+    },
   ): Promise<void>;
 }
 
@@ -125,6 +128,11 @@ export interface WorkspaceOwner {
   createWorktree(input: CreateWorktreeInput): Promise<DesktopAppState>;
   removeWorktree(input: RemoveWorktreeInput): Promise<DesktopAppState>;
   startThread(input: StartThreadInput): Promise<DesktopAppState>;
+  startParallelThread(
+    input: StartThreadInput,
+    title: string,
+    onSettled: () => void,
+  ): Promise<SessionRef>;
   forkThread(input: ForkThreadInput): Promise<DesktopAppState>;
   reconcileWorktrees(): Promise<void>;
   syncAndListWorktrees(
@@ -148,6 +156,8 @@ export function createWorkspaceOwner(store: WorkspaceOwnerHost): WorkspaceOwner 
     createWorktree: (input) => worktree.createWorktree(store, input),
     removeWorktree: (input) => worktree.removeWorktree(store, input),
     startThread: (input) => worktree.startThread(store, input),
+    startParallelThread: (input, title, onSettled) =>
+      worktree.startParallelThread(store, input, title, onSettled),
     forkThread: (input) => worktree.forkThread(store, input),
     reconcileWorktrees: () => worktree.reconcileWorktrees(store),
     syncAndListWorktrees: (workspaces) => worktree.syncAndListWorktrees(store, workspaces),

@@ -15,21 +15,21 @@ import {
   type CodeSuggestion,
   type CodeSuggestionRequest,
   type CodeSuggestionResult,
-  type CodeSuggestionScope,
   type ProjectSuggestionSource,
   type SuggestionSource,
 } from "../../../contracts/code-suggestion";
 import type { SessionRef } from "@pi-gui/session-driver/types";
+import type { WorkspaceSessionTarget } from "../../../contracts/desktop-state";
 import type { TranscriptMessage } from "../../../contracts/timeline-types";
 import { SuggestionHistoryPane } from "./suggestion-history-pane";
 import type { PiDesktopApi } from "../../../contracts/ipc";
 import { numberedChoice, SuggestionWorkflow } from "./suggestion-workflow";
 
-const scopeLabels: Readonly<Record<CodeSuggestionScope, string>> = {
-  small: "Small",
-  medium: "Medium",
-  big: "Big",
-};
+const availabilityLabels = {
+  "try-now": "Try now",
+  parallel: "Can start now",
+  after: "After this run",
+} as const;
 
 export function useSuggestionsPane(
   threadKey: string,
@@ -123,11 +123,13 @@ export function SuggestionSurface({
   sessionId,
   state,
   onOpenSource,
+  onOpenThread,
 }: {
   readonly api: PiDesktopApi;
   readonly sessionId: string;
   readonly state: ReturnType<typeof useSuggestionsPane>;
   readonly onOpenSource: (source: CodeSuggestionRequest) => Promise<void>;
+  readonly onOpenThread: (target: WorkspaceSessionTarget) => void;
 }) {
   const { entry, close, addToDraft } = state;
   if (!entry) return null;
@@ -144,6 +146,7 @@ export function SuggestionSurface({
       onClose={close}
       onAddToDraft={addToDraft}
       onOpenSource={onOpenSource}
+      onOpenThread={onOpenThread}
       onProjectIntent={(intent) => state.open({ kind: "project", intent })}
     />
   );
@@ -157,6 +160,7 @@ export function SuggestionsPane({
   onClose,
   onAddToDraft,
   onOpenSource,
+  onOpenThread,
   onProjectIntent,
 }: {
   readonly api: PiDesktopApi;
@@ -166,6 +170,7 @@ export function SuggestionsPane({
   readonly onClose: () => void;
   readonly onAddToDraft: (text: string) => void;
   readonly onOpenSource: (source: CodeSuggestionRequest) => Promise<void>;
+  readonly onOpenThread: (target: WorkspaceSessionTarget) => void;
   readonly onProjectIntent: (intent: ProjectSuggestionSource["intent"]) => void;
 }) {
   const [result, setResult] = useState<CodeSuggestionResult>();
@@ -177,6 +182,7 @@ export function SuggestionsPane({
     }[]
   >([]);
   const [selected, setSelected] = useState<CodeSuggestion>();
+  const [separateThread, setSeparateThread] = useState<WorkspaceSessionTarget>();
   const [sourceError, setSourceError] = useState(false);
   const started = useRef(false);
   const warmedSet = useRef<CodeSuggestionResult | undefined>(undefined);
@@ -335,14 +341,38 @@ export function SuggestionsPane({
           )}
         </header>
         {sourceError ? <p role="alert">Couldn’t reopen the source file.</p> : null}
-        {selected ? (
+        {separateThread ? (
+          <>
+            <h1>Separate task started</h1>
+            <p>{selected?.title}</p>
+            <div className="suggestions-pane__actions">
+              <button
+                type="button"
+                className="button button--primary"
+                onClick={() => onOpenThread(separateThread)}
+              >
+                Open task
+              </button>
+              <button type="button" className="button button--secondary" onClick={close}>
+                Stay here
+              </button>
+            </div>
+          </>
+        ) : selected ? (
           <SuggestionWorkflow
             suggestion={selected}
             actionLabel={investigating ? "Investigate this issue" : undefined}
             plan={(request, prefetch) =>
               api.planCodeSuggestion({ ...request, source, sessionId, runId, prefetch })
             }
-            run={(request) => api.buildCodeSuggestion({ ...request, source, sessionId, runId })}
+            run={(request) => {
+              const input = { ...request, source, sessionId, runId };
+              if (selected.availability !== "parallel") return api.buildCodeSuggestion(input);
+              return api.runSuggestionSeparately(input).then((thread) => {
+                setSeparateThread(thread);
+                return null;
+              });
+            }}
             onAnswer={(choice, previousAnswer) => {
               track({ type: "answered", choice, previousAnswer });
             }}
@@ -350,7 +380,10 @@ export function SuggestionsPane({
               track({ type: "back" });
               setSelected(undefined);
             }}
-            onBuildStarted={onClose}
+            onMakeSmaller={() => track({ type: "smaller" })}
+            onBuildStarted={() => {
+              if (selected.availability !== "parallel") onClose();
+            }}
             onAddToDraft={(choices, plan) => {
               const origin = fromProject
                 ? investigating
@@ -384,7 +417,9 @@ export function SuggestionsPane({
                   : pivoting
                     ? "What else should we work on?"
                     : fromProject
-                      ? "What should you be able to do next?"
+                      ? context && "files" in context && context.inProgressRequest
+                        ? "What can you move forward?"
+                        : "What should you be able to do next?"
                       : "Suggestions"}
             </h1>
             {fromProject && !investigating ? (
@@ -451,9 +486,9 @@ export function SuggestionsPane({
                   >
                     <kbd aria-hidden="true">{index + 1}</kbd>
                     <span className="suggestions-pane__idea">
-                      {!fromProject && (
+                      {idea.availability && (
                         <span className="suggestions-pane__choice-scope">
-                          {scopeLabels[idea.scope]}
+                          {availabilityLabels[idea.availability]}
                         </span>
                       )}
                       <strong>{idea.title}</strong>
@@ -499,6 +534,12 @@ export function SuggestionsPane({
                         <pre>{context.recentRequest}</pre>
                       </>
                     )}
+                    {context.queuedRequests?.length ? (
+                      <>
+                        <p>Queued work</p>
+                        <pre>{context.queuedRequests.join("\n\n")}</pre>
+                      </>
+                    ) : null}
                     {context.inProgressRequest && (
                       <>
                         <p>Work in progress</p>

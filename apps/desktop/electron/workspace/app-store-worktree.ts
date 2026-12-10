@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { realpath } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import type { WorktreeCatalogEntry } from "@pi-gui/catalogs";
-import type { WorkspaceRef } from "@pi-gui/session-driver";
+import type { SessionRef, WorkspaceRef } from "@pi-gui/session-driver";
 import type {
   CreateWorktreeInput,
   DesktopAppState,
@@ -94,9 +94,32 @@ export async function removeWorktree(
   });
 }
 
+export async function startParallelThread(
+  store: WorkspaceOwnerHost,
+  input: StartThreadInput,
+  title: string,
+  onSettled: () => void,
+): Promise<SessionRef> {
+  let target: SessionRef | undefined;
+  const state = await startThread(store, input, {
+    title,
+    onStarted: (ref) => {
+      target = ref;
+    },
+    onSettled,
+  });
+  if (!target) throw new Error(state.lastError || "Pi couldn’t start the separate task.");
+  return target;
+}
+
 export async function startThread(
   store: WorkspaceOwnerHost,
   input: StartThreadInput,
+  background?: {
+    readonly title: string;
+    readonly onStarted: (ref: SessionRef) => void;
+    readonly onSettled: () => void;
+  },
 ): Promise<DesktopAppState> {
   await store.initialize();
   const rootWorkspace = store.workspaceRefFromState(input.rootWorkspaceId);
@@ -119,7 +142,7 @@ export async function startThread(
         rootWorkspace,
         undefined,
         undefined,
-        input.prompt,
+        background?.title ?? input.prompt,
       );
       const created = await store.worktreeManager.createWorktree(rootWorkspace, worktreeOptions);
       rollbackWorktree = () => rollbackCreatedWorktree(store, rootWorkspace, worktreeOptions);
@@ -147,7 +170,7 @@ export async function startThread(
       initialThinkingLevel = input.thinkingLevel ?? createOptions.initialThinkingLevel;
       session = await store.driver.createSession(targetWorkspace, {
         ...createOptions,
-        title: NEW_THREAD_PLACEHOLDER_TITLE,
+        title: background?.title ?? NEW_THREAD_PLACEHOLDER_TITLE,
         ...(initialModel ? { initialModel } : {}),
         ...(initialThinkingLevel ? { initialThinkingLevel } : {}),
         extensionFlagValues: extensionFlags.applied,
@@ -167,6 +190,37 @@ export async function startThread(
         ? undefined
         : { workspaceId: input.rootWorkspaceId, chosen: extensionFlags.chosen },
     );
+    if (background) {
+      const state = await store.refreshState({
+        clearLastError: true,
+        refreshWorktrees: true,
+        markSelectedSessionViewed: false,
+        publishSelectedTranscript: false,
+      });
+      await store.ensureSessionReady(session.ref);
+      // Resolve at send start. The agent keeps running in its own worktree.
+      return new Promise((resolve, reject) => {
+        let started = false;
+        store
+          .sendMessageToSession(session.ref, prompt, attachments, {
+            onStarted: () => {
+              started = true;
+              background.onStarted(session.ref);
+              resolve(state);
+            },
+          })
+          .then(
+            () => {
+              background.onSettled();
+              if (!started) reject(new Error("Pi didn’t start the separate task."));
+            },
+            (error: unknown) => {
+              background.onSettled();
+              if (!started) reject(error instanceof Error ? error : new Error(String(error)));
+            },
+          );
+      });
+    }
     const autoTitleAbortController = new AbortController();
     const pendingAutoTitle = {
       requestToken: randomUUID(),

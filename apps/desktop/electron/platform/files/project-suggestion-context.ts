@@ -26,6 +26,7 @@ export async function buildProjectSuggestionContext(
   messages: readonly SessionTranscriptMessage[],
   activeAssistantId?: string,
   isRunning = false,
+  queued: readonly string[] = [],
 ): Promise<ProjectSuggestionContext> {
   const recentReply = messages
     .filter(
@@ -74,6 +75,9 @@ export async function buildProjectSuggestionContext(
     ...(recentRequest ? { recentRequest: excerpt(recentRequest.text, 700) } : {}),
     ...(recentReply ? { recentReply: excerpt(recentReply.text, 1_400) } : {}),
     ...(inProgressRequest ? { inProgressRequest: excerpt(inProgressRequest.text, 700) } : {}),
+    ...(queued.length
+      ? { queuedRequests: queued.slice(0, 5).map((text) => excerpt(text, 320)) }
+      : {}),
     files: files.filter((file) => file !== undefined),
   };
 }

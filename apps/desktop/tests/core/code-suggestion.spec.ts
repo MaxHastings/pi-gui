@@ -104,6 +104,11 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     work: "Open the selected account in the existing account view.",
     verify: "Search for one account and open its details.",
   };
+  const narrowProjectStep = {
+    outcome: "See one account open from search",
+    work: "Wire the first matching account to the existing details view.",
+    verify: "Open the first result and check its account ID.",
+  };
   const cameraQuestion = "What would you like to see in the preview?";
   const cameraAnswer = "Show all four edges of the slab.";
   const cameraStep = {
@@ -168,13 +173,15 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
       if (content.includes('"kind":"project"')) {
         return {
           text: JSON.stringify(
-            content.includes('"investigate"') || content.includes(projectAnswer)
-              ? { state: "ready", step: projectStep }
-              : {
-                  state: "question",
-                  question: projectQuestion,
-                  options: [projectAnswer, "Open the account with an unresolved request."],
-                },
+            content.includes('"smallerThan"')
+              ? { state: "ready", step: narrowProjectStep }
+              : content.includes('"investigate"') || content.includes(projectAnswer)
+                ? { state: "ready", step: projectStep }
+                : {
+                    state: "question",
+                    question: projectQuestion,
+                    options: [projectAnswer, "Open the account with an unresolved request."],
+                  },
           ),
         };
       }
@@ -232,7 +239,7 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
         return { text: pythonResponses === 1 ? "invalid response" : "null" };
       return { text: JSON.stringify([small]) };
     }
-    return { text: JSON.stringify([big, small, medium]), finishAfter };
+    return { text: JSON.stringify([small, medium, big]), finishAfter };
   });
 
   let app: DesktopHarness | undefined;
@@ -375,7 +382,9 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     const instructions = request?.messages.find(({ role }) => role === "developer")?.content;
     expect(instructions).toContain("Return only a JSON array");
     expect(instructions).toContain("Lead each title with what someone can see, do, or verify");
-    expect(instructions).toContain("Omit any scope the excerpt doesn't support");
+    expect(instructions).toContain(
+      "Offer only an outcome the developer can try or verify in one focused step",
+    );
     expect(instructions).toContain("a quick check or reversible adjustment");
     expect(request?.toolNames).toEqual([]);
     await page.screenshot({ path: info.outputPath("suggestion.png") });
@@ -873,13 +882,21 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     await expect(projectPane.getByRole("heading", { name: projectQuestion })).toBeFocused();
     await projectPane.getByRole("button", { name: projectAnswer }).click();
     await expect(projectPane.getByRole("heading", { name: projectStep.outcome })).toBeFocused();
+    await projectPane.getByRole("button", { name: "Make it smaller" }).click();
+    await expect(
+      projectPane.getByRole("heading", { name: narrowProjectStep.outcome }),
+    ).toBeFocused();
+    const scopeRequest = server.requests.at(-1)?.messages.at(-1)?.content;
+    expect(scopeRequest).toContain(projectStep.work);
+    expect(scopeRequest).toContain(projectAnswer);
     await projectPane.getByRole("button", { name: "Build this step" }).click();
     await expect(projectPane).toHaveCount(0);
     await expect(projectDraft).toHaveValue("Keep my draft while the next step runs.");
     const projectBuild = server.requests.at(-1)?.messages.at(-1)?.content;
     expect(projectBuild).toContain(projectGoal);
     expect(projectBuild).toContain(projectAnswer);
-    expect(projectBuild).toContain(projectStep.verify);
+    expect(projectBuild).toContain(narrowProjectStep.verify);
+    expect(projectBuild).not.toContain(projectStep.work);
     await expect(restarted.getByTestId("timeline-working")).toHaveCount(0);
     await restarted.getByRole("button", { name: "Thread actions" }).click();
     await restarted.getByRole("button", { name: "Suggestion history" }).click();

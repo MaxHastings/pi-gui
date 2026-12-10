@@ -300,6 +300,7 @@ export class DesktopAppStore {
   private readonly attachmentStore: AttachmentStore;
   private readonly suggestionHistory: SuggestionHistory;
   private readonly nextStepPrefetch = new SuggestionPrefetch<CodeSuggestionResult>();
+  private readonly parallelSuggestionProjects = new Set<string>();
   private readonly questionPrefetch = new SuggestionPrefetch<CodeSuggestionPlanResult>();
   private readonly claimedSuggestionDrafts = new Set<string>();
   private readonly sessionState = new SessionStateMap();
@@ -1047,9 +1048,8 @@ export class DesktopAppStore {
         : undefined;
     if (!runId && !prefetchKey) return { state: "none" };
     const instructions = fromProject ? PROJECT_SUGGESTION_IDEAS_PROMPT : SUGGESTION_IDEAS_PROMPT;
-    const scope = !fromProject && !similarTo ? "Use at most one idea per scope." : "";
     const novelty = similarTo
-      ? "The developer chose More like this. Infer the outcome they care about from similarTo. Offer two or three distinct ways to make progress on that outcome, with concrete different first steps or tradeoffs. Do not repeat previously shown options. Options may have the same scope."
+      ? "The developer chose More like this. Infer the outcome they care about from similarTo. Offer two or three distinct ways to make progress on that outcome, with concrete different first steps or tradeoffs. Do not repeat previously shown options."
       : previous.length
         ? "The developer asked for fresh suggestions. Explore different directions from the earlier options where supported by the project and source. Do not repeat those ideas with new wording."
         : "";
@@ -1064,7 +1064,7 @@ export class DesktopAppStore {
           }),
           model,
           signal,
-          [instructions, scope, novelty].filter(Boolean).join(" "),
+          [instructions, novelty].filter(Boolean).join(" "),
         );
         if (signal.aborted) {
           return {
@@ -1084,7 +1084,11 @@ export class DesktopAppStore {
           };
         }
         const suggestions = parseCodeSuggestions(response, {
-          uniqueScopes: !fromProject && !similarTo,
+          includeAvailability:
+            fromProject &&
+            request.intent !== "investigate" &&
+            "files" in context &&
+            Boolean(context.inProgressRequest),
           excludedTitles: previous.map((idea) => idea.title),
         });
         return suggestions.length
@@ -1123,6 +1127,7 @@ export class DesktopAppStore {
       context,
       suggestion: request.suggestion,
       choices: request.choices,
+      ...(request.smallerThan ? { smallerThan: request.smallerThan } : {}),
     });
     const prefetchKey = JSON.stringify([sessionKey(target), workspace.path, model, payload]);
     const generate = async (): Promise<CodeSuggestionPlanResult> => {
@@ -1155,6 +1160,68 @@ export class DesktopAppStore {
     return finish(!signal.aborted && prepared ? prepared : await generate(), context);
   }
 
+  async runSuggestionSeparately(
+    target: SessionRef,
+    request: BuildCodeSuggestionRequest,
+    runId: string,
+  ): Promise<SessionRef> {
+    if (
+      target.sessionId !== request.sessionId ||
+      !isProjectSuggestionSource(request.source) ||
+      request.source.intent === "investigate" ||
+      request.suggestion.availability !== "parallel"
+    )
+      throw new Error("Select a next step that can run separately.");
+
+    const rootWorkspaceId = resolveRepoWorkspaceId(this.state.workspaces, target.workspaceId);
+    if (!rootWorkspaceId) throw new Error("This thread has no project checkout.");
+    const input = await this.prepareCodeSuggestion(target, request.source);
+    if (input.state === "unavailable") throw new Error(input.message);
+    if (this.parallelSuggestionProjects.has(rootWorkspaceId)) {
+      throw new Error("This project already has a separate next step in progress.");
+    }
+    const release = () => {
+      this.parallelSuggestionProjects.delete(rootWorkspaceId);
+    };
+    this.parallelSuggestionProjects.add(rootWorkspaceId);
+    const text = [
+      "Complete this independent task in this checkout only.",
+      ...("files" in input.context && input.context.inProgressRequest
+        ? [
+            `Parallel work to avoid (context only): ${JSON.stringify(input.context.inProgressRequest)}`,
+          ]
+        : []),
+      ...formatSuggestionStep(request.choices, request.step),
+      "Start from the committed baseline in this checkout. If the task overlaps active work or needs an uncommitted change, report the dependency and stop. Keep edits in this checkout and report how to review or verify the result.",
+    ].join("\n");
+    try {
+      const child = await this.workspaceOwner.startParallelThread(
+        {
+          rootWorkspaceId,
+          environment: "worktree",
+          prompt: text,
+          provider: input.model.provider,
+          modelId: input.model.modelId,
+        },
+        request.suggestion.title,
+        release,
+      );
+      await this.recordSuggestionHistory(target, [runId], {
+        type: "sent",
+        route: "separate",
+        text,
+      });
+      return child;
+    } catch (error) {
+      release();
+      await this.recordSuggestionHistory(target, [runId], {
+        type: "build-failed",
+        message: error instanceof Error ? error.message : String(error),
+      });
+      throw error;
+    }
+  }
+
   async buildCodeSuggestion(
     target: SessionRef,
     request: BuildCodeSuggestionRequest,
@@ -1163,6 +1230,7 @@ export class DesktopAppStore {
     if (target.sessionId !== request.sessionId) {
       return "Return to the original thread to build this step.";
     }
+    if (request.suggestion.availability) return "Use the action on this suggestion to continue.";
     if ("workspaceId" in request.source && target.workspaceId !== request.source.workspaceId) {
       return "Open the file in the current thread’s checkout to build this step.";
     }
@@ -1188,7 +1256,7 @@ export class DesktopAppStore {
             ? [`Project goal (context only): ${JSON.stringify(context.projectGoal)}`]
             : []),
       ...formatSuggestionStep(choices, step),
-      "Inspect the current code before editing, keep the change within this scope, and report what you verified.",
+      "Inspect the current code before editing and keep the change within this scope. If this requires a larger prerequisite, report it and propose a smaller verifiable step before expanding the work. Report what you verified.",
     ].join("\n");
     return new Promise((resolve) => {
       let started = false;
@@ -1271,6 +1339,9 @@ export class DesktopAppStore {
             ) ?? [],
             this.sessionState.activeAssistantMessageBySession.get(key),
             session.status === "running",
+            this.getQueuedComposerMessages(target)
+              .map(({ text }) => text)
+              .filter(Boolean),
           );
       return { workspace, model: { provider, modelId }, context };
     }

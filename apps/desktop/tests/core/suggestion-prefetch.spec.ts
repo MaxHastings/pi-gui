@@ -1,3 +1,5 @@
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
@@ -5,10 +7,12 @@ import {
   createNamedThread,
   launchDesktop,
   makeUserDataDir,
-  makeWorkspace,
+  makeGitWorkspace,
   seedAgentDir,
 } from "../helpers/electron-app";
 import { startScriptedOpenAiServer } from "../helpers/scripted-openai-server";
+
+const execFileAsync = promisify(execFile);
 
 test("prefetches the next step and each visible branch without recording unseen choices", async () => {
   const ideas = ["Show recent photos", "Organize albums", "Search by camera"].map((title) => ({
@@ -16,6 +20,13 @@ test("prefetches the next step and each visible branch without recording unseen 
     title,
     description: "Make the photo library easier to navigate.",
   }));
+  const suggestionsWhileWorking = [
+    { ...ideas[0]!, availability: "try-now" },
+    { ...ideas[1]!, availability: "parallel" },
+    { ...ideas[2]!, availability: "after" },
+  ];
+  const workerReply = "The separate album task is underway.";
+  const queuedPrompt = "Publish the photo import notes.";
   const answers = ["Last day", "Last week", "Last month"];
   const question = "Which photos should appear first?";
   const reply = "The photo library is ready to browse.";
@@ -29,7 +40,14 @@ test("prefetches the next step and each visible branch without recording unseen 
     if (typeof content !== "string") return { text: reply };
     if (content === workPrompt)
       return { text: "Working on the import filter.", finishAfter: finishWorkAfter };
-    if (content.startsWith('{"kind":"project"')) return { text: JSON.stringify(ideas) };
+    if (content.startsWith("Complete this independent task")) return { text: workerReply };
+    if (content.startsWith('{"kind":"project"')) {
+      return {
+        text: JSON.stringify(
+          content.includes('"inProgressRequest"') ? suggestionsWhileWorking : ideas,
+        ),
+      };
+    }
     if (content.startsWith('{"context":')) {
       const { suggestion, choices } = JSON.parse(content) as {
         suggestion: (typeof ideas)[number];
@@ -62,7 +80,7 @@ test("prefetches the next step and each visible branch without recording unseen 
 
   const profile = await makeUserDataDir();
   const agentDir = join(profile, "agent");
-  const workspace = await makeWorkspace("suggestion-prefetch");
+  const workspace = await makeGitWorkspace("suggestion-prefetch");
   await seedAgentDir(agentDir);
   await writeFile(
     join(agentDir, "settings.json"),
@@ -141,12 +159,57 @@ test("prefetches the next step and each visible branch without recording unseen 
     await composer.fill(workPrompt);
     await composer.press("Enter");
     await expect(page.getByTestId("timeline-working")).toBeVisible();
+    await expect(
+      page.locator(".timeline-item--assistant").getByText("Working on the import filter."),
+    ).toBeVisible();
+    await composer.fill(queuedPrompt);
+    await composer.press("Enter");
+    await expect(
+      page.getByTestId("queued-composer-message").filter({ hasText: queuedPrompt }),
+    ).toHaveCount(1);
     await page.getByRole("button", { name: "Next step", exact: true }).click();
     await expect(pane.getByRole("button", { name: /Show recent photos/ })).toBeVisible();
     await pane.getByText("Context used", { exact: true }).click();
     await expect(pane.getByText("Work in progress", { exact: true })).toBeVisible();
     expect(projectRequests().at(-1)).toContain(`"inProgressRequest":"${workPrompt}"`);
+    expect(projectRequests().at(-1)).toContain(queuedPrompt);
+    await expect(pane.getByText("Try now", { exact: true })).toBeVisible();
+    await expect(pane.getByText("Can start now", { exact: true })).toBeVisible();
+    await expect(pane.getByText("After this run", { exact: true })).toBeVisible();
+
+    await pane.getByRole("button", { name: /Show recent photos/ }).click();
+    await pane.getByRole("button", { name: answers[0]!, exact: true }).click();
+    await pane.getByRole("button", { name: "Done", exact: true }).click();
     await expect(page.getByTestId("timeline-working")).toBeVisible();
+
+    await page.getByRole("button", { name: "Next step", exact: true }).click();
+    await pane.getByRole("button", { name: /Search by camera/ }).click();
+    await pane.getByRole("button", { name: answers[0]!, exact: true }).click();
+    await pane.getByRole("button", { name: "Save for later", exact: true }).click();
+    await expect(composer).toHaveValue(/Search by camera/);
+
+    await page.getByRole("button", { name: "Next step", exact: true }).click();
+    await pane.getByRole("button", { name: /Organize albums/ }).click();
+    await pane.getByRole("button", { name: answers[1]!, exact: true }).click();
+    await pane.getByRole("button", { name: "Run separately", exact: true }).click();
+    await expect(pane.getByRole("heading", { name: "Separate task started" })).toBeVisible();
+    await expect(page.getByTestId("timeline-working")).toBeVisible();
+    await expect(composer).toHaveValue(/Search by camera/);
+    const worktrees = await execFileAsync("git", [
+      "-C",
+      workspace,
+      "worktree",
+      "list",
+      "--porcelain",
+    ]);
+    expect(worktrees.stdout.match(/^worktree /gm)).toHaveLength(2);
+    await pane.getByRole("button", { name: "Open task" }).click();
+    await expect(page.locator(".timeline-item--assistant").getByText(workerReply)).toBeVisible();
+    expect(
+      content().filter(
+        (value) => typeof value === "string" && value.startsWith("Complete this independent task"),
+      ),
+    ).toHaveLength(1);
   } finally {
     finishWork();
     try {

@@ -52,6 +52,7 @@ export interface ProjectSuggestionContext extends ProjectSuggestionSource {
   readonly recentRequest?: string;
   readonly recentReply?: string;
   readonly inProgressRequest?: string;
+  readonly queuedRequests?: readonly string[];
   readonly files: readonly { readonly path: string; readonly excerpt: string }[];
 }
 
@@ -74,12 +75,11 @@ export interface CodeSuggestionContext {
   readonly truncated?: true;
 }
 
-export const CODE_SUGGESTION_SCOPES = ["small", "medium", "big"] as const;
-
-export type CodeSuggestionScope = (typeof CODE_SUGGESTION_SCOPES)[number];
+export const SUGGESTION_AVAILABILITIES = ["try-now", "parallel", "after"] as const;
+export type SuggestionAvailability = (typeof SUGGESTION_AVAILABILITIES)[number];
 
 export interface CodeSuggestion {
-  readonly scope: CodeSuggestionScope;
+  readonly availability?: SuggestionAvailability;
   readonly title: string;
   readonly description: string;
 }
@@ -117,6 +117,7 @@ export interface CodeSuggestionPlanRequest {
   readonly source: SuggestionSource;
   readonly suggestion: CodeSuggestion;
   readonly choices: readonly SuggestionChoice[];
+  readonly smallerThan?: SuggestionBuildStep;
 }
 
 export const MAX_SUGGESTION_STEP_LENGTH = 240;

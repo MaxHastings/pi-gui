@@ -114,8 +114,8 @@ function HistoryEvent({ entry }: { readonly entry: SuggestionHistoryEntry }) {
           <strong>Suggestions</strong>
           {entry.result.state === "suggestion" ? (
             <ul>
-              {entry.result.suggestions.map(({ scope, title, description }) => (
-                <li key={`${scope}:${title}`}>
+              {entry.result.suggestions.map(({ title, description }) => (
+                <li key={title}>
                   <strong>{title}</strong> · {description}
                 </li>
               ))}
@@ -185,7 +185,9 @@ function HistoryEvent({ entry }: { readonly entry: SuggestionHistoryEntry }) {
         <>
           <strong>
             {entry.type === "sent"
-              ? "Sent to agent"
+              ? entry.route === "separate"
+                ? "Sent to separate task"
+                : "Sent to agent"
               : entry.type === "queued"
                 ? "Queued"
                 : "Added to draft"}
@@ -200,6 +202,9 @@ function HistoryEvent({ entry }: { readonly entry: SuggestionHistoryEntry }) {
           {entry.similarTo ? `More like · ${entry.similarTo.title}` : "Requested more suggestions"}
         </p>
       );
+      break;
+    case "smaller":
+      content = <p>Asked for a smaller step</p>;
       break;
     case "back":
       content = <p>Returned to suggestions</p>;

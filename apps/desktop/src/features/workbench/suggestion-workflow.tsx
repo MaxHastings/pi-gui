@@ -40,6 +40,7 @@ export function SuggestionWorkflow({
   run,
   onAddToDraft,
   onAnswer,
+  onMakeSmaller,
   onBuildStarted,
   onBack,
 }: {
@@ -52,6 +53,7 @@ export function SuggestionWorkflow({
     result: CodeSuggestionPlanResult | undefined,
   ) => void;
   readonly onAnswer: (choice: SuggestionChoice, previousAnswer?: string) => void;
+  readonly onMakeSmaller: () => void;
   readonly onBuildStarted: () => void;
   readonly onBack: () => void;
 }) {
@@ -71,6 +73,7 @@ export function SuggestionWorkflow({
   const didStart = useRef(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const busy = useRef(false);
+  const smallerThan = useRef<SuggestionBuildStep | undefined>(undefined);
   const warmedQuestion = useRef<Question | undefined>(undefined);
 
   function next(nextDecisions: readonly Decision[]) {
@@ -84,7 +87,11 @@ export function SuggestionWorkflow({
       busy.current = false;
       setResult(nextResult);
     };
-    plan({ suggestion, choices: selectedChoices(nextDecisions) }).then(finish, () =>
+    plan({
+      suggestion,
+      choices: selectedChoices(nextDecisions),
+      smallerThan: smallerThan.current,
+    }).then(finish, () =>
       finish({ state: "unavailable", message: "Couldn’t get the next step. Try again." }),
     );
   }
@@ -101,7 +108,11 @@ export function SuggestionWorkflow({
     const choices = selectedChoices(decisions);
     for (const answer of result.options) {
       plan(
-        { suggestion, choices: [...choices, { question: result.question, answer }] },
+        {
+          suggestion,
+          choices: [...choices, { question: result.question, answer }],
+          smallerThan: smallerThan.current,
+        },
         true,
       ).catch(() => {});
     }
@@ -136,11 +147,16 @@ export function SuggestionWorkflow({
       setStarting(false);
       setBuildError(error);
     };
-    run({ suggestion, choices: selectedChoices(decisions), step }).then(finish, () =>
-      finish("Couldn’t start this step. Check the current thread before retrying."),
+    run({ suggestion, choices: selectedChoices(decisions), step }).then(finish, (error: unknown) =>
+      finish(
+        error instanceof Error
+          ? error.message.replace(/^Error invoking remote method '[^']+': Error: /, "")
+          : "Couldn’t start this step. Check the current thread before retrying.",
+      ),
     );
   }
 
+  const availability = suggestion.availability;
   const question = editing ?? (result?.state === "question" ? result : undefined);
 
   function answer(current: Pick<Question, "question" | "options">, selected: string) {
@@ -199,15 +215,46 @@ export function SuggestionWorkflow({
           <p>
             <strong>Verify</strong> · {result.step.verify}
           </p>
+          {availability === "parallel" ? (
+            <p className="suggestions-pane__hint">
+              Runs in a separate checkout from the committed project.
+            </p>
+          ) : null}
           <div className="suggestions-pane__actions">
             <button
               type="button"
               className="button button--primary"
               disabled={starting}
-              onClick={() => buildStep(result.step)}
+              onClick={() => {
+                if (availability === "try-now") onBuildStarted();
+                else if (availability === "after") onAddToDraft(selectedChoices(decisions), result);
+                else buildStep(result.step);
+              }}
             >
-              {starting ? "Starting…" : actionLabel}
+              {starting
+                ? "Starting…"
+                : availability === "try-now"
+                  ? "Done"
+                  : availability === "after"
+                    ? "Save for later"
+                    : availability === "parallel"
+                      ? "Run separately"
+                      : actionLabel}
             </button>
+            {availability !== "try-now" ? (
+              <button
+                type="button"
+                className="button button--secondary"
+                disabled={starting}
+                onClick={() => {
+                  smallerThan.current = result.step;
+                  onMakeSmaller();
+                  next(decisions);
+                }}
+              >
+                Make it smaller
+              </button>
+            ) : null}
           </div>
           {buildError ? <p role="alert">{buildError}</p> : null}
         </>
@@ -276,14 +323,16 @@ export function SuggestionWorkflow({
             >
               Back to suggestions
             </button>
-            <button
-              type="button"
-              className="button button--secondary"
-              disabled={starting}
-              onClick={() => onAddToDraft(selectedChoices(decisions), result)}
-            >
-              Add to draft
-            </button>
+            {!availability && (
+              <button
+                type="button"
+                className="button button--secondary"
+                disabled={starting}
+                onClick={() => onAddToDraft(selectedChoices(decisions), result)}
+              >
+                Add to draft
+              </button>
+            )}
           </>
         )}
       </footer>

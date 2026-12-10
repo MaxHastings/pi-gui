@@ -18,7 +18,7 @@ import {
   type CustomProviderProbeResult,
 } from "../../contracts/ipc";
 import {
-  CODE_SUGGESTION_SCOPES,
+  SUGGESTION_AVAILABILITIES,
   MAX_PROJECT_GOAL_LENGTH,
   MAX_SUGGESTION_STEP_LENGTH,
   type CodeSuggestionPlanRequest,
@@ -113,6 +113,7 @@ type WorkspaceOwner = Pick<
   | "getCodeSuggestion"
   | "planCodeSuggestion"
   | "buildCodeSuggestion"
+  | "runSuggestionSeparately"
   | "getSuggestionProjectGoal"
   | "saveSuggestionProjectGoal"
 >;
@@ -1291,25 +1292,28 @@ function registerWorkspaceFileIpc(
       workspace.planCodeSuggestion(target, input, signal, input.prefetch ? undefined : input.runId),
     ),
   );
-  handleSuggestion(
-    desktopIpc.buildCodeSuggestion,
-    (raw) => ({
-      ...expectPlanRun(raw),
-      step: expectSuggestionBuildStep(expectRecord(raw, "suggestion build").step),
-    }),
-    async (input, { contents }) => {
-      const target = windows.targetForSender(contents);
-      if (!target || target.sessionId !== input.sessionId)
-        return "Return to the original thread to build this step.";
-      const message = await workspace.buildCodeSuggestion(target, input, input.runId);
-      if (message)
-        await workspace.recordSuggestionHistory(target, [input.runId], {
-          type: "build-failed",
-          message,
-        });
-      return message;
-    },
-  );
+  const expectBuild = (raw: unknown) => ({
+    ...expectPlanRun(raw),
+    step: expectSuggestionBuildStep(expectRecord(raw, "suggestion build").step),
+  });
+  handleSuggestion(desktopIpc.runSuggestionSeparately, expectBuild, (input, { contents }) => {
+    const target = windows.targetForSender(contents);
+    if (!target || target.sessionId !== input.sessionId)
+      throw new Error("Return to the original thread to start this task.");
+    return workspace.runSuggestionSeparately(target, input, input.runId);
+  });
+  handleSuggestion(desktopIpc.buildCodeSuggestion, expectBuild, async (input, { contents }) => {
+    const target = windows.targetForSender(contents);
+    if (!target || target.sessionId !== input.sessionId)
+      return "Return to the original thread to build this step.";
+    const message = await workspace.buildCodeSuggestion(target, input, input.runId);
+    if (message)
+      await workspace.recordSuggestionHistory(target, [input.runId], {
+        type: "build-failed",
+        message,
+      });
+    return message;
+  });
   mainFrameHandler(windows)(
     desktopIpc.findRustReferences,
     (raw) => {
@@ -1506,10 +1510,11 @@ function expectSuggestionRunId(raw: unknown): string {
 
 function expectSuggestionIdea(raw: unknown) {
   const idea = expectRecord(raw, "suggestion");
-  const scope = CODE_SUGGESTION_SCOPES.find((scope) => scope === idea.scope);
-  if (!scope) throw new Error("Invalid suggestion scope.");
+  const availability = SUGGESTION_AVAILABILITIES.find(
+    (candidate) => candidate === idea.availability,
+  );
   return {
-    scope,
+    ...(availability ? { availability } : {}),
     title: expectSuggestionText(idea.title, "title", 90),
     description: expectSuggestionText(idea.description, "description", 320),
   };
@@ -1554,6 +1559,7 @@ function expectSuggestionInteraction(raw: unknown) {
           value.similarTo === undefined ? undefined : expectSuggestionIdea(value.similarTo),
       };
       break;
+    case "smaller":
     case "back":
     case "closed":
       event = { type: value.type };
@@ -1578,6 +1584,9 @@ function expectSuggestionPlanRequest(raw: unknown): CodeSuggestionPlanRequest {
     source: expectSuggestionSource(input.source),
     suggestion: expectSuggestionIdea(input.suggestion),
     choices: (input.choices as unknown[]).map(expectSuggestionChoice),
+    ...(input.smallerThan === undefined
+      ? {}
+      : { smallerThan: expectSuggestionBuildStep(input.smallerThan) }),
   };
 }
 
