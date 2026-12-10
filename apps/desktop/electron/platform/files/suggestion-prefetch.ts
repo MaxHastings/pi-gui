@@ -24,12 +24,16 @@ export class SuggestionPrefetch<Result extends { readonly state: string }> {
     return promise;
   }
 
-  async take(key: string): Promise<Result | undefined> {
+  async get(key: string): Promise<Result | undefined> {
     const entry = this.entries.get(key);
     if (!entry) return undefined;
-    this.entries.delete(key);
-    if (entry.expiresAt <= Date.now()) return undefined;
+    if (entry.expiresAt <= Date.now()) {
+      this.entries.delete(key);
+      return undefined;
+    }
     const result = await entry.promise.catch(() => undefined);
-    return result?.state === "unavailable" ? undefined : result;
+    if (result && result.state !== "unavailable") return result;
+    if (this.entries.get(key) === entry) this.entries.delete(key);
+    return undefined;
   }
 }

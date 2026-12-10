@@ -1099,7 +1099,7 @@ export class DesktopAppStore {
       }
     };
     if (prefetchKey && !runId) return this.nextStepPrefetch.warm(prefetchKey, generate);
-    const prepared = prefetchKey ? await this.nextStepPrefetch.take(prefetchKey) : undefined;
+    const prepared = prefetchKey ? await this.nextStepPrefetch.get(prefetchKey) : undefined;
     return finish(!signal.aborted && prepared ? prepared : await generate());
   }
 
@@ -1156,7 +1156,7 @@ export class DesktopAppStore {
       }
     };
     if (!runId) return this.questionPrefetch.warm(prefetchKey, generate);
-    const prepared = await this.questionPrefetch.take(prefetchKey);
+    const prepared = await this.questionPrefetch.get(prefetchKey);
     return finish(!signal.aborted && prepared ? prepared : await generate(), context);
   }
 

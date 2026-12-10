@@ -146,6 +146,10 @@ test("prefetches the next step and each visible branch without recording unseen 
           (value) => typeof value === "string" && value.includes(`"answer":"${answer}"`),
         ),
       ).toBe(true);
+    await pane.getByRole("button", { name: "Back to suggestions" }).click();
+    await pane.getByRole("button", { name: /Show recent photos/ }).click();
+    await expect(pane.getByRole("heading", { name: question })).toBeVisible();
+    expect(planRequests()).toHaveLength(6);
     await pane.getByRole("button", { name: answers[1]!, exact: true }).click();
     await expect(
       pane.getByRole("heading", { name: "Show photos from the last week" }),
