@@ -5,6 +5,7 @@ import {
   type DragEvent,
   type KeyboardEvent,
   type RefObject,
+  type ReactNode,
 } from "react";
 import type { RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
 import type { ExtensionFlagValues } from "@pi-gui/session-driver";
@@ -225,8 +226,10 @@ export function NewThreadView({
               textareaTestId="new-thread-composer"
               textareaClassName="new-thread__textarea"
               textareaPlaceholder="Ask pi anything, use / for commands and skills"
-              footer={
+              footer={(dictationButton, dictationActive) => (
                 <NewThreadComposerFooter
+                  dictationButton={dictationButton}
+                  dictationActive={dictationActive}
                   runtime={runtime}
                   environment={environment}
                   provider={provider}
@@ -243,7 +246,7 @@ export function NewThreadView({
                   onAddAttachments={onAddAttachments}
                   onSubmit={onSubmit}
                 />
-              }
+              )}
             />
           </div>
         </div>
@@ -253,6 +256,8 @@ export function NewThreadView({
 }
 
 interface NewThreadComposerFooterProps {
+  readonly dictationButton: ReactNode;
+  readonly dictationActive: boolean;
   readonly runtime?: RuntimeSnapshot;
   readonly environment: NewThreadEnvironment;
   readonly provider: string | undefined;
@@ -271,6 +276,8 @@ interface NewThreadComposerFooterProps {
 }
 
 function NewThreadComposerFooter({
+  dictationButton,
+  dictationActive,
   runtime,
   environment,
   provider,
@@ -330,6 +337,7 @@ function NewThreadComposerFooter({
           </div>
 
           <div className="composer__actions">
+            {dictationButton}
             <input
               ref={fileInputRef}
               hidden
@@ -355,7 +363,7 @@ function NewThreadComposerFooter({
               aria-label="Start thread"
               className="button button--primary button--cta-icon"
               type="button"
-              disabled={!hasContent || modelOnboarding.requiresModelSelection}
+              disabled={dictationActive || !hasContent || modelOnboarding.requiresModelSelection}
               onClick={onSubmit}
             >
               <ArrowUpIcon />

@@ -211,7 +211,7 @@ export function ComposerPanel({
           annotationChip={
             <AnnotationChip annotations={annotations.list} onRemove={annotations.remove} />
           }
-          footer={
+          footer={(dictationButton, dictationActive) => (
             <div className="composer__footer">
               <div className="composer__footer-row">
                 <div className="composer__config">
@@ -230,6 +230,7 @@ export function ComposerPanel({
                   <ContextMeter usage={usage} />
                 </div>
                 <div className="composer__actions">
+                  {dictationButton}
                   <button
                     aria-label="Attach files"
                     className="icon-button composer__attach"
@@ -244,8 +245,9 @@ export function ComposerPanel({
                     data-testid="send"
                     type="button"
                     disabled={
-                      !primaryActionIsStop &&
-                      (!hasComposerInput || modelOnboarding.requiresModelSelection)
+                      dictationActive ||
+                      (!primaryActionIsStop &&
+                        (!hasComposerInput || modelOnboarding.requiresModelSelection))
                     }
                     onClick={onSubmit}
                   >
@@ -254,7 +256,7 @@ export function ComposerPanel({
                 </div>
               </div>
             </div>
-          }
+          )}
         />
       </div>
       {preparingTaskDraft ? (

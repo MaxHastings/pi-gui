@@ -18,6 +18,8 @@ import type {
 import { hasFilesInDataTransfer } from "./composer-attachments";
 import { ExtensionDock, type ExtensionDockModel } from "../extensions/extension-session-ui";
 import {
+  CloseIcon,
+  StopSquareIcon,
   ExtensionIcon,
   FileIcon,
   ModelIcon,
@@ -27,6 +29,7 @@ import {
   SparkIcon,
   StatusIcon,
 } from "../../ui/icons";
+import { useDictation } from "./hooks/use-dictation";
 import { ImageAttachmentThumb } from "./image-attachment-thumb";
 import { QueuedComposerMessages } from "./queued-composer-messages";
 
@@ -77,7 +80,7 @@ interface ComposerSurfaceProps {
   readonly extensionDockExpanded?: boolean;
   readonly onToggleExtensionDock?: () => void;
   readonly onDismissExtensionDock?: () => void;
-  readonly footer: ReactNode;
+  readonly footer: (dictationButton: ReactNode, dictationActive: boolean) => ReactNode;
   /** Transcript annotations waiting to go with the next message. */
   readonly annotationChip?: ReactNode;
 }
@@ -128,6 +131,7 @@ export function ComposerSurface({
   footer,
   annotationChip,
 }: ComposerSurfaceProps) {
+  const dictation = useDictation(composerDraft, setComposerDraft);
   const [isDragActive, setIsDragActive] = useState(false);
   const dragDepthRef = useRef(0);
 
@@ -175,6 +179,7 @@ export function ComposerSurface({
     <div
       className={`composer__surface ${isDragActive ? "composer__surface--drag-active" : ""}`}
       data-testid={`${textareaTestId}-surface`}
+      onKeyDownCapture={dictation.handleShortcut}
       onPaste={onComposerPaste}
       onDragEnter={handleDragEnter}
       onDragLeave={handleDragLeave}
@@ -384,16 +389,84 @@ export function ComposerSurface({
           className={textareaClassName}
           data-testid={textareaTestId}
           ref={composerRef}
-          value={composerDraft}
+          value={dictation.preview}
+          readOnly={dictation.phase !== null}
           onChange={(event) => {
             setComposerDraft(event.target.value);
           }}
-          onKeyDown={onComposerKeyDown}
+          onKeyDown={dictation.phase ? undefined : onComposerKeyDown}
           placeholder={textareaPlaceholder}
         />
-        <div className="composer__bar">{footer}</div>
+        {dictation.phase ? (
+          <div className="composer-dictation">
+            <button
+              aria-label="Cancel dictation"
+              className="icon-button"
+              onClick={dictation.cancel}
+              type="button"
+            >
+              <CloseIcon />
+            </button>
+            <span role="status">
+              {dictation.phase === "recording"
+                ? "Listening…"
+                : dictation.phase === "stopping"
+                  ? "Finishing…"
+                  : dictation.phase === "preparing"
+                    ? "Preparing speech model…"
+                    : "Starting microphone…"}
+            </span>
+            <div aria-hidden="true" className="composer-dictation__waveform">
+              {dictation.levels.map((level, index) => (
+                <span key={index} style={{ height: `${2 + level * 17}px` }} />
+              ))}
+            </div>
+          </div>
+        ) : null}
+        {dictation.error ? (
+          <p className="composer__hint" role="alert">
+            {dictation.error}
+          </p>
+        ) : null}
+        <div className="composer__bar">
+          {footer(
+            dictation.available ? (
+              <button
+                aria-label={dictation.phase ? "Stop dictation" : "Start dictation"}
+                aria-keyshortcuts="Meta+Shift+D"
+                aria-pressed={dictation.phase !== null}
+                className="icon-button composer-dictation__toggle"
+                disabled={dictation.phase !== null && dictation.phase !== "recording"}
+                onClick={dictation.toggle}
+                title={dictation.phase ? "Stop dictation (⇧⌘D)" : "Start dictation (⇧⌘D)"}
+                type="button"
+              >
+                {dictation.phase ? <StopSquareIcon /> : <MicrophoneIcon />}
+              </button>
+            ) : null,
+            dictation.phase !== null,
+          )}
+        </div>
       </div>
     </div>
+  );
+}
+
+function MicrophoneIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      width="16"
+      height="16"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.4"
+      strokeLinecap="round"
+    >
+      <rect x="5.5" y="1.5" width="5" height="8.5" rx="2.5" />
+      <path d="M3 7.5v.5a5 5 0 0 0 10 0v-.5M8 13v2" />
+    </svg>
   );
 }
 

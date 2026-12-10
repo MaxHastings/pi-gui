@@ -1,3 +1,4 @@
+import type { DictationEvent } from "./dictation";
 import type {
   ExtensionViewOpenFile,
   DesktopExtensionViewInfo,
@@ -108,6 +109,10 @@ export type NewMcpServerInput = { readonly name: string; readonly description?: 
 );
 
 export const desktopIpc = {
+  dictationAvailable: "pi-gui:dictation-available",
+  startDictation: "pi-gui:start-dictation",
+  endDictation: "pi-gui:end-dictation",
+  dictationEvent: "pi-gui:dictation-event",
   extensionViewOpenFile: "pi-gui:extension-view-open-file",
   listExtensionViews: "pi-gui:list-extension-views",
   openExtensionView: "pi-gui:open-extension-view",
@@ -722,6 +727,10 @@ export function isCloseFocusedSurfaceShortcut(input: {
 export const drawWindowControlsArgument = "--pi-draw-window-controls";
 
 export interface PiDesktopApi {
+  dictationAvailable(): Promise<boolean>;
+  startDictation(id: string): Promise<void>;
+  endDictation(id: string, keep: boolean): Promise<void>;
+  subscribeDictation(listener: (event: DictationEvent) => void): () => void;
   platform: NodeJS.Platform;
   /** True when the window has no native title bar and the app draws its own. */
   drawsWindowControls: boolean;

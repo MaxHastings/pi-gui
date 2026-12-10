@@ -10,20 +10,29 @@ const desktopDir = path.resolve(scriptDir, "..");
 const outputDir = path.join(desktopDir, "build", "native");
 const helpers = [
   {
+    flags: ["-parse-as-library"],
+    sourcePath: path.join(desktopDir, "resources", "dictation-helper.swift"),
+    outputPath: path.join(outputDir, "pi-gui-dictation-helper"),
+  },
+  {
     sourcePath: path.join(desktopDir, "resources", "notification-status-helper.swift"),
     outputPath: path.join(outputDir, "pi-gui-notification-status-helper"),
   },
 ];
 
 if (process.platform !== "darwin") {
-  console.log("Skipping notification status helper build outside macOS.");
+  console.log("Skipping native helper build outside macOS.");
   process.exit(0);
 }
 
 await mkdir(outputDir, { recursive: true });
 for (const helper of helpers) {
-  await execFileAsync("xcrun", ["swiftc", helper.sourcePath, "-O", "-o", helper.outputPath], {
-    cwd: desktopDir,
-  });
+  await execFileAsync(
+    "xcrun",
+    ["swiftc", ...(helper.flags ?? []), helper.sourcePath, "-O", "-o", helper.outputPath],
+    {
+      cwd: desktopDir,
+    },
+  );
   console.log(`Built native helper at ${helper.outputPath}`);
 }

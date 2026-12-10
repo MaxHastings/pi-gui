@@ -979,6 +979,45 @@
   width: 100%;
 }
 
+.composer-dictation {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  margin-top: 8px;
+  padding: 3px 10px 3px 3px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--muted-soft);
+  font-size: 12px;
+}
+
+.composer-dictation > span {
+  flex: none;
+}
+
+.composer-dictation__waveform {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex: 1;
+  gap: 3px;
+  height: 20px;
+  overflow: hidden;
+}
+
+.composer-dictation__waveform span {
+  flex: 1 0 2px;
+  max-width: 4px;
+  border-radius: 2px;
+  background: currentColor;
+}
+
+.composer-dictation__toggle[aria-pressed="true"] {
+  color: var(--accent);
+}
+
 .composer__footer {
   display: grid;
   gap: 8px;

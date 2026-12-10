@@ -48,9 +48,13 @@ mac:
     - target: zip
       arch: arm64
   darkModeSupport: true
+  extendInfo:
+    NSMicrophoneUsageDescription: pi-gui listens when you start dictation to turn your speech into a draft on this Mac.
   extraFiles:
     - from: build/native/pi-gui-notification-status-helper
       to: MacOS/pi-gui-notification-status-helper
+    - from: build/native/pi-gui-dictation-helper
+      to: MacOS/pi-gui-dictation-helper
 
 linux:
   category: Development

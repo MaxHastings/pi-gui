@@ -605,6 +605,14 @@ contextBridge.exposeInMainWorld("piApp", {
     ) as Promise<WorkspaceFilePreview>,
   revealWorkspaceFile: (workspaceId: string, filePath: string) =>
     ipcRenderer.invoke(desktopIpc.revealWorkspaceFile, workspaceId, filePath) as Promise<void>,
+  dictationAvailable: () => ipcRenderer.invoke(desktopIpc.dictationAvailable) as Promise<boolean>,
+  startDictation: (id: string) =>
+    ipcRenderer.invoke(desktopIpc.startDictation, id) as Promise<void>,
+  endDictation: (id: string, keep: boolean) =>
+    ipcRenderer.invoke(desktopIpc.endDictation, { id, keep }) as Promise<void>,
+  subscribeDictation: (
+    listener: (event: import("../contracts/dictation").DictationEvent) => void,
+  ) => subscribeIpc(desktopIpc.dictationEvent, listener),
   showFilePreviewMenu: (
     workspaceId: string,
     filePath: string,
