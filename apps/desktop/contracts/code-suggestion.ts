@@ -30,6 +30,7 @@ export function isMessageSuggestionSource(
 export interface MessageSuggestionContext {
   readonly kind: "message";
   readonly passage: string;
+  readonly role?: "user" | "assistant";
   readonly projectGoal?: string;
   readonly truncated?: true;
 }

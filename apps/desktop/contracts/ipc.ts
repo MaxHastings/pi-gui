@@ -1,3 +1,4 @@
+import type { SuggestionHistoryEntry, SuggestionInteraction } from "./suggestion-history";
 import type {
   BuildCodeSuggestionRequest,
   CodeSuggestionPlanRequest,
@@ -241,6 +242,9 @@ export const desktopIpc = {
   closeWindow: "pi-gui:close-window",
   listWorkspaceFiles: "pi-gui:list-workspace-files",
   findRustReferences: "pi-gui:find-rust-references",
+  suggestionHistory: "pi-gui:suggestion-history",
+  recordSuggestionInteraction: "pi-gui:record-suggestion-interaction",
+  clearSuggestionDraft: "pi-gui:clear-suggestion-draft",
   getCodeSuggestion: "pi-gui:get-code-suggestion",
   planCodeSuggestion: "pi-gui:plan-code-suggestion",
   buildCodeSuggestion: "pi-gui:build-code-suggestion",
@@ -936,9 +940,24 @@ export interface PiDesktopApi {
     options?: { readonly force?: boolean },
   ): Promise<string[]>;
   readWorkspaceFile(workspaceId: string, filePath: string): Promise<WorkspaceFilePreview>;
-  getCodeSuggestion(request: SuggestionSource): Promise<CodeSuggestionResult>;
-  planCodeSuggestion(request: CodeSuggestionPlanRequest): Promise<CodeSuggestionPlanResult>;
-  buildCodeSuggestion(request: BuildCodeSuggestionRequest): Promise<string | null>;
+  suggestionHistory(): Promise<readonly SuggestionHistoryEntry[]>;
+  recordSuggestionInteraction(input: {
+    readonly runId: string;
+    readonly sessionId: string;
+    readonly event: SuggestionInteraction;
+  }): Promise<void>;
+  clearSuggestionDraft(target: SessionRef): Promise<void>;
+  getCodeSuggestion(request: {
+    readonly runId: string;
+    readonly sessionId: string;
+    readonly source: SuggestionSource;
+  }): Promise<CodeSuggestionResult>;
+  planCodeSuggestion(
+    request: CodeSuggestionPlanRequest & { readonly runId: string },
+  ): Promise<CodeSuggestionPlanResult>;
+  buildCodeSuggestion(
+    request: BuildCodeSuggestionRequest & { readonly runId: string },
+  ): Promise<string | null>;
   getSuggestionProjectGoal(workspaceId: string): Promise<SuggestionProjectGoal>;
   saveSuggestionProjectGoal(input: SaveSuggestionProjectGoal): Promise<SuggestionProjectGoal>;
   findRustReferences(

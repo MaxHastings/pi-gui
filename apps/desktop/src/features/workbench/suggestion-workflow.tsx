@@ -38,6 +38,7 @@ export function SuggestionWorkflow({
   plan,
   run,
   onAddToDraft,
+  onAnswer,
   onBuildStarted,
   onBack,
 }: {
@@ -48,6 +49,7 @@ export function SuggestionWorkflow({
     choices: readonly SuggestionChoice[],
     result: CodeSuggestionPlanResult | undefined,
   ) => void;
+  readonly onAnswer: (choice: SuggestionChoice, previousAnswer?: string) => void;
   readonly onBuildStarted: () => void;
   readonly onBack: () => void;
 }) {
@@ -124,7 +126,12 @@ export function SuggestionWorkflow({
   const question = editing ?? (result?.state === "question" ? result : undefined);
 
   function answer(current: Pick<Question, "question" | "options">, selected: string) {
+    if (busy.current) return;
     const { question, options } = current;
+    onAnswer(
+      { question, answer: selected },
+      editIndex === undefined ? undefined : decisions[editIndex]?.answer,
+    );
     next([
       ...decisions.slice(0, editIndex ?? decisions.length),
       { question, options, answer: selected },

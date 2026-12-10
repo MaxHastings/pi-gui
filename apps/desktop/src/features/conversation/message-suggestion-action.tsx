@@ -15,6 +15,7 @@ export const MessageSuggestionActionContext = createContext<
 export function messageSuggestionComponents(
   messageId: string,
   open: (source: MessageSuggestionSource) => void,
+  offset: number,
 ): Components {
   function block<Tag extends "p" | "li" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6">(tag: Tag) {
     return function MessagePassage({
@@ -37,8 +38,8 @@ export function messageSuggestionComponents(
         open({
           kind: "message",
           messageId,
-          start,
-          end,
+          start: start + offset,
+          end: end + offset,
           ...(tag.startsWith("h") ? { includeFollowing: true } : {}),
         });
 

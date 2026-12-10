@@ -126,7 +126,7 @@ export function ConversationTimeline({
     return indices;
   }, [transcript]);
   return (
-    <MessageSuggestionActionContext.Provider value={running ? undefined : onSuggest}>
+    <MessageSuggestionActionContext.Provider value={onSuggest}>
       <ExtensionToolLabelsContext.Provider value={extensionToolLabels}>
         <div className="timeline-surface" ref={surfaceRef}>
           <div className="timeline-column">

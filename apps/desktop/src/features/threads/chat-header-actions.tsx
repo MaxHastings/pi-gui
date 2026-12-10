@@ -1,3 +1,4 @@
+import { SparkIcon } from "../../ui/icons";
 import type { SessionRecord } from "../../../contracts/desktop-state";
 import { ThreadActionsMenu } from "./thread-actions";
 import type { ThreadAction } from "./thread-actions";
@@ -9,6 +10,7 @@ interface ChatHeaderActionsProps {
   readonly runningLabel: string;
   readonly threadMenu: ThreadMenuState;
   readonly actions: readonly ThreadAction[] | undefined;
+  readonly onOpenSuggestionHistory: () => void;
 }
 
 /**
@@ -21,6 +23,7 @@ export function ChatHeaderActions({
   runningLabel,
   threadMenu,
   actions,
+  onOpenSuggestionHistory,
 }: ChatHeaderActionsProps) {
   return (
     <>
@@ -43,7 +46,21 @@ export function ChatHeaderActions({
           …
         </button>
         {threadMenu.openMenu?.surface === "header" && actions ? (
-          <ThreadActionsMenu actions={actions} className="chat-header__menu" />
+          <ThreadActionsMenu
+            actions={[
+              ...actions,
+              {
+                id: "suggestion-history",
+                title: "Suggestion history",
+                icon: <SparkIcon />,
+                run: () => {
+                  threadMenu.toggleHeaderMenu();
+                  onOpenSuggestionHistory();
+                },
+              },
+            ]}
+            className="chat-header__menu"
+          />
         ) : null}
       </div>
     </>

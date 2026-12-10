@@ -23,7 +23,8 @@ export type ThreadActionId =
   | "restore-thread"
   | "mark-read"
   | "scheduled-task"
-  | "copy-session-id";
+  | "copy-session-id"
+  | "suggestion-history";
 
 export interface ThreadAction {
   readonly id: ThreadActionId;

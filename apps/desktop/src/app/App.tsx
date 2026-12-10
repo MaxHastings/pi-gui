@@ -24,7 +24,7 @@ import { ComposerPanel } from "../features/conversation/composer-panel";
 import { DiffPanel } from "../features/workbench/diff-panel";
 import type { DiffPanelFileRequest } from "../features/workbench/diff-panel-types";
 import { FileWorkbench } from "../features/workbench/file-workbench";
-import { SuggestionsPane, useSuggestionsPane } from "../features/workbench/suggestions-pane";
+import { SuggestionSurface, useSuggestionsPane } from "../features/workbench/suggestions-pane";
 import { SchemaSkewNotice, StartupDiagnostics } from "./desktop-notices";
 import { useWorkbench } from "../features/workbench/use-workbench";
 import {
@@ -402,6 +402,12 @@ export default function App() {
     sidePanelAvailable ? selectedSessionKey : "",
     setComposerDraft,
     focusComposer,
+    {
+      api,
+      target: workbenchTarget,
+      editingQueuedMessageId,
+      readText: () => composerDraftRef.current,
+    },
   );
   const handleViewFileInDiff = useCallback((path: string) => {
     const workspace = selectedWorkspaceRef.current;
@@ -1054,6 +1060,7 @@ export default function App() {
               runningLabel={runningLabel}
               session={selectedSession}
               threadMenu={threadMenu}
+              onOpenSuggestionHistory={suggestions.openHistory}
             />
           ) : null}
         </Topbar>
@@ -1140,17 +1147,12 @@ export default function App() {
             )
           ) : selectedWorkspace && selectedSession ? (
             <>
-              {suggestions.entry && (
-                <SuggestionsPane
-                  key={suggestions.entry.key}
-                  api={api}
-                  sessionId={selectedSession.id}
-                  source={suggestions.entry.source}
-                  onClose={suggestions.close}
-                  onAddToDraft={suggestions.addToDraft}
-                  onOpenSource={workbench.openFile}
-                />
-              )}
+              <SuggestionSurface
+                api={api}
+                sessionId={selectedSession.id}
+                state={suggestions}
+                onOpenSource={workbench.openFile}
+              />
               <div className="thread-surface" inert={Boolean(suggestions.entry)}>
                 <section className="canvas canvas--thread">
                   <div className="conversation conversation--thread">
@@ -1246,7 +1248,7 @@ export default function App() {
                   }
                   selectedSlashOption={slashMenu.selectedSlashOption}
                   slashOptionEmptyState={slashMenu.slashOptionEmptyState}
-                  setComposerDraft={setComposerDraft}
+                  setComposerDraft={suggestions.updateDraft}
                   showSlashOptionMenu={slashMenu.showSlashOptionMenu}
                   showSlashMenu={slashMenu.showSlashMenu}
                   slashOptions={slashMenu.slashOptions}

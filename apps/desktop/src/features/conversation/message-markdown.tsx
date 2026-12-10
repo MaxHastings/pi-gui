@@ -63,11 +63,13 @@ export const MessageMarkdown = memo(function MessageMarkdown({
   onOpenWorkspaceFileLine,
   annotationRoot = false,
   suggestionMessageId,
+  suggestionOffset = 0,
 }: {
   readonly text: string;
   /** Marks this text as what transcript annotations anchor to. */
   readonly annotationRoot?: boolean;
   readonly suggestionMessageId?: string;
+  readonly suggestionOffset?: number;
   readonly workspacePath?: string;
   readonly onOpenWorkspaceFileLine?: (target: WorkspaceFileLine) => void;
 }) {
@@ -77,9 +79,12 @@ export const MessageMarkdown = memo(function MessageMarkdown({
       ? markdownComponents(onOpenWorkspaceFileLine)
       : PLAIN_MARKDOWN_COMPONENTS;
     return openSuggestions && suggestionMessageId
-      ? { ...base, ...messageSuggestionComponents(suggestionMessageId, openSuggestions) }
+      ? {
+          ...base,
+          ...messageSuggestionComponents(suggestionMessageId, openSuggestions, suggestionOffset),
+        }
       : base;
-  }, [onOpenWorkspaceFileLine, openSuggestions, suggestionMessageId]);
+  }, [onOpenWorkspaceFileLine, openSuggestions, suggestionMessageId, suggestionOffset]);
   const remarkPlugins = useMemo(
     () =>
       onOpenWorkspaceFileLine

@@ -1,9 +1,12 @@
+import { SuggestionHistory } from "../platform/files/suggestion-history";
+import type { SuggestionHistoryEvent } from "../../contracts/suggestion-history";
 import { formatSuggestionStep, isMessageSuggestionSource } from "../../contracts/code-suggestion";
 import type {
   BuildCodeSuggestionRequest,
   CodeSuggestionPlanRequest,
   CodeSuggestionPlanResult,
   SuggestionSource,
+  SuggestionContext,
   CodeSuggestionResult,
   SaveSuggestionProjectGoal,
 } from "../../contracts/code-suggestion";
@@ -52,6 +55,7 @@ import type {
   SessionQueuedMessage,
   SessionRef,
   SessionSnapshot,
+  SessionTranscriptItem,
   WorkspaceRef,
 } from "@pi-gui/session-driver";
 import type {
@@ -284,6 +288,8 @@ export class DesktopAppStore {
   private readonly scheduledTasksFilePath: string;
   private scheduledTasksWritable = false;
   private readonly attachmentStore: AttachmentStore;
+  private readonly suggestionHistory: SuggestionHistory;
+  private readonly claimedSuggestionDrafts = new Set<string>();
   private readonly sessionState = new SessionStateMap();
   private readonly taskWorkbenchTemplatesBySession = new Map<string, TaskWorkbenchTemplate>();
   private readonly runtimeByWorkspace = new Map<string, RuntimeSnapshot>();
@@ -345,11 +351,24 @@ export class DesktopAppStore {
     this.uiStateFilePath = join(options.userDataDir, "ui-state.json");
     this.scheduledTasksFilePath = join(options.userDataDir, "scheduled-tasks.json");
     this.attachmentStore = new AttachmentStore(options.userDataDir);
+    this.suggestionHistory = new SuggestionHistory(options.userDataDir);
     this.initialWorkspacePaths = options.initialWorkspacePaths;
     this.getWindow = options.getWindow ?? (() => null);
     this.shouldKeepSessionDialogs = options.shouldKeepSessionDialogs ?? (() => false);
 
     this.conversationOwner = createConversationOwner({
+      claimSuggestionDrafts: async (target) => {
+        const pending = await this.pendingSuggestionDrafts(target);
+        const runs = pending.filter((id) => !this.claimedSuggestionDrafts.has(id));
+        runs.forEach((id) => this.claimedSuggestionDrafts.add(id));
+        return runs;
+      },
+      releaseSuggestionDrafts: (ids) =>
+        ids.forEach((id) => this.claimedSuggestionDrafts.delete(id)),
+      recordSuggestionHistory: (target, runIds, event) =>
+        this.recordSuggestionHistory(target, runIds, event),
+      suggestionQueuedRuns: (target, messageId) =>
+        this.suggestionHistory.queuedRuns(target, messageId).catch(() => []),
       driver: this.driver,
       conversationState: {
         activeAssistantMessageBySession: this.sessionState.activeAssistantMessageBySession,
@@ -954,13 +973,44 @@ export class DesktopAppStore {
     return path;
   }
 
+  getSuggestionHistory(target: SessionRef) {
+    return this.suggestionHistory.read(target);
+  }
+
+  async recordSuggestionHistory(
+    target: SessionRef,
+    runIds: readonly string[],
+    event: SuggestionHistoryEvent,
+  ) {
+    await this.suggestionHistory.record(target, runIds, event).catch((error: unknown) => {
+      console.warn("[suggestion history] Could not record event", error);
+    });
+  }
+
+  private pendingSuggestionDrafts(target: SessionRef) {
+    return this.suggestionHistory.pendingDrafts(target).catch(() => []);
+  }
+
+  async clearSuggestionDraft(target: SessionRef) {
+    await this.suggestionHistory.clearDrafts(target);
+  }
+
   async getCodeSuggestion(
     target: SessionRef,
     request: SuggestionSource,
     signal: AbortSignal,
+    runId: string,
   ): Promise<CodeSuggestionResult> {
+    const finish = async (result: CodeSuggestionResult) => {
+      await this.recordSuggestionHistory(target, [runId], {
+        type: "ideas",
+        source: request,
+        result,
+      });
+      return result;
+    };
     const input = await this.prepareCodeSuggestion(target, request);
-    if (input.state === "unavailable") return input;
+    if (input.state === "unavailable") return finish(input);
     const { workspace, model, context } = input;
     try {
       const response = await this.driver.generateCodeSuggestion(
@@ -971,23 +1021,31 @@ export class DesktopAppStore {
         SUGGESTION_IDEAS_PROMPT,
       );
       if (signal.aborted) {
-        return {
+        return finish({
+          context,
           state: "unavailable",
           message: "The selected model didn’t finish the suggestion within 90 seconds.",
-        };
+        });
       }
       if (response === null) {
-        return {
+        return finish({
+          context,
           state: "unavailable",
           message: "The selected model is unavailable. Check your provider settings.",
-        };
+        });
       }
       const suggestions = parseCodeSuggestions(response);
-      return suggestions.length
-        ? { state: "suggestion", suggestions, context }
-        : { state: "none", context };
+      return finish(
+        suggestions.length
+          ? { state: "suggestion", suggestions, context }
+          : { state: "none", context },
+      );
     } catch {
-      return { state: "unavailable", message: "Couldn’t get a suggestion. Try again." };
+      return finish({
+        state: "unavailable",
+        context,
+        message: "Couldn’t get a suggestion. Try again.",
+      });
     }
   }
 
@@ -995,7 +1053,12 @@ export class DesktopAppStore {
     target: SessionRef,
     request: CodeSuggestionPlanRequest,
     signal: AbortSignal,
+    runId: string,
   ): Promise<CodeSuggestionPlanResult> {
+    const finish = async (result: CodeSuggestionPlanResult, context?: SuggestionContext) => {
+      await this.recordSuggestionHistory(target, [runId], { type: "plan", context, result });
+      return result;
+    };
     if (target.sessionId !== request.sessionId) {
       return {
         state: "unavailable",
@@ -1003,7 +1066,7 @@ export class DesktopAppStore {
       };
     }
     const input = await this.prepareCodeSuggestion(target, request.source);
-    if (input.state === "unavailable") return input;
+    if (input.state === "unavailable") return finish(input);
     const { workspace, model, context } = input;
     try {
       const response = await this.driver.generateCodeSuggestion(
@@ -1014,25 +1077,35 @@ export class DesktopAppStore {
         SUGGESTION_PLANNING_PROMPT,
       );
       if (signal.aborted) {
-        return { state: "unavailable", message: "The next step timed out. Try again." };
+        return finish(
+          { state: "unavailable", message: "The next step timed out. Try again." },
+          context,
+        );
       }
       if (response === null) {
-        return { state: "unavailable", message: "The selected model is unavailable." };
+        return finish(
+          { state: "unavailable", message: "The selected model is unavailable." },
+          context,
+        );
       }
-      return parseSuggestionPlan(response, request.choices);
+      return finish(parseSuggestionPlan(response, request.choices), context);
     } catch {
-      return {
-        state: "unavailable",
-        message: signal.aborted
-          ? "The next step timed out. Try again."
-          : "Couldn’t get the next step. Try again.",
-      };
+      return finish(
+        {
+          state: "unavailable",
+          message: signal.aborted
+            ? "The next step timed out. Try again."
+            : "Couldn’t get the next step. Try again.",
+        },
+        context,
+      );
     }
   }
 
   async buildCodeSuggestion(
     target: SessionRef,
     request: BuildCodeSuggestionRequest,
+    runId: string,
   ): Promise<string | null> {
     if (target.sessionId !== request.sessionId) {
       return "Return to the original thread to build this step.";
@@ -1053,21 +1126,36 @@ export class DesktopAppStore {
     const text = [
       "Implement the agreed next step only.",
       "passage" in context
-        ? `Reference passage from your earlier reply (context only): ${JSON.stringify(context.passage)}`
+        ? `Reference passage from ${context.role === "user" ? "my earlier message" : "your earlier reply"} (context only): ${JSON.stringify(context.passage)}`
         : `Starting point: ${context.anchor.path}:${context.anchor.line}`,
       ...formatSuggestionStep(choices, step),
       "Inspect the current code before editing, keep the change within this scope, and report what you verified.",
     ].join("\n");
     return new Promise((resolve) => {
+      let started = false;
       this.conversationOwner
         .sendMessageToSession(target, text, [], {
           preserveComposer: true,
-          onStarted: () => resolve(null),
+          onStarted: () => {
+            started = true;
+            void this.recordSuggestionHistory(target, [runId], {
+              type: "sent",
+              route: "build",
+              text,
+            }).then(
+              () => resolve(null),
+              () => resolve(null),
+            );
+          },
         })
         .then(
-          () => resolve("Pi didn’t start a run for this step."),
-          (error: unknown) =>
-            resolve(error instanceof Error ? error.message : "Couldn’t start this step."),
+          () => {
+            if (!started) resolve("Pi didn’t start a run for this step.");
+          },
+          (error: unknown) => {
+            if (!started)
+              resolve(error instanceof Error ? error.message : "Couldn’t start this step.");
+          },
         );
     });
   }
@@ -1105,30 +1193,34 @@ export class DesktopAppStore {
     );
     if (fromMessage) {
       const key = sessionKey(target);
-      const message = this.sessionState.transcriptCache
-        .get(key)
-        ?.find(
+      const lookup = (items: readonly (TranscriptMessage | SessionTranscriptItem)[] | undefined) =>
+        items?.find(
           (item) =>
             item.kind === "message" &&
-            item.role === "assistant" &&
+            (item.role === "assistant" || item.role === "user") &&
             (item.id === request.messageId || item.sourceMessageId === request.messageId),
         );
+      const message =
+        lookup(this.sessionState.transcriptCache.get(key)) ??
+        lookup(await this.driver.getTranscript(target).catch(() => []));
       if (
         message?.kind === "message" &&
         this.sessionState.activeAssistantMessageBySession.get(key) === message.id
       ) {
         return { state: "unavailable" as const, message: "Wait for this reply to finish." };
       }
+      const role = message?.kind === "message" ? message.role : undefined;
       const context =
         message?.kind === "message"
           ? buildMessageSuggestionContext(message.text, request, projectGoal)
           : null;
-      if (!context)
+      if (!context || (role !== "user" && role !== "assistant")) {
         return {
           state: "unavailable" as const,
-          message: "This reply passage is no longer available. Select it again.",
+          message: "This message passage is no longer available. Select it again.",
         };
-      return { workspace, model: { provider, modelId }, context };
+      }
+      return { workspace, model: { provider, modelId }, context: { ...context, role } };
     }
     const context = await buildCodeSuggestionContext(workspace.path, request, projectGoal).catch(
       () => null,
@@ -3720,6 +3812,16 @@ export class DesktopAppStore {
         }
       }
 
+      if (event.type === "queuedMessageStarted") {
+        const runs = await this.suggestionHistory
+          .queuedRuns(event.sessionRef, event.message.id)
+          .catch(() => []);
+        await this.recordSuggestionHistory(event.sessionRef, runs, {
+          type: "sent",
+          route: "queue",
+          text: event.message.text,
+        });
+      }
       switch (event.type) {
         case "assistantDelta":
           appendAssistantDelta(

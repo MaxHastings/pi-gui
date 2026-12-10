@@ -209,7 +209,14 @@ function TimelineMessage({
               </div>
             ) : null}
             {annotated ? <SentAnnotations annotations={annotated.annotations} /> : null}
-            {annotated && !body.trim() ? null : <MessageMarkdown annotationRoot text={body} />}
+            {annotated && !body.trim() ? null : (
+              <MessageMarkdown
+                annotationRoot
+                text={body}
+                suggestionMessageId={item.sourceMessageId ?? item.id}
+                suggestionOffset={item.text.length - body.length}
+              />
+            )}
           </div>
           {copyText.trim() ? (
             <div className="timeline-item__actions">

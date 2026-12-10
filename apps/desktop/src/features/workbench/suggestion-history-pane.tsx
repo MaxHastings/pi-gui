@@ -1,0 +1,203 @@
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { isMessageSuggestionSource } from "../../../contracts/code-suggestion";
+import type { PiDesktopApi } from "../../../contracts/ipc";
+import type { SuggestionHistoryEntry } from "../../../contracts/suggestion-history";
+
+export function SuggestionHistoryPane({
+  api,
+  onBack,
+}: {
+  readonly api: PiDesktopApi;
+  readonly onBack: () => void;
+}) {
+  const [result, setResult] = useState<readonly SuggestionHistoryEntry[] | "error">();
+  const title = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    title.current?.focus();
+    let active = true;
+    void api.suggestionHistory().then(
+      (entries) => {
+        if (active) setResult(entries);
+      },
+      () => {
+        if (active) setResult("error");
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [api]);
+
+  const runs = new Map<string, SuggestionHistoryEntry[]>();
+  if (result && result !== "error") {
+    for (const entry of result) {
+      const entries = runs.get(entry.runId);
+      if (entries) entries.push(entry);
+      else runs.set(entry.runId, [entry]);
+    }
+  }
+
+  return (
+    <section
+      aria-label="Suggestion history"
+      className="suggestions-pane"
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && !event.defaultPrevented) {
+          event.preventDefault();
+          onBack();
+        }
+      }}
+    >
+      <div className="suggestions-pane__content">
+        <header className="suggestions-pane__header">
+          <button type="button" className="button button--secondary" onClick={onBack}>
+            Back to thread
+          </button>
+          <span className="suggestions-pane__hint">Stored on this device</span>
+        </header>
+        <h1 ref={title} tabIndex={-1}>
+          Suggestion history
+        </h1>
+        {!result ? <p role="status">Loading history…</p> : null}
+        {result === "error" ? <p role="alert">Couldn’t load suggestion history.</p> : null}
+        {result?.length === 0 ? <p>No suggestions saved for this thread yet.</p> : null}
+        {[...runs].reverse().map(([id, entries], index) => {
+          const first = entries[0]!;
+          const ideas = entries.find((entry) => entry.type === "ideas");
+          const picked = entries.filter((entry) => entry.type === "picked").at(-1);
+          const source = ideas?.source;
+          const label =
+            source && !isMessageSuggestionSource(source)
+              ? `${source.path}:${source.line}`
+              : "Message";
+          return (
+            <details key={id} open={index === 0} className="suggestion-history__run">
+              <summary>
+                <strong>{picked?.suggestion.title ?? label}</strong>
+                <time dateTime={first.at}>{new Date(first.at).toLocaleString()}</time>
+              </summary>
+              <ol className="suggestion-history__events">
+                {entries.map((entry, eventIndex) => (
+                  <li key={eventIndex}>
+                    <HistoryEvent entry={entry} />
+                  </li>
+                ))}
+              </ol>
+            </details>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+function HistoryEvent({ entry }: { readonly entry: SuggestionHistoryEntry }) {
+  let content: ReactNode;
+  switch (entry.type) {
+    case "ideas":
+      content = (
+        <>
+          <strong>Suggestions</strong>
+          {entry.result.state === "suggestion" ? (
+            <ul>
+              {entry.result.suggestions.map(({ scope, title, description }) => (
+                <li key={scope}>
+                  <strong>{title}</strong> · {description}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p>
+              {entry.result.state === "none" ? "No suggestions returned." : entry.result.message}
+            </p>
+          )}
+          <details className="suggestions-pane__context">
+            <summary>Source and context</summary>
+            <pre>{JSON.stringify(entry.result.context ?? entry.source, null, 2)}</pre>
+          </details>
+        </>
+      );
+      break;
+    case "plan":
+      content = (
+        <>
+          {entry.result.state === "question" ? (
+            <>
+              <strong>{entry.result.question}</strong>
+              <ol>
+                {entry.result.options.map((option) => (
+                  <li key={option}>{option}</li>
+                ))}
+              </ol>
+            </>
+          ) : entry.result.state === "ready" ? (
+            <>
+              <strong>Ready to build</strong>
+              <p>{entry.result.step.outcome}</p>
+              <p>{entry.result.step.work}</p>
+              <p>Verify · {entry.result.step.verify}</p>
+            </>
+          ) : (
+            <p>
+              {entry.result.state === "blocked" ? entry.result.prerequisite : entry.result.message}
+            </p>
+          )}
+          {entry.context ? (
+            <details className="suggestions-pane__context">
+              <summary>Planning context</summary>
+              <pre>{JSON.stringify(entry.context, null, 2)}</pre>
+            </details>
+          ) : null}
+        </>
+      );
+      break;
+    case "picked":
+      content = <p>Picked · {entry.suggestion.title}</p>;
+      break;
+    case "answered":
+      content = (
+        <>
+          <strong>{entry.previousAnswer === undefined ? "Answered" : "Changed answer"}</strong>
+          <p>{entry.choice.question}</p>
+          {entry.previousAnswer === undefined ? null : <p>Previous · {entry.previousAnswer}</p>}
+          <p>{entry.choice.answer}</p>
+        </>
+      );
+      break;
+    case "drafted":
+    case "queued":
+    case "sent":
+      content = (
+        <>
+          <strong>
+            {entry.type === "sent"
+              ? "Sent to agent"
+              : entry.type === "queued"
+                ? "Queued"
+                : "Added to draft"}
+          </strong>
+          <pre>{entry.text}</pre>
+        </>
+      );
+      break;
+    case "back":
+      content = <p>Returned to suggestions</p>;
+      break;
+    case "closed":
+      content = <p>Returned to thread</p>;
+      break;
+    case "draft-cleared":
+      content = <p>Cleared draft</p>;
+      break;
+    case "queue-cancelled":
+      content = <p>Removed queued message</p>;
+      break;
+    case "queue-failed":
+      content = <p>Queue failed. The draft was restored.</p>;
+      break;
+    case "build-failed":
+      content = <p>{entry.message}</p>;
+      break;
+  }
+  return <>{content}</>;
+}

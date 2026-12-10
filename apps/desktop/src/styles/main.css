@@ -3912,6 +3912,49 @@ button.suggestions-pane__source:hover {
   white-space: pre-wrap;
 }
 
+.suggestion-history__run {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-muted);
+  padding: 14px 16px;
+  min-width: 0;
+}
+
+.suggestion-history__run > summary {
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.suggestion-history__run time {
+  margin-inline-start: 8px;
+  color: var(--muted-strong);
+  font-size: 12px;
+}
+
+.suggestion-history__events {
+  display: grid;
+  gap: 16px;
+  margin: 16px 0 0;
+  padding-inline-start: 22px;
+}
+
+.suggestion-history__events > li {
+  border-block-start: 1px solid var(--line);
+  padding-block-start: 12px;
+  overflow-wrap: anywhere;
+}
+
+.suggestion-history__events p {
+  margin: 4px 0;
+}
+
+.suggestion-history__events pre {
+  font: 12px/1.5 var(--font-mono);
+  white-space: pre-wrap;
+  max-height: 220px;
+  overflow: auto;
+}
+
 @media (max-width: 670px) {
   .main--suggestions.main--with-side-panel .thread-surface[inert] {
     display: none;

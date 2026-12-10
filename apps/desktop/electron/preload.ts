@@ -595,6 +595,20 @@ contextBridge.exposeInMainWorld("piApp", {
       readonly state: DesktopAppState;
       readonly result: NavigateSessionTreeResult;
     }>,
+  suggestionHistory: () =>
+    ipcRenderer.invoke(desktopIpc.suggestionHistory) as ReturnType<
+      PiDesktopApi["suggestionHistory"]
+    >,
+  recordSuggestionInteraction: (
+    request: Parameters<PiDesktopApi["recordSuggestionInteraction"]>[0],
+  ) =>
+    ipcRenderer.invoke(desktopIpc.recordSuggestionInteraction, request) as ReturnType<
+      PiDesktopApi["recordSuggestionInteraction"]
+    >,
+  clearSuggestionDraft: (target: Parameters<PiDesktopApi["clearSuggestionDraft"]>[0]) =>
+    ipcRenderer.invoke(desktopIpc.clearSuggestionDraft, target) as ReturnType<
+      PiDesktopApi["clearSuggestionDraft"]
+    >,
   getCodeSuggestion: (request: Parameters<PiDesktopApi["getCodeSuggestion"]>[0]) =>
     ipcRenderer.invoke(desktopIpc.getCodeSuggestion, request) as ReturnType<
       PiDesktopApi["getCodeSuggestion"]

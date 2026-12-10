@@ -1129,8 +1129,10 @@
   ),
   :has(> .message-suggestion-action:focus-visible)
 ) {
-  background-color: var(--surface-muted);
-  box-shadow: 0 0 0 4px var(--surface-muted);
+  background-color: color-mix(in srgb, var(--accent) 19%, var(--surface));
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 19%, var(--surface));
+  outline: 1px solid var(--accent-tint-border);
+  outline-offset: 3px;
 }
 
 .message-suggestion-action {
@@ -1190,6 +1192,7 @@ li.message-suggestion-passage > .message-suggestion-action {
   pointer-events: auto;
 }
 
-.message-suggestion-action:hover {
+.message-suggestion-action:is(:hover, :focus-visible),
+.message-suggestion-passage:hover > .message-suggestion-action {
   color: var(--accent);
 }

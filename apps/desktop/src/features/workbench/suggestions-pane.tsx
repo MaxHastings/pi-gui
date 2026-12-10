@@ -1,3 +1,4 @@
+import type { SuggestionInteraction } from "../../../contracts/suggestion-history";
 import {
   useCallback,
   useEffect,
@@ -15,6 +16,8 @@ import {
   type CodeSuggestionScope,
   type SuggestionSource,
 } from "../../../contracts/code-suggestion";
+import type { SessionRef } from "@pi-gui/session-driver/types";
+import { SuggestionHistoryPane } from "./suggestion-history-pane";
 import type { PiDesktopApi } from "../../../contracts/ipc";
 import { numberedChoice, SuggestionWorkflow } from "./suggestion-workflow";
 
@@ -28,12 +31,22 @@ export function useSuggestionsPane(
   threadKey: string,
   setDraft: Dispatch<SetStateAction<string>>,
   focusComposer: () => void,
+  draft: {
+    readonly api?: PiDesktopApi;
+    readonly target: SessionRef | null;
+    readonly editingQueuedMessageId?: string;
+    readonly readText: () => string;
+  },
 ) {
-  const [entry, setEntry] = useState<{
-    readonly key: number;
-    readonly threadKey: string;
-    readonly source: SuggestionSource;
-  }>();
+  const [entry, setEntry] = useState<
+    | {
+        readonly kind: "suggestion";
+        readonly runId: string;
+        readonly threadKey: string;
+        readonly source: SuggestionSource;
+      }
+    | { readonly kind: "history"; readonly threadKey: string }
+  >();
   useEffect(() => setEntry(undefined), [threadKey]);
 
   function close() {
@@ -43,7 +56,7 @@ export function useSuggestionsPane(
 
   const open = useCallback(
     (source: SuggestionSource) => {
-      setEntry((current) => ({ key: (current?.key ?? 0) + 1, threadKey, source }));
+      setEntry({ kind: "suggestion", runId: crypto.randomUUID(), threadKey, source });
     },
     [threadKey],
   );
@@ -51,7 +64,24 @@ export function useSuggestionsPane(
   return {
     entry: entry?.threadKey === threadKey ? entry : undefined,
     open,
+    openHistory: () => setEntry({ kind: "history", threadKey }),
     close,
+    updateDraft: (next: SetStateAction<string>) => {
+      const previous = draft.readText();
+      const text = typeof next === "function" ? next(previous) : next;
+      if (
+        previous.trim() &&
+        !text.trim() &&
+        draft.api &&
+        draft.target &&
+        !draft.editingQueuedMessageId
+      ) {
+        void draft.api.clearSuggestionDraft(draft.target).catch((error: unknown) => {
+          console.warn("[suggestion history] Could not clear draft links", error);
+        });
+      }
+      setDraft(text);
+    },
     addToDraft: (text: string) => {
       setDraft((draft) => (draft.trim() ? `${draft}\n\n${text}` : text));
       close();
@@ -59,9 +89,40 @@ export function useSuggestionsPane(
   };
 }
 
+export function SuggestionSurface({
+  api,
+  sessionId,
+  state,
+  onOpenSource,
+}: {
+  readonly api: PiDesktopApi;
+  readonly sessionId: string;
+  readonly state: ReturnType<typeof useSuggestionsPane>;
+  readonly onOpenSource: (source: CodeSuggestionRequest) => Promise<void>;
+}) {
+  const { entry, close, addToDraft } = state;
+  if (!entry) return null;
+  if (entry.kind === "history") {
+    return <SuggestionHistoryPane key={entry.threadKey} api={api} onBack={close} />;
+  }
+  return (
+    <SuggestionsPane
+      key={entry.runId}
+      runId={entry.runId}
+      source={entry.source}
+      api={api}
+      sessionId={sessionId}
+      onClose={close}
+      onAddToDraft={addToDraft}
+      onOpenSource={onOpenSource}
+    />
+  );
+}
+
 export function SuggestionsPane({
   api,
   sessionId,
+  runId,
   source,
   onClose,
   onAddToDraft,
@@ -69,6 +130,7 @@ export function SuggestionsPane({
 }: {
   readonly api: PiDesktopApi;
   readonly sessionId: string;
+  readonly runId: string;
   readonly source: SuggestionSource;
   readonly onClose: () => void;
   readonly onAddToDraft: (text: string) => void;
@@ -80,10 +142,26 @@ export function SuggestionsPane({
   const started = useRef(false);
   const heading = useRef<HTMLHeadingElement>(null);
 
+  function track(event: SuggestionInteraction) {
+    void api.recordSuggestionInteraction({ runId, sessionId, event }).catch((error: unknown) => {
+      console.warn("[suggestion history] Could not record interaction", error);
+    });
+  }
+
+  function pick(idea: CodeSuggestion) {
+    track({ type: "picked", suggestion: idea });
+    setSelected(idea);
+  }
+
+  function close() {
+    track({ type: "closed" });
+    onClose();
+  }
+
   function load() {
     setResult(undefined);
     api
-      .getCodeSuggestion(source)
+      .getCodeSuggestion({ source, sessionId, runId })
       .then(setResult, () =>
         setResult({ state: "unavailable", message: "Couldn’t get suggestions. Try again." }),
       );
@@ -101,6 +179,8 @@ export function SuggestionsPane({
   const ideas = result?.state === "suggestion" ? result.suggestions : [];
   const fromMessage = isMessageSuggestionSource(source);
   const context = result?.context;
+  const ownMessage = context && "passage" in context && context.role === "user";
+  const messageLabel = ownMessage ? "Your message" : "Agent reply";
 
   return (
     <section
@@ -110,20 +190,20 @@ export function SuggestionsPane({
         if (event.defaultPrevented) return;
         if (event.key === "Escape") {
           event.preventDefault();
-          onClose();
+          close();
         } else if (!selected) {
           const index = numberedChoice(event, ideas.length);
-          if (index !== undefined) setSelected(ideas[index]);
+          if (index !== undefined) pick(ideas[index]!);
         }
       }}
     >
       <div className="suggestions-pane__content">
         <header className="suggestions-pane__header">
-          <button type="button" className="button button--secondary" onClick={onClose}>
+          <button type="button" className="button button--secondary" onClick={close}>
             Back to thread
           </button>
           {fromMessage ? (
-            <span className="suggestions-pane__source">Agent reply</span>
+            <span className="suggestions-pane__source">{messageLabel}</span>
           ) : (
             <button
               type="button"
@@ -145,27 +225,33 @@ export function SuggestionsPane({
         {selected ? (
           <SuggestionWorkflow
             suggestion={selected}
-            plan={(request) => api.planCodeSuggestion({ ...request, source, sessionId })}
-            run={(request) => api.buildCodeSuggestion({ ...request, source, sessionId })}
-            onBack={() => setSelected(undefined)}
+            plan={(request) => api.planCodeSuggestion({ ...request, source, sessionId, runId })}
+            run={(request) => api.buildCodeSuggestion({ ...request, source, sessionId, runId })}
+            onAnswer={(choice, previousAnswer) => {
+              track({ type: "answered", choice, previousAnswer });
+            }}
+            onBack={() => {
+              track({ type: "back" });
+              setSelected(undefined);
+            }}
             onBuildStarted={onClose}
             onAddToDraft={(choices, plan) => {
               const origin = fromMessage
-                ? "Explore this suggestion from the selected agent reply."
+                ? `Explore this suggestion from ${ownMessage ? "my earlier message" : "the selected agent reply"}.`
                 : `Explore this suggestion at ${source.path}:${source.line}.`;
               const intro = `${origin}\n\n${selected.title}\n${selected.description}`;
               const passage =
                 context && "passage" in context
-                  ? [
-                      `Reference passage from the reply (context only): ${JSON.stringify(context.passage)}`,
-                    ]
+                  ? [`Reference passage (context only): ${JSON.stringify(context.passage)}`]
                   : [];
               const details = formatSuggestionStep(
                 choices,
                 plan?.state === "ready" ? plan.step : undefined,
               );
               if (plan?.state === "blocked") details.push(`Prerequisite: ${plan.prerequisite}`);
-              onAddToDraft([intro, ...passage, ...details].join("\n"));
+              const text = [intro, ...passage, ...details].join("\n");
+              track({ type: "drafted", text });
+              onAddToDraft(text);
             }}
           />
         ) : (
@@ -192,7 +278,7 @@ export function SuggestionsPane({
                   type="button"
                   key={idea.scope}
                   aria-keyshortcuts={String(index + 1)}
-                  onClick={() => setSelected(idea)}
+                  onClick={() => pick(idea)}
                 >
                   <kbd aria-hidden="true">{index + 1}</kbd>
                   <span className="suggestions-pane__idea">
@@ -211,7 +297,7 @@ export function SuggestionsPane({
                 {context.projectGoal ? <p>Project goal · {context.projectGoal}</p> : null}
                 {"passage" in context ? (
                   <>
-                    <p>{context.truncated ? "Reply passage (excerpt)" : "Reply passage"}</p>
+                    <p>{context.truncated ? "Message passage (excerpt)" : "Message passage"}</p>
                     <pre>{context.passage}</pre>
                   </>
                 ) : (

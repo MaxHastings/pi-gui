@@ -501,12 +501,30 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     await expect(suggestions).toHaveCount(0);
     await expect(composer).toBeVisible();
     await expect(page.getByTestId("timeline-working")).toBeVisible();
+    const olderPassage = page
+      .locator(".timeline-item--assistant")
+      .getByText("Camera tuning", { exact: true });
+    await waitForTimelineLayout(page);
+    await olderPassage.click();
+    await expect(ideas.getByRole("button", { name: new RegExp(cameraIdea.title) })).toBeVisible();
+    await backToThread.click();
+    await expect(composer).toHaveValue(keptDraft);
+    const queuedText = "The edited draft was queued before delivery.";
+    await composer.fill(queuedText);
+    await composer.press("Enter");
+    await expect(page.getByTestId("queued-composer-message")).toContainText(queuedText);
     finishBuild();
+    await expect(page.getByTestId("queued-composer-message")).toHaveCount(0);
     await expect(page.getByTestId("timeline-working")).toHaveCount(0);
     await expect(page.locator(".timeline-item--assistant").getByText(buildReply)).toBeVisible();
-    await expect(page.locator(".timeline-item--user")).toHaveCount(2);
-    await expect(composer).toHaveValue(keptDraft);
-    const buildContent = server.requests.at(-1)?.messages.at(-1)?.content;
+    await expect(page.locator(".timeline-item--user")).toHaveCount(3);
+    await expect(page.getByTestId("transcript")).toContainText(queuedText);
+    const buildContent = server.requests
+      .filter(({ messages }) =>
+        String(messages.at(-1)?.content).startsWith("Implement the agreed next step only."),
+      )
+      .at(-1)
+      ?.messages.at(-1)?.content;
     expect(buildContent).toContain("Starting point: queries.sql:1");
     expect(buildContent).toContain(secondAnswer);
     expect(buildContent).toContain(step.verify);
@@ -518,9 +536,6 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     });
     await expect.poll(() => page.evaluate(() => window.innerWidth)).toBeGreaterThan(980);
     const reply = page.locator(".timeline-item--assistant").filter({ hasText: historyReply });
-    await expect(
-      page.locator(".timeline-item--user").getByRole("button", { name: "Get suggestions" }),
-    ).toHaveCount(0);
     const cameraRow = reply.getByRole("listitem").filter({ hasText: "Camera tuning" });
     const cameraText = cameraRow.getByText("Camera tuning", { exact: true });
     const cameraAction = cameraRow.getByRole("button", { name: "Get suggestions" });
@@ -568,7 +583,7 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     await expect(workflow.getByRole("heading", { name: cameraStep.outcome })).toBeFocused();
     await workflow.getByRole("button", { name: "Build this step" }).click();
     await expect(suggestions).toHaveCount(0);
-    await expect(page.locator(".timeline-item--user")).toHaveCount(3);
+    await expect(page.locator(".timeline-item--user")).toHaveCount(4);
     await expect
       .poll(() => server.requests.at(-1)?.messages.at(-1)?.content)
       .toContain("Implement the agreed next step only.");
@@ -585,6 +600,65 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     expect(headingRequest).toContain(headingParagraph);
     expect(headingRequest).not.toContain("Camera tuning");
     await backToThread.click();
+
+    const ownMessage = page
+      .locator(".timeline-item--user")
+      .getByText(historyPrompt, { exact: true });
+    await waitForTimelineLayout(page);
+    await ownMessage.click();
+    await expect(suggestions).toContainText("Your message");
+    await expect(ideas.getByRole("button", { name: new RegExp(cameraIdea.title) })).toBeVisible();
+    expect(server.requests.at(-1)?.messages.at(-1)?.content).toContain(historyPrompt);
+    await ideas.getByRole("button", { name: new RegExp(cameraIdea.title) }).click();
+    await expect(workflow.getByRole("heading", { name: firstQuestion })).toBeFocused();
+    await workflow.getByRole("button", { name: "Add to draft" }).click();
+    await expect(composer).toHaveValue(/from my earlier message/);
+    const draftText = "Edited before sending. Keep the history linked.";
+    await composer.fill(draftText);
+    await composer.press("Enter");
+    await expect(
+      page.locator(".timeline-item--user").getByText(draftText, { exact: true }),
+    ).toBeVisible();
+    await expect(page.getByTestId("timeline-working")).toHaveCount(0);
+
+    await app.close();
+    app = await launchDesktop(profile, {
+      agentDir,
+      initialWorkspaces: [workspace],
+      scrubProviderEnv: true,
+      testMode: "background",
+    });
+    const restarted = await app.firstWindow();
+    await expect(restarted.getByText(threadTitle, { exact: true })).toBeVisible();
+    await restarted.getByRole("button", { name: "Thread actions" }).click();
+    await restarted.getByRole("button", { name: "Suggestion history" }).click();
+    const history = restarted.getByRole("region", { name: "Suggestion history" });
+    await expect(history.getByRole("heading", { name: "Suggestion history" })).toBeFocused();
+    const runs = history.locator("details.suggestion-history__run");
+    const ownRun = runs
+      .filter({ hasText: draftText })
+      .filter({ hasText: "Explore this suggestion from my earlier message." });
+    await expect(ownRun).toContainText("Added to draft");
+    await expect(ownRun).toContainText("Sent to agent");
+    await expect(ownRun.locator("pre").last()).toHaveText(draftText);
+    await expect(ownRun).toContainText("Show each account’s last activity in search.");
+    const revisedRun = history
+      .locator("details.suggestion-history__run")
+      .filter({ hasText: "Changed answer" });
+    await revisedRun.locator("summary").first().click();
+    await expect(revisedRun.getByText("Changed answer", { exact: true })).toHaveCount(2);
+    await expect(revisedRun.getByText("Queued", { exact: true })).toBeVisible();
+    await expect(revisedRun.getByText("Sent to agent", { exact: true })).toBeVisible();
+    await expect(revisedRun.locator("pre").last()).toHaveText(queuedText);
+    await expect(revisedRun).toContainText(otherAnswer);
+    await expect(revisedRun).toContainText(small.title);
+    await expect(revisedRun).toContainText(medium.title);
+    await expect(
+      history.locator("details.suggestion-history__run").filter({
+        hasText: "Reference passage from your earlier reply",
+      }),
+    ).toContainText("Sent to agent");
+    await restarted.screenshot({ path: info.outputPath("suggestion-history.png") });
   } finally {
     finishReply();
     finishBuild();
