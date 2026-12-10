@@ -1,9 +1,10 @@
-import { access, realpath, stat, unlink } from "node:fs/promises";
+import { access, readFile, realpath, stat, unlink } from "node:fs/promises";
 import { resolve } from "node:path";
 import {
   ModelRegistry,
   ModelRuntime,
   SessionManager,
+  parseSessionEntries,
   type AgentSessionRuntime,
   type AgentSession,
   type AgentSessionEvent,
@@ -642,6 +643,30 @@ export class SessionSupervisor {
         this.records.delete(key);
       }
     });
+  }
+
+  /** Snapshot the active Pi branch without opening a writer or copying sibling branches. */
+  async createInMemoryBranch(sessionRef: SessionRef, cwd: string): Promise<SessionManager> {
+    const record = this.records.get(sessionKey(sessionRef));
+    if (record?.session && !record.closed) {
+      return SessionManager.inMemory(
+        cwd,
+        undefined,
+        structuredClone(record.session.sessionManager.getBranch()),
+      );
+    }
+
+    const sessionFile = await this.resolveSessionFilePath(sessionRef);
+    if (!sessionFile) {
+      throw new Error(`Session ${sessionKey(sessionRef)} has no tracked session file.`);
+    }
+    // Open saved history in memory so Pi can resolve and migrate the branch without writing.
+    const entries = parseSessionEntries(await readFile(sessionFile, "utf8"));
+    if (!entries.some((entry) => entry.type === "session")) {
+      throw new Error(`Session ${sessionKey(sessionRef)} has no valid session header.`);
+    }
+    const source = SessionManager.inMemory(cwd, undefined, entries);
+    return SessionManager.inMemory(cwd, undefined, source.getBranch());
   }
 
   async getTranscript(sessionRef: SessionRef): Promise<SessionTranscriptItem[]> {

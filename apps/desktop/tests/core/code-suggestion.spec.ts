@@ -12,14 +12,16 @@ import {
 } from "../helpers/electron-app";
 import { startScriptedOpenAiServer } from "../helpers/scripted-openai-server";
 
-test("requests a suggestion from the thread's model and adds it to its draft", async ({}, info) => {
+test("uses the active conversation and hovered code to draft a suggestion", async ({}, info) => {
   const title = "Compare a composite index";
   const description = "Compare query plans before and after indexing the filter columns.";
-  const productDirection = "This app helps support teams find active accounts quickly.";
+  const historyPrompt = "Help support teams find active accounts quickly.";
+  const historyReply = "Keep search fast while preserving the existing filters.";
   const threadTitle = "Improve account search";
   let tsResponses = 0;
   const server = await startScriptedOpenAiServer(({ messages }) => {
     const content = messages.at(-1)?.content;
+    if (content === historyPrompt) return { text: historyReply };
     if (typeof content !== "string" || !content.startsWith('{"anchor":')) return { text: "Test" };
     if (content.includes('"path":"main.ts"')) {
       tsResponses += 1;
@@ -34,7 +36,6 @@ test("requests a suggestion from the thread's model and adds it to its draft", a
     const agentDir = join(profile, "agent");
     const workspace = await makeWorkspace("code-suggestion");
     const query = "SELECT id FROM users WHERE active AND created_at > $1;";
-    await writeFile(join(workspace, "README.md"), productDirection);
     await writeFile(join(workspace, "queries.sql"), query);
     await writeFile(join(workspace, "main.ts"), "export const enabled = true;");
     await seedAgentDir(agentDir, { withOpenAiAuth: false, withDefaultModel: false });
@@ -64,6 +65,11 @@ test("requests a suggestion from the thread's model and adds it to its draft", a
     const page = await app.firstWindow();
     await createNamedThread(page, threadTitle);
     const composer = page.getByTestId("composer");
+    await composer.fill(historyPrompt);
+    await composer.press("Enter");
+    await expect(page.locator(".timeline-item--assistant").getByText(historyReply)).toBeVisible();
+    await expect(page.getByTestId("timeline-working")).toHaveCount(0);
+    const conversationRequests = server.requests.length;
     await composer.fill("Keep this draft.");
     await selectSidePanel(page, "Files");
     const tree = page.getByTestId("file-workbench-tree");
@@ -74,15 +80,17 @@ test("requests a suggestion from the thread's model and adds it to its draft", a
     await tree.getByRole("button", { name: "queries.sql", exact: true }).click();
     await line.hover({ position: { x: 26, y: 6 } });
     await expect(getSuggestion).toBeVisible();
-    expect(server.requests).toHaveLength(0);
+    expect(server.requests).toHaveLength(conversationRequests);
     await getSuggestion.click();
     await expect(card.getByText(title)).toBeVisible();
     await expect(card.getByText(description)).toBeVisible();
-    const request = server.requests.at(0);
+    const request = server.requests.at(conversationRequests);
     expect(request?.messages.at(-1)?.content).toContain(query);
-    expect(request?.messages.at(-1)?.content).toContain(
-      JSON.stringify({ threadTitle, readmeExcerpt: productDirection }),
-    );
+    expect(request?.messages.slice(-3, -1)).toEqual([
+      { role: "user", content: historyPrompt },
+      { role: "assistant", content: historyReply },
+    ]);
+    expect(request?.messages.at(-1)?.content).not.toContain("Keep this draft.");
     expect(request?.messages.find(({ role }) => role === "system")?.content).toContain(
       "title and description strings",
     );
@@ -94,8 +102,9 @@ test("requests a suggestion from the thread's model and adds it to its draft", a
     await expect(composer).toHaveValue(
       `Keep this draft.\n\nExplore this suggestion at queries.sql:1.\n\n${title}\n${description}`,
     );
-    await expect(page.locator(".timeline-item--user")).toHaveCount(0);
-    expect(server.requests).toHaveLength(1);
+    await expect(page.locator(".timeline-item--user")).toHaveCount(1);
+    await expect(page.locator(".timeline-item--assistant")).toHaveCount(1);
+    expect(server.requests).toHaveLength(conversationRequests + 1);
 
     await tree.getByRole("button", { name: "main.ts", exact: true }).click();
     await line.hover({ position: { x: 26, y: 6 } });

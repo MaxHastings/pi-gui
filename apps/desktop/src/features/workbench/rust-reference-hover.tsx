@@ -227,7 +227,6 @@ export function RustReferenceCard({
       endLine: symbol.endLine,
       codeLine,
       ...(symbol.name ? { symbol: symbol.name } : {}),
-      related: popup?.result?.matches.slice(0, 2).map(({ path, line }) => ({ path, line })) ?? [],
     }).then(complete, () =>
       complete({ state: "unavailable", message: "Couldn’t get a suggestion. Try again." }),
     );
@@ -314,7 +313,7 @@ export function RustReferenceCard({
               type="button"
               className="file-reference-card__action"
               disabled={pending}
-              title="Send code excerpts and project context to the thread’s model"
+              title="Use this thread’s history and the hovered code"
               onClick={requestSuggestion}
             >
               {pending ? "Getting suggestion…" : "Get suggestion"}

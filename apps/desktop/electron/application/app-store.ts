@@ -939,9 +939,7 @@ export class DesktopAppStore {
         message: "Select a model for this thread to get a suggestion.",
       };
     }
-    const prompt = await buildCodeSuggestionPrompt(workspace.path, request, session.title).catch(
-      () => null,
-    );
+    const prompt = await buildCodeSuggestionPrompt(workspace.path, request).catch(() => null);
     if (!prompt) {
       return {
         state: "unavailable",
@@ -950,6 +948,7 @@ export class DesktopAppStore {
     }
     try {
       const response = await this.driver.generateCodeSuggestion(
+        target,
         workspace,
         prompt,
         { provider, modelId },

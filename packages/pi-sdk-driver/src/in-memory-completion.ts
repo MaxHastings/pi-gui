@@ -18,6 +18,7 @@ interface InMemoryCompletionOptions {
   readonly thinkingLevel?: string;
   readonly signal?: AbortSignal;
   readonly requireSuccessfulResponse?: boolean;
+  readonly sessionManager?: SessionManager;
 }
 
 export async function completeInMemory(
@@ -44,7 +45,7 @@ export async function completeInMemory(
     modelRuntime,
     resourceLoader,
     settingsManager,
-    sessionManager: SessionManager.inMemory(),
+    sessionManager: options.sessionManager ?? SessionManager.inMemory(workspace.path),
     tools: [],
   };
   if (options.model) {

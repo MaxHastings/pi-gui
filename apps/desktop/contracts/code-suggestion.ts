@@ -8,7 +8,6 @@ export interface CodeSuggestionRequest extends CodeLocation {
   readonly endLine: number;
   readonly codeLine: string;
   readonly symbol?: string;
-  readonly related: readonly CodeLocation[];
 }
 
 export interface CodeSuggestion {

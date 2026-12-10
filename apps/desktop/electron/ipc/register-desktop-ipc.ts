@@ -16,7 +16,7 @@ import {
   type CustomProviderProbeInput,
   type CustomProviderProbeResult,
 } from "../../contracts/ipc";
-import type { CodeLocation, CodeSuggestionResult } from "../../contracts/code-suggestion";
+import type { CodeSuggestionResult } from "../../contracts/code-suggestion";
 import type { DesktopAppStore } from "../application/app-store";
 import type { NotificationPermissionService } from "../platform/notification-permission";
 import type { EditorService } from "../platform/editors/editor-service";
@@ -1140,42 +1140,31 @@ function registerWorkspaceFileIpc(
     desktopIpc.getCodeSuggestion,
     (raw) => {
       const input = expectRecord(raw, "code suggestion request");
-      const location = (value: Record<string, unknown>): CodeLocation => {
-        const path = expectNonEmptyString(value.path, "path");
-        const line = value.line;
-        if (
-          path.length > 4096 ||
-          typeof line !== "number" ||
-          !Number.isSafeInteger(line) ||
-          line < 1
-        )
-          throw new Error("Invalid code location.");
-        return { path, line };
-      };
-      const anchor = location(input);
+      const path = expectNonEmptyString(input.path, "path");
+      const line = input.line;
       const workspaceId = expectNonEmptyString(input.workspaceId, "workspaceId");
       const endLine = input.endLine;
       const codeLine = expectString(input.codeLine, "codeLine");
       const symbol = input.symbol === undefined ? undefined : expectString(input.symbol, "symbol");
       if (
+        path.length > 4096 ||
+        typeof line !== "number" ||
+        !Number.isSafeInteger(line) ||
+        line < 1 ||
         typeof endLine !== "number" ||
         !Number.isSafeInteger(endLine) ||
-        endLine < anchor.line ||
+        endLine < line ||
         codeLine.length > 10_000 ||
-        (symbol?.length ?? 0) > 128 ||
-        !Array.isArray(input.related) ||
-        input.related.length > 2
+        (symbol?.length ?? 0) > 128
       )
         throw new Error("Invalid code suggestion request.");
       return {
-        ...anchor,
+        path,
+        line,
         workspaceId,
         endLine,
         codeLine,
         ...(symbol ? { symbol } : {}),
-        related: input.related.map((value: unknown) =>
-          location(expectRecord(value, "related location")),
-        ),
       };
     },
     async (input, { contents }): Promise<CodeSuggestionResult> => {

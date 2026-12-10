@@ -63,6 +63,8 @@ await test("model context edits preserve original desktop history and fork targe
     content: "original question",
     timestamp: Date.now(),
   });
+  manager.appendMessage(assistant("answer on a sibling branch"));
+  manager.branch(userId);
   const answerId = manager.appendMessage(assistant("original answer"));
   manager.appendContextEdit(userId, null);
   manager.appendContextEdit(answerId, { content: "replacement for model only" });
@@ -78,6 +80,16 @@ await test("model context edits preserve original desktop history and fork targe
     { id: userId, text: "original question" },
     { id: answerId, text: "original answer" },
   ];
+  const assertInMemoryBranch = async () => {
+    const branch = await supervisor.createInMemoryBranch(snapshot.ref, workspacePath);
+    assert.equal(branch.getSessionFile(), undefined);
+    assert.notEqual(branch.getSessionId(), manager.getSessionId());
+    assert.deepEqual(branch.buildSessionContext().messages, session.messages);
+    assert.doesNotMatch(JSON.stringify(branch.getEntries()), /answer on a sibling branch/);
+    branch.appendMessage({ role: "user", content: "temporary draft", timestamp: Date.now() });
+    assert.doesNotMatch(JSON.stringify(manager.getEntries()), /temporary draft/);
+  };
+  await assertInMemoryBranch();
   const readVisible = async () =>
     (await supervisor.getTranscript(snapshot.ref))
       .filter((item) => item.kind === "message")
@@ -114,6 +126,7 @@ await test("model context edits preserve original desktop history and fork targe
     expected,
     "closed-session disk reads use the same display projection",
   );
+  await assertInMemoryBranch();
   await supervisor.openSession(snapshot.ref);
   assert.deepEqual(await readVisible(), expected);
   await supervisor.closeSession(snapshot.ref);
