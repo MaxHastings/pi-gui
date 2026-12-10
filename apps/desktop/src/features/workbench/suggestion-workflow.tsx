@@ -85,7 +85,7 @@ export function SuggestionWorkflow({
     setResult(undefined);
     const finish = (nextResult: CodeSuggestionPlanResult) => {
       busy.current = false;
-      setResult(nextResult);
+      if (active.current) setResult(nextResult);
     };
     plan({
       suggestion,
@@ -279,7 +279,12 @@ export function SuggestionWorkflow({
           </button>
         </>
       ) : null}
-      {!result ? <p role="status">Planning the next step…</p> : null}
+      {!result ? (
+        <>
+          <p>{suggestion.description}</p>
+          <p role="status">Planning the next step…</p>
+        </>
+      ) : null}
       {decisions.length > 0 ? (
         <details className="suggestions-pane__decisions" open={!question || undefined}>
           <summary>Your choices ({decisions.length})</summary>
@@ -318,7 +323,7 @@ export function SuggestionWorkflow({
             <button
               type="button"
               className="button button--secondary"
-              disabled={!result || starting}
+              disabled={starting}
               onClick={onBack}
             >
               Back to suggestions

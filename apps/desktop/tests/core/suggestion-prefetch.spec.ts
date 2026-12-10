@@ -35,6 +35,10 @@ test("prefetches the next step and each visible branch without recording unseen 
   const finishWorkAfter = new Promise<void>((resolve) => {
     finishWork = resolve;
   });
+  let finishPlan = () => {};
+  const finishPlanAfter = new Promise<void>((resolve) => {
+    finishPlan = resolve;
+  });
   const server = await startScriptedOpenAiServer(({ messages }) => {
     const content = messages.at(-1)?.content;
     if (typeof content !== "string") return { text: reply };
@@ -50,10 +54,11 @@ test("prefetches the next step and each visible branch without recording unseen 
     }
     if (content.startsWith('{"context":')) {
       const { suggestion, choices } = JSON.parse(content) as {
-        suggestion: (typeof ideas)[number];
+        suggestion: (typeof ideas)[number] & { availability?: string };
         choices: readonly { answer: string }[];
       };
       return {
+        finishAfter: suggestion.availability === "after" ? finishPlanAfter : undefined,
         text: JSON.stringify(
           choices.length
             ? {
@@ -177,7 +182,14 @@ test("prefetches the next step and each visible branch without recording unseen 
     await expect(pane.getByText("Can start now", { exact: true })).toBeVisible();
     await expect(pane.getByText("After this run", { exact: true })).toBeVisible();
 
+    await pane.getByRole("button", { name: /Search by camera/ }).click();
+    await expect(pane.getByRole("status")).toHaveText("Planning the next step…");
+    await expect(pane.getByText(ideas[2]!.description, { exact: true })).toBeVisible();
+    await pane.getByRole("button", { name: "Back to suggestions" }).click();
     await pane.getByRole("button", { name: /Show recent photos/ }).click();
+    await expect(pane.getByRole("heading", { name: question })).toBeVisible();
+    await expect(page.getByTestId("timeline-working")).toBeVisible();
+    finishPlan();
     await pane.getByRole("button", { name: answers[0]!, exact: true }).click();
     await pane.getByRole("button", { name: "Done", exact: true }).click();
     await expect(page.getByTestId("timeline-working")).toBeVisible();
@@ -211,6 +223,7 @@ test("prefetches the next step and each visible branch without recording unseen 
       ),
     ).toHaveLength(1);
   } finally {
+    finishPlan();
     finishWork();
     try {
       await app.close();
