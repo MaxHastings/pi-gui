@@ -24,28 +24,46 @@ require_release_closed() {
 
 require_release_closed
 mkdir -p "$release_dir"
-staging="$release_dir/.update"
-if ! mkdir "$staging"; then
-  printf 'The release update directory is already in use: %s\n' "$staging" >&2
+artifacts_dir="$(cd -- "$(dirname -- "$0")/../../.." && pwd)/.artifacts"
+mkdir -p "$artifacts_dir"
+staging=$(mktemp -d "$artifacts_dir/local-mac-release.XXXXXX")
+lock="$release_dir/.update"
+if ! mkdir "$lock"; then
+  printf 'A release update is already in progress.\n' >&2
   exit 1
 fi
-previous_app="$staging/previous.app"
+previous_app="$staging/previous-app.backup"
 cleanup() {
   if [[ -d "$previous_app" && ! -e "$installed_app" ]]; then
     mv "$previous_app" "$installed_app" || return
   fi
-  rm -rf -- "$staging"
+  rmdir "$lock"
 }
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+signing_identity=${PI_GUI_LOCAL_SIGNING_IDENTITY:-}
+if [[ -z "$signing_identity" ]]; then
+  identities=$(/usr/bin/security find-identity -v -p codesigning |
+    /usr/bin/awk '/"Apple Development:/ { print $2 }')
+  if [[ "$identities" == *$'\n'* ]]; then
+    printf 'Set PI_GUI_LOCAL_SIGNING_IDENTITY to the Apple Development identity to use.\n' >&2
+    exit 1
+  fi
+  signing_identity=${identities:--}
+fi
+if [[ "$signing_identity" == "-" ]]; then
+  printf 'Using ad-hoc signing. macOS permissions may need to be granted again after updates.\n' >&2
+fi
+
 pnpm run build
-CSC_IDENTITY_AUTO_DISCOVERY=false pnpm exec electron-builder --mac --arm64 --dir --publish never \
+pnpm exec electron-builder --mac --arm64 --dir --publish never \
   -c.directories.output="$staging" \
   -c.productName="pi-gui Fork" \
   -c.appId="com.maxhastings.pi-gui.fork" \
-  -c.mac.identity=- \
+  -c.mac.identity="$signing_identity" \
+  -c.mac.type=development \
   -c.mac.notarize=false
 
 built_app="$staging/mac-arm64/$app_name"
@@ -67,5 +85,10 @@ if [[ -d "$installed_app" ]]; then
   mv "$installed_app" "$previous_app"
 fi
 mv "$built_app" "$installed_app"
+if [[ -f "$launcher" ]]; then
+  cp -p "$launcher" "$staging/previous-launcher.command"
+fi
 mv -f "$staging/Open pi-gui Release.command" "$launcher"
+launch_services=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+"$launch_services" -f "$installed_app"
 printf 'Installed %s\nLauncher: %s\n' "$installed_app" "$launcher"
