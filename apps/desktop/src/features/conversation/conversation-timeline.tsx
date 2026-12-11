@@ -1,5 +1,4 @@
 import {
-  activeRequestIndex,
   PLAYTEST_REPAIR_INTRO,
   CLEANUP_BUILD_INTRO,
   suggestionDraftTitle,
@@ -235,7 +234,14 @@ function ActiveWorkRow({
   readonly transcript: readonly TimelineTranscriptItem[];
   readonly onJump: (messageId: string) => void;
 }) {
-  const request = transcript[activeRequestIndex(transcript)];
+  let request: TimelineTranscriptItem | undefined;
+  for (let index = transcript.length - 1; index >= 0; index--) {
+    const item = transcript[index];
+    if (item?.kind === "message" && item.role === "user" && !item.steering) {
+      request = item;
+      break;
+    }
+  }
   if (request?.kind !== "message") return null;
 
   const text = request.text.trim();
@@ -247,7 +253,8 @@ function ActiveWorkRow({
       text,
     );
   const outcome = fromSuggestion ? text.match(/^Outcome: (.+)$/m)?.[1]?.trim() : undefined;
-  const title = outcome || suggestionDraftTitle(text) || firstLine || "Current request";
+  const title = outcome || suggestionDraftTitle(text);
+  if (!title) return null;
   return (
     <button
       type="button"

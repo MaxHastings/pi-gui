@@ -165,11 +165,18 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
   const finishSuggestionDraftAfter = new Promise<void>((resolve) => {
     finishSuggestionDraft = resolve;
   });
+  let finishCleanup = () => {};
+  const finishCleanupAfter = new Promise<void>((resolve) => {
+    finishCleanup = resolve;
+  });
   const server = await startScriptedOpenAiServer(({ messages }) => {
     const content = messages.at(-1)?.content;
     if (content === historyPrompt) return { text: replyWithOptions };
     if (typeof content === "string" && content.startsWith("Implement the agreed cleanup only.")) {
-      return { text: "Verified the combined filters still behave as before." };
+      return {
+        text: "Verified the combined filters still behave as before.",
+        finishAfter: finishCleanupAfter,
+      };
     }
     if (typeof content === "string" && content.includes(uncommittedText)) {
       return { text: buildReply, finishAfter: finishBuildAfter };
@@ -1110,7 +1117,15 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     expect(cleanupBuild?.messages.at(-1)?.content).toContain(cleanupStep.work);
     expect(cleanupBuild?.messages.at(-1)?.content).toContain("Keep existing behavior.");
     expect(cleanupBuild?.messages.filter(({ role }) => role === "user")).toHaveLength(1);
+    const activeCleanup = restarted.getByRole("button", {
+      name: `Working on ${cleanupStep.outcome}`,
+      exact: true,
+    });
+    await expect(activeCleanup).toBeVisible();
+    finishCleanup();
+    await expect(activeCleanup).toHaveCount(0);
   } finally {
+    finishCleanup();
     finishReply();
     finishBuild();
     finishFreshIdeas();

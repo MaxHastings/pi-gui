@@ -13,7 +13,7 @@ import { startScriptedOpenAiServer } from "../helpers/scripted-openai-server";
 
 test("reports waiting, streaming and tool execution from Pi without ticking", async ({}, info) => {
   const prompt = "Stream the first reply.";
-  const toolPrompt = "Run the scratch tool.";
+  const toolPrompt = "try now";
   let releaseFirstChunk!: () => void;
   let releaseFinish!: () => void;
   const firstChunk = new Promise<void>((resolve) => (releaseFirstChunk = resolve));
@@ -77,6 +77,7 @@ test("reports waiting, streaming and tool execution from Pi without ticking", as
       .poll(() => server.requests.some(({ messages }) => messages.at(-1)?.content === prompt))
       .toBe(true);
     await expect(status).toHaveText("Waiting for first response…");
+    await expect(page.getByRole("button", { name: /^Working on / })).toHaveCount(0);
     await expect(header).toHaveText("Waiting for first response…");
     await page.screenshot({ path: info.outputPath("waiting.png") });
 
@@ -103,6 +104,8 @@ test("reports waiting, streaming and tool execution from Pi without ticking", as
     await composer.fill(toolPrompt);
     await composer.press("Enter");
     await expect(status).toHaveText("Running bash…");
+    await expect(page.locator(".timeline-item--user").getByText(toolPrompt)).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Working on / })).toHaveCount(0);
     await expect(header).toHaveText("Running bash…");
     await page.screenshot({ path: info.outputPath("tool.png") });
 

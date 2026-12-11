@@ -297,7 +297,8 @@ test("loads plans with the cards and prefetches only answers to opened questions
     await composer.fill(steering);
     await composer.press("Control+Enter");
     await expect(page.getByText(steering, { exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: `Working on ${workPrompt}` })).toBeVisible();
+    await expect(page.getByTestId("timeline-working")).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Working on / })).toHaveCount(0);
     await pane.getByRole("button", { name: "Start in separate worktree", exact: true }).click();
     await expect(pane.getByRole("alert")).toContainText("active work changed");
     await pane.getByRole("button", { name: "Refresh plan", exact: true }).click();
