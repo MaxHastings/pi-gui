@@ -486,42 +486,12 @@ export function Sidebar(props: SidebarProps) {
             <ClockIcon />
             <span>Scheduled</span>
           </button>
-          <button
-            className="sidebar__nav-item"
-            type="button"
-            onClick={() =>
-              onOpenSkills(selectedWorkspace?.rootWorkspaceId ?? selectedWorkspace?.id)
-            }
-          >
-            <SkillIcon />
-            <span>Skills</span>
-          </button>
-          <button
-            className="sidebar__nav-item"
-            type="button"
-            onClick={() =>
-              onOpenExtensions(selectedWorkspace?.rootWorkspaceId ?? selectedWorkspace?.id)
-            }
-          >
-            <ExtensionIcon />
-            <span>Extensions</span>
-          </button>
-          <button
-            className="sidebar__nav-item"
-            type="button"
-            onClick={() =>
-              onOpenSettings(selectedWorkspace?.rootWorkspaceId ?? selectedWorkspace?.id)
-            }
-          >
-            <SettingsIcon />
-            <span>Settings</span>
-          </button>
         </div>
       </div>
 
       <div className="sidebar__section">
         <div className="section__head">
-          <span>Threads</span>
+          <span>{threadGrouping === "workspace" ? "Projects" : "Recent threads"}</span>
           <div className="section__tools">
             <ThreadGroupingControl
               grouping={threadGrouping}
@@ -730,6 +700,36 @@ export function Sidebar(props: SidebarProps) {
             </ThreadListContext.Provider>
           </DndContext>
         )}
+      </div>
+      <div className="sidebar__footer">
+        <button
+          className="sidebar__nav-item"
+          type="button"
+          onClick={() => onOpenSkills(selectedWorkspace?.rootWorkspaceId ?? selectedWorkspace?.id)}
+        >
+          <SkillIcon />
+          <span>Skills</span>
+        </button>
+        <button
+          className="sidebar__nav-item"
+          type="button"
+          onClick={() =>
+            onOpenExtensions(selectedWorkspace?.rootWorkspaceId ?? selectedWorkspace?.id)
+          }
+        >
+          <ExtensionIcon />
+          <span>Extensions</span>
+        </button>
+        <button
+          className="sidebar__nav-item"
+          type="button"
+          onClick={() =>
+            onOpenSettings(selectedWorkspace?.rootWorkspaceId ?? selectedWorkspace?.id)
+          }
+        >
+          <SettingsIcon />
+          <span>Settings</span>
+        </button>
       </div>
     </aside>
   );
@@ -1615,6 +1615,12 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
     ref,
   ) {
     const indicatorVariant = sessionIndicatorVariant(thread);
+    const status = { running: "Working", failed: "Run failed", unseen: "New activity", none: "" }[
+      indicatorVariant
+    ];
+    const description = [status, thread.contextLabel, formatRelativeTime(thread.session.updatedAt)]
+      .filter(Boolean)
+      .join(" · ");
     const tree = useContext(ThreadListContext);
     const threadKey = sessionThreadKey(thread);
     const children = thread.children ?? [];
@@ -1678,6 +1684,8 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
           ) : null}
           <button
             className="session-row__select"
+            title={[thread.session.title, description].join("\n")}
+            aria-description={description}
             onClick={(event) => {
               event.stopPropagation();
               onSelect();

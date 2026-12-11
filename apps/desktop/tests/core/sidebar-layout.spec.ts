@@ -19,6 +19,11 @@ test("folder rows start a new thread in that folder", async () => {
     await waitForWorkspaceByPath(window, workspaceA);
     await waitForWorkspaceByPath(window, workspaceB);
 
+    for (const name of ["Skills", "Extensions", "Settings"]) {
+      await expect(
+        window.locator(".sidebar__footer").getByRole("button", { name, exact: true }),
+      ).toBeInViewport();
+    }
     const workspacePicker = window.getByRole("combobox", { name: "Workspace" });
     // Start each time from the other folder's page, so the "+" target is never the
     // folder that is already selected when New thread opens.

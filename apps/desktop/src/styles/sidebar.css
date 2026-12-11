@@ -210,7 +210,7 @@
 }
 
 .icon-button,
-.sidebar__settings {
+.sidebar__nav-item {
   border: 1px solid transparent;
   transition:
     background var(--motion-base) var(--ease-out),
@@ -230,7 +230,7 @@
 .workspace-row:hover,
 .session-row:hover,
 .icon-button:hover:not(:disabled),
-.sidebar__settings:hover {
+.sidebar__nav-item:hover {
   background: var(--overlay-hover);
   border-color: var(--border-heavy);
 }
@@ -952,24 +952,9 @@
 }
 
 .sidebar__footer {
-  border-top: 1px solid var(--line);
-}
-
-.sidebar__settings {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  color: var(--muted-strong);
-  font-size: 13px;
-  font-weight: var(--font-medium);
-  padding: 8px;
-  border-radius: var(--radius-md);
-}
-
-.sidebar__settings-mark {
   display: grid;
-  place-items: center;
-  color: var(--muted-settings);
+  gap: 2px;
+  border-top: 1px solid var(--line);
 }
 
 @media (max-width: 1180px) {

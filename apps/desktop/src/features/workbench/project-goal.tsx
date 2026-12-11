@@ -70,7 +70,7 @@ function useSuggestionProjectGoal(api: PiDesktopApi, workspaceId: string) {
         setError(
           failure instanceof Error
             ? failure.message.replace(/^Error invoking remote method '[^']+': Error: /, "")
-            : "Couldn’t save the project goal.",
+            : "Couldn’t save the project direction.",
         );
       },
     );
@@ -121,7 +121,7 @@ function WorkspaceGoalRow({ api, workspaceId }: Parameters<typeof GoalRow>[0]) {
         className="thread-goal__edit"
         type="button"
         aria-label={goal ? "Edit project direction" : "Set project direction"}
-        title={goal || "Set a goal for Build and Maintain"}
+        title={goal || "Set a direction for Build and Maintain"}
         onClick={openEditor}
       >
         <strong>Direction</strong>
@@ -131,7 +131,7 @@ function WorkspaceGoalRow({ api, workspaceId }: Parameters<typeof GoalRow>[0]) {
       <button
         className="icon-button thread-goal__toggle"
         type="button"
-        aria-label={collapsed ? "Expand goal" : "Collapse goal"}
+        aria-label={collapsed ? "Expand direction" : "Collapse direction"}
         aria-expanded={!collapsed}
         onClick={toggle}
       >
