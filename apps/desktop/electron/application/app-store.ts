@@ -14,14 +14,13 @@ import {
   suggestionPrompt,
   type SuggestionAction,
 } from "../../contracts/suggestion-turn";
-import { readWorkspaceFile } from "../platform/files/app-store-files";
 import { resolveExistingWorkspacePath } from "../platform/files/workspace-paths";
 import { JsonCatalogStore } from "@pi-gui/catalogs/node";
 import { sessionKey } from "@pi-gui/session-driver";
 import type { ExtensionFlagValues, SessionSchemaInfo } from "@pi-gui/session-driver";
 import type { BrowserWindow } from "electron";
 import { randomUUID } from "node:crypto";
-import { readFile, readdir, stat } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { homedir, hostname } from "node:os";
 import { join, resolve, sep } from "node:path";
 import {
@@ -985,27 +984,14 @@ export class DesktopAppStore {
           if (location.kind === "code") {
             const code = await buildCodeSuggestionContext(workspace.path, location);
             if (!code) throw new Error("The selected code changed. Select it again.");
-            const excerpts = [code.anchor, code.relatedSource];
-            for (const excerpt of excerpts) {
-              if (excerpt) {
-                const text = excerpt.text
-                  .split("\n")
-                  .map((line) => `    ${line}`)
-                  .join("\n");
-                context.push(`Code excerpt in ${excerpt.path}:${excerpt.startLine}:\n\n${text}`);
-              }
-            }
+            const { path, startLine, text } = code.anchor;
+            const indented = text
+              .split("\n")
+              .map((line) => `    ${line}`)
+              .join("\n");
+            context.push(`Code excerpt in ${path}:${startLine}:\n\n${indented}`);
           } else {
             context.push(`Focus on this ${location.kind}: ${location.path}`);
-            if (location.kind === "file") {
-              context.push(...(await this.suggestionExcerpts(workspace.path, [location.path])));
-            } else {
-              const directory = await resolveExistingWorkspacePath(workspace.path, location.path);
-              const names = (await readdir(directory))
-                .filter((name) => !name.startsWith("."))
-                .slice(0, 8);
-              if (names.length) context.push(`Contents: ${names.join(", ")}`);
-            }
           }
         }
         if (passage) {
@@ -1023,20 +1009,6 @@ export class DesktopAppStore {
           context.push(`Selected message passage:
 
 ${selected.passage}`);
-        }
-        if (!location && !passage) {
-          const entries = await readdir(workspace.path);
-          const readme = entries.find((name) => /^readme(?:\.md|\.txt)?$/i.test(name));
-          const entryPoint = entries.find((name) =>
-            /^(app|main|index|lib)\.(tsx?|jsx?|py|rs|go)$/i.test(name),
-          );
-          const source = entryPoint ? [entryPoint] : ["src/main.rs", "src/main.ts", "src/index.ts"];
-          context.push(
-            ...(await this.suggestionExcerpts(workspace.path, [
-              ...(readme ? [readme] : []),
-              ...source,
-            ])),
-          );
         }
         prompt = suggestionPrompt(intent, context);
       } else {
@@ -1066,24 +1038,6 @@ ${selected.passage}`);
     } finally {
       this.suggestionSends.delete(key);
     }
-  }
-
-  private async suggestionExcerpts(workspace: string, paths: readonly string[]): Promise<string[]> {
-    const previews = await Promise.allSettled(
-      paths.map((path) => readWorkspaceFile(workspace, path)),
-    );
-    return previews
-      .flatMap((preview) => {
-        if (preview.status !== "fulfilled" || preview.value.binary) return [];
-        const excerpt = preview.value.content.trim().slice(0, 480);
-        if (!excerpt) return [];
-        const indented = excerpt
-          .split("\n")
-          .map((line) => `    ${line}`)
-          .join("\n");
-        return [`Excerpt from ${preview.value.path}:\n\n${indented}`];
-      })
-      .slice(0, 2);
   }
 
   getWorkspacePath(workspaceId: string): string | undefined {

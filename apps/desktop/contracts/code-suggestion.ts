@@ -51,7 +51,6 @@ export interface CodeSuggestionExcerpt extends CodeLocation {
 export interface CodeSuggestionContext {
   readonly anchor: CodeSuggestionExcerpt;
   readonly surroundingSource?: CodeSuggestionExcerpt;
-  readonly relatedSource?: CodeSuggestionExcerpt;
   readonly fullFile?: true;
   readonly endLine: number;
   readonly projectGoal?: string;

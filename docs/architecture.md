@@ -156,8 +156,8 @@ preserve offsets; they do not preserve the exact word after reflow within a larg
 ## Build and Maintain conversation turns
 
 Build and Maintain send short user messages through the selected Pi session. The main
-process includes the project direction and a small excerpt or the selected context.
-Pi answers from that context in a single reply. The session owns streaming, Stop,
+process includes the project direction and any selected context. Pi inspects the checkout
+through its built-in read-only tools, with tool activity visible in the thread. The session owns streaming, Stop,
 and transcript persistence.
 
 The latest suggestion reply has two fixed actions. Try this references the preceding

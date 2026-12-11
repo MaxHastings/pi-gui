@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { buildCodeSuggestionContext } from "../../electron/platform/files/code-suggestion-context";
 
-test("a large source file contributes the enclosing definition and a bounded related test", async () => {
+test("a large source file contributes the enclosing definition", async () => {
   const workspace = await mkdtemp(join(tmpdir(), "pi-gui-suggestion-context-"));
   const padding = Array.from({ length: 140 }, (_, i) => `// Separate feature ${i}`);
   const declaration = "export function parseAccount(input) {";
@@ -15,11 +15,6 @@ test("a large source file contributes the enclosing definition and a bounded rel
       "\n",
     ),
   );
-  await writeFile(
-    join(workspace, "accounts.test.js"),
-    "import { parseAccount } from './accounts.js';\nexpect(parseAccount('{}')).toEqual({});\n",
-  );
-
   const line = padding.length + 2;
   const context = await buildCodeSuggestionContext(workspace, {
     workspaceId: "accounts",
@@ -33,6 +28,4 @@ test("a large source file contributes the enclosing definition and a bounded rel
   expect(context?.anchor.text).toContain(declaration);
   expect(context?.anchor.text).toContain("return normalizeAccount(account);");
   expect(context?.anchor.text).not.toContain("Separate feature 0");
-  expect(context?.relatedSource).toMatchObject({ path: "accounts.test.js" });
-  expect(context?.relatedSource?.text).toContain("expect(parseAccount('{}')).toEqual({});");
 });

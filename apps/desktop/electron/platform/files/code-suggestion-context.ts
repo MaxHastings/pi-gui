@@ -6,13 +6,11 @@ import type {
   MessageSuggestionContext,
   MessageSuggestionSource,
 } from "../../../contracts/code-suggestion";
-import { dirname, extname } from "node:path/posix";
-import { listWorkspaceFiles, readWorkspaceFile } from "./app-store-files";
+import { readWorkspaceFile } from "./app-store-files";
 
 const MAX_EXCERPT_CHARS = 2_400;
 const MAX_SELECTION_CHARS = 1_600;
 const MAX_FULL_FILE_BYTES = 4_096;
-const MAX_RELATED_FILES = 12;
 const DECLARATION =
   /\b(?:class|def|enum|fn|func|function|impl|interface|record|struct|trait|type)\s+([\p{ID_Start}_$][\p{ID_Continue}$]*)/u;
 
@@ -33,17 +31,12 @@ export async function buildCodeSuggestionContext(
     ? { path: request.path, line: request.line, startLine: 1, text: preview.content }
     : excerpt(lines, request, start, end, MAX_EXCERPT_CHARS);
   const anchor = selection ? selection.anchor : surrounding;
-  const relatedSource =
-    !fullFile && symbol
-      ? await findRelatedSource(workspacePath, request.path, lines, symbol, start, end)
-      : undefined;
   return {
     anchor,
     endLine: anchor.startLine + anchor.text.split("\n").length - 1,
     ...(selection ? { surroundingSource: surrounding } : {}),
     ...(selection?.truncated ? { truncated: true } : {}),
     ...(fullFile ? { fullFile: true } : {}),
-    ...(relatedSource ? { relatedSource } : {}),
     ...(projectGoal ? { projectGoal } : {}),
     ...(symbol ? { symbol } : {}),
   };
@@ -80,53 +73,6 @@ function enclosingSource(lines: readonly string[], request: CodeSuggestionReques
     }
   }
   return { ...range, symbol: request.symbol };
-}
-
-async function findRelatedSource(
-  workspacePath: string,
-  sourcePath: string,
-  sourceLines: readonly string[],
-  symbol: string,
-  start: number,
-  end: number,
-): Promise<CodeSuggestionExcerpt | undefined> {
-  if (!/^[\p{ID_Start}_$][\p{ID_Continue}$]{0,127}$/u.test(symbol)) return;
-  const escaped = symbol.replaceAll("$", () => String.raw`\$`);
-  const reference = new RegExp(`(?<![\\p{ID_Continue}$])${escaped}(?![\\p{ID_Continue}$])`, "u");
-  const local = sourceLines.findIndex((line, index) => index >= end && reference.test(line));
-  if (local >= 0) return relatedExcerpt(sourceLines, sourcePath, local, end);
-
-  const extension = extname(sourcePath);
-  if (!/^\.[a-z][a-z0-9]{0,7}$/i.test(extension)) return;
-  const isTest = (file: string) => /(?:^|[/. _-])(?:tests?|specs?)(?:[/. _-]|$)/i.test(file);
-  const sourceDirectory = dirname(sourcePath);
-  const files = await listWorkspaceFiles(workspacePath).catch(() => []);
-  const candidates = files
-    .filter(
-      (file) =>
-        file !== sourcePath &&
-        extname(file) === extension &&
-        (dirname(file) === sourceDirectory || isTest(file)),
-    )
-    .sort((left, right) => Number(isTest(right)) - Number(isTest(left)))
-    .slice(0, MAX_RELATED_FILES);
-  const previews = await Promise.allSettled(
-    candidates.map((file) => readWorkspaceFile(workspacePath, file)),
-  );
-  for (const preview of previews) {
-    if (preview.status !== "fulfilled" || preview.value.binary) continue;
-    const lines = preview.value.content.split("\n");
-    const index = lines.findIndex((line) => reference.test(line));
-    if (index >= 0) return relatedExcerpt(lines, preview.value.path, index);
-  }
-
-  const earlierLines = sourceLines.slice(0, start);
-  const earlier = earlierLines.findIndex((line) => reference.test(line));
-  if (earlier >= 0) return relatedExcerpt(earlierLines, sourcePath, earlier);
-}
-
-function relatedExcerpt(lines: readonly string[], path: string, index: number, floor = 0) {
-  return excerpt(lines, { path, line: index + 1 }, Math.max(floor, index - 3), index + 5, 700);
 }
 
 function selectedExcerpt(

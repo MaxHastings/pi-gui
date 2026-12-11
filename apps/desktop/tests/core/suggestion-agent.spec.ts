@@ -47,6 +47,7 @@ async function setup(
   const workspace = await makeGitWorkspace("suggestion-thread");
   const file = join(workspace, "feature.ts");
   await writeFile(file, "export const feature = true;\n");
+  await writeFile(join(workspace, "..", "outside.txt"), "outside-only content");
   await seedScriptedProvider(agentDir, server.baseUrl);
   const launch = () =>
     launchDesktop(profile, { agentDir, initialWorkspaces: [workspace], testMode: "background" });
@@ -69,10 +70,19 @@ test("Build and Maintain use visible, read-only conversation turns and send inli
       }
       return { text: "Added the recent files list." };
     }
-    if (input === anotherSuggestionPrompt) return { text: another };
+    const last = request.messages.at(-1);
+    if (input === anotherSuggestionPrompt) {
+      if (last?.role !== "tool") return { tool: "read", args: { path: "feature.ts" } };
+      if (last.content.includes("export const feature")) {
+        return { tool: "write", args: { path: "feature.ts", content: "unexpected edit" } };
+      }
+      return { text: another };
+    }
     if (input.startsWith("What’s one concrete thing")) {
+      if (last?.role !== "tool") return { tool: "read", args: { path: "../outside.txt" } };
       return { text: "I need more evidence. Which part of the editor is failing?" };
     }
+    if (last?.role !== "tool") return { tool: "read", args: { path: "feature.ts" } };
     return { text: response, finishAfter: finishBuild.promise };
   });
   const app = await launch();
@@ -91,12 +101,16 @@ test("Build and Maintain use visible, read-only conversation turns and send inli
     await expect(assistant.getByText("Restore the last file", { exact: false })).toBeVisible();
     await expect(page.getByRole("button", { name: "Stop run" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Try this", exact: true })).toHaveCount(0);
-    expect(server.requests[0]?.toolNames).toEqual([]);
+    expect(server.requests[0]?.toolNames).toEqual(
+      expect.arrayContaining(["read", "find", "ls", "grep"]),
+    );
+    expect(server.requests[0]?.toolNames).not.toContain("write");
+    await expect(page.locator(".timeline-tool").filter({ hasText: "feature.ts" })).toBeVisible();
     const exactPrompt = requestText(server.requests[0]!);
     expect(
       exactPrompt.startsWith(suggestionPrompt("next-step", [`Project direction: ${direction}`])),
     ).toBe(true);
-    expect(exactPrompt).toContain("Excerpt from README.md");
+    expect(exactPrompt).toBe(suggestionPrompt("next-step", [`Project direction: ${direction}`]));
     expect((await getSelectedTranscript(page))?.transcript).toContainEqual(
       expect.objectContaining({ kind: "message", role: "user", text: exactPrompt }),
     );
@@ -112,6 +126,7 @@ test("Build and Maintain use visible, read-only conversation turns and send inli
     await chooser.getByRole("button", { name: "Give me another" }).click();
     await expect(user.last()).toContainText(anotherSuggestionPrompt);
     await expect(assistant.getByText(another)).toBeVisible();
+    expect(await readFile(file, "utf8")).toBe("export const feature = true;\n");
     await expect(chooser.getByRole("button", { name: "Try this" })).toBeVisible();
     await expect(draft).toHaveValue("Keep this unsent.");
 
@@ -140,14 +155,20 @@ test("Build and Maintain use visible, read-only conversation turns and send inli
     await expect(chooser.getByRole("button", { name: "Give me another" })).toBeVisible();
     await expect(chooser.getByRole("button", { name: "Try this" })).toBeVisible();
     expect(await readFile(file, "utf8")).toBe("export const recent = true;\n");
-    const maintainRequest = server.requests.find((request) =>
+    const maintainRequests = server.requests.filter((request) =>
       requestText(request).startsWith("What’s one concrete thing"),
     );
-    expect(maintainRequest?.toolNames).toEqual([]);
-    expect(
-      server.requests.find((request) => requestText(request) === anotherSuggestionPrompt)
-        ?.toolNames,
-    ).toEqual([]);
+    expect(maintainRequests[0]?.toolNames).toContain("read");
+    expect(maintainRequests.at(-1)?.messages.at(-1)?.content).toContain(
+      "inside the current checkout",
+    );
+    expect(maintainRequests.at(-1)?.messages.at(-1)?.content).not.toContain("outside-only content");
+    const anotherRequests = server.requests.filter(
+      (request) => requestText(request) === anotherSuggestionPrompt,
+    );
+    expect(anotherRequests[0]?.toolNames).toContain("read");
+    expect(anotherRequests[0]?.toolNames).not.toContain("write");
+    expect(anotherRequests.at(-1)?.messages.at(-1)?.content).not.toContain("unexpected edit");
   } finally {
     finishBuild.open();
     await app.close();

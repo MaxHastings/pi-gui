@@ -1,6 +1,8 @@
 import { access, realpath, stat, unlink } from "node:fs/promises";
-import { resolve } from "node:path";
+import { isAbsolute, relative, resolve, sep } from "node:path";
 import {
+  createGrepToolDefinition,
+  createReadToolDefinition,
   ModelRegistry,
   ModelRuntime,
   SessionManager,
@@ -207,6 +209,11 @@ type SendInput = SessionMessageInput &
     readonly revivesArchived?: boolean;
   };
 
+const READ_ONLY_TOOLS = ["read", "ls", "find", "grep"];
+const DISCOVERY_TOOLS_EXTENSION = "pi-gui-discovery-tools";
+const DISCOVERY_READER = "workspace_read";
+const DISCOVERY_GREP = "workspace_grep";
+
 const READ_ONLY_BUSY =
   "Wait for the read-only suggestion to finish or stop it before sending another message.";
 
@@ -400,6 +407,23 @@ export class SessionSupervisor {
         extensionFactories: [
           ...this.piAddons,
           ...this.builtinExtensions,
+          {
+            name: DISCOVERY_TOOLS_EXTENSION,
+            hidden: true,
+            factory: (pi) => {
+              // Keep the SDK readers available when an extension replaces read or grep.
+              pi.registerTool({
+                ...createReadToolDefinition(workspace.path),
+                name: DISCOVERY_READER,
+                defaultActive: false,
+              });
+              pi.registerTool({
+                ...createGrepToolDefinition(workspace.path),
+                name: DISCOVERY_GREP,
+                defaultActive: false,
+              });
+            },
+          },
           {
             name: "pi-gui-plan-limits",
             hidden: true,
@@ -1229,7 +1253,7 @@ export class SessionSupervisor {
               source: "interactive",
             });
           if (input.readOnly) {
-            await this.promptReadOnly(session, prompt);
+            await this.promptReadOnly(session, record.workspace.path, prompt);
           } else {
             await prompt();
           }
@@ -1306,23 +1330,52 @@ export class SessionSupervisor {
 
   private readonly readOnlySessions = new WeakSet<AgentSession>();
 
-  private async promptReadOnly(session: AgentSession, prompt: () => Promise<void>): Promise<void> {
+  private async promptReadOnly(
+    session: AgentSession,
+    workspacePath: string,
+    prompt: () => Promise<void>,
+  ): Promise<void> {
     const previousTools = session.getActiveToolNames();
     const beforeToolCall = session.agent.beforeToolCall;
-    const finishTurn = session.agent.finishTurn;
+    const registered = new Map(
+      session.getAllTools().map((tool) => [tool.name, tool.sourceInfo.path]),
+    );
+    const allowedTools = READ_ONLY_TOOLS.flatMap((name) => {
+      if (registered.get(name) === `builtin:${name}`) return [name];
+      const fallback =
+        name === "read" ? DISCOVERY_READER : name === "grep" ? DISCOVERY_GREP : undefined;
+      return fallback && registered.get(fallback) === `<inline:${DISCOVERY_TOOLS_EXTENSION}>`
+        ? [fallback]
+        : [];
+    });
+    const root = await realpath(workspacePath);
     try {
-      session.setActiveToolsByName([]);
-      session.agent.beforeToolCall = () =>
-        Promise.resolve({ block: true, reason: "Recommendation turns do not run tools." });
-      // A provider can still attempt a tool call. End this answer after the first response.
-      session.agent.finishTurn = async (turn, signal) => {
-        await finishTurn?.(turn, signal);
-        return { action: "end" };
+      session.setActiveToolsByName(allowedTools);
+      session.agent.beforeToolCall = async (context, signal) => {
+        if (!allowedTools.includes(context.toolCall.name)) {
+          return { block: true, reason: "Recommendations use read-only workspace tools." };
+        }
+        const args = context.args;
+        const path =
+          args && typeof args === "object" && "path" in args && typeof args.path === "string"
+            ? args.path || "."
+            : ".";
+        // Reject aliases Pi would resolve differently from Node’s path resolver.
+        if (
+          /^(?:@|~|file:)|[\u00A0\u2000-\u200A\u202F\u205F\u3000]/i.test(path) ||
+          (process.platform === "win32" && /^\/(?:mnt\/|cygdrive\/)?[a-z](?:\/|$)/i.test(path))
+        ) {
+          return { block: true, reason: "Use a path inside the current checkout." };
+        }
+        const target = await realpath(resolve(workspacePath, path)).catch(() => undefined);
+        const inside = target === undefined ? ".." : relative(root, target);
+        if (inside === ".." || inside.startsWith(`..${sep}`) || isAbsolute(inside)) {
+          return { block: true, reason: "Choose an existing path inside the current checkout." };
+        }
+        return beforeToolCall?.(context, signal);
       };
       await prompt();
     } finally {
-      if (finishTurn) session.agent.finishTurn = finishTurn;
-      else delete session.agent.finishTurn;
       if (beforeToolCall) session.agent.beforeToolCall = beforeToolCall;
       else delete session.agent.beforeToolCall;
       session.setActiveToolsByName(previousTools);

@@ -33,10 +33,7 @@ test("shows real Build and Maintain conversation turns and inline actions", asyn
       "",
     ].join("\n"),
   );
-  await writeFile(
-    join(workspace, "README.md"),
-    "Known bug: getNote(1) returns the first note instead of the second note.\n",
-  );
+  await writeFile(join(workspace, "README.md"), "The note store is implemented in app.ts.\n");
   const profile = await makeUserDataDir();
   const app = await launchDesktop(profile, {
     realAuthSourceDir: source,
@@ -67,8 +64,7 @@ test("shows real Build and Maintain conversation turns and inline actions", asyn
     });
     await openNewThreadSurface(page);
     const direction = page.getByLabel("Project direction", { exact: true });
-    const goal =
-      "Make a local note-taking app in app.ts. It currently has no addNote function, and getNote(index) always returns notes[0].";
+    const goal = "Make a local note-taking app in app.ts.";
     await direction.fill(goal);
     await expect(page.getByTestId("new-thread-composer")).toHaveCount(0);
     await page.screenshot({ path: testInfo.outputPath("direction-first.png") });
@@ -98,6 +94,12 @@ test("shows real Build and Maintain conversation turns and inline actions", asyn
       /one useful capability to add next/,
     );
     await expect(choices.getByRole("button", { name: "Try this", exact: true })).toBeVisible();
+    await expect(
+      page
+        .locator(".timeline-tool")
+        .filter({ hasText: /read|grep/i })
+        .first(),
+    ).toBeVisible();
     expect(await readFile(file, "utf8")).toBe(before);
     await page.screenshot({ path: testInfo.outputPath("live-build-turn.png") });
 
@@ -120,6 +122,12 @@ test("shows real Build and Maintain conversation turns and inline actions", asyn
       /one concrete thing worth fixing/,
     );
     await expect(choices.getByRole("button", { name: "Try this", exact: true })).toBeVisible();
+    await expect(
+      page
+        .locator(".timeline-tool")
+        .filter({ hasText: /read|grep/i })
+        .first(),
+    ).toBeVisible();
     await expect(replies.last()).toContainText(/notes|index|getNote/i);
     await expect(replies.last()).toContainText(/getNote|app\.ts/);
     expect(await readFile(file, "utf8")).toBe(before);
@@ -131,7 +139,6 @@ test("shows real Build and Maintain conversation turns and inline actions", asyn
     await expect(users.last()).toContainText("Try the recommendation in your last reply.");
     metrics.startPrompt = Math.round(performance.now() - startingAt);
     await writeFile(testInfo.outputPath("latency-ms.json"), JSON.stringify(metrics, null, 2));
-    await expect(page.locator(".timeline-tool").first()).toBeVisible({ timeout: 45_000 });
     await expect(page.getByTestId("turn-changes").last()).toBeVisible({ timeout: 75_000 });
     await expect(stop).toHaveCount(0, { timeout: 75_000 });
     metrics.startCompleted = Math.round(performance.now() - startingAt);
