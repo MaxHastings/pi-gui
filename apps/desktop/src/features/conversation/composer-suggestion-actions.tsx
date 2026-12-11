@@ -14,22 +14,20 @@ export interface ComposerSuggestionWorkflow {
 
 export function ComposerSuggestionActions({
   workflow,
-  running,
 }: {
   readonly workflow: ComposerSuggestionWorkflow;
-  readonly running: boolean;
 }) {
   const [choosingFor, setChoosingFor] = useState<string>();
 
   const { act } = workflow;
   // The optimistic prompt arrives before the session reports running. An absent
   // reply in that window is still pending, not a failed recommendation.
-  const suggestion = running || workflow.pending ? undefined : workflow.suggestion;
+  const suggestion = workflow.pending ? undefined : workflow.suggestion;
   const anchor = suggestion?.reply ?? suggestion?.prompt;
   const task = suggestion?.preparedTask;
 
   const choosingMode = anchor !== undefined && anchor.id === choosingFor;
-  const disabled = running || workflow.pending;
+  const disabled = workflow.pending;
 
   return (
     <>

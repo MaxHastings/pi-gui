@@ -84,7 +84,7 @@ interface ComposerPanelProps {
   readonly modelOnboarding: ModelOnboardingState;
   readonly onOpenModelSettings: (section: ModelOnboardingSettingsSection) => void;
   readonly workflow: ComposerSuggestionWorkflow;
-  readonly onSubmit: () => void;
+  readonly onSubmit: (deliverAs?: "steer" | "followUp") => void;
   readonly onSubmitDictation: (draft: string) => void;
   readonly onStop: () => void;
   readonly showMentionMenu: boolean;
@@ -163,17 +163,15 @@ export function ComposerPanel({
 }: ComposerPanelProps) {
   const hasComposerInput =
     composerDraft.trim().length > 0 || attachments.length > 0 || annotations.list.length > 0;
-  const primaryActionIsStop = selectedSession.status === "running" && !hasComposerInput;
+  const running = selectedSession.status === "running";
+  const canSend = hasComposerInput && !modelOnboarding.requiresModelSelection;
 
   return (
     <footer className="composer" aria-busy={preparingTaskDraft}>
       <div className="conversation conversation--composer" inert={preparingTaskDraft}>
         <ExtensionNotices notices={extensionNotices} />
-        {!selectedSession.archivedAt && (
-          <ComposerSuggestionActions
-            workflow={workflow}
-            running={selectedSession.status === "running"}
-          />
+        {!selectedSession.archivedAt && !running && (
+          <ComposerSuggestionActions workflow={workflow} />
         )}
         <ComposerSurface
           lastError={lastError}
@@ -217,7 +215,11 @@ export function ComposerPanel({
           onEnableMentionExtension={onEnableMentionExtension}
           textareaLabel="Composer"
           textareaTestId="composer"
-          textareaPlaceholder="Ask pi to inspect the repo, run a fix, or continue the current thread..."
+          textareaPlaceholder={
+            running
+              ? "Guide this run or queue a follow-up…"
+              : "Ask Pi to inspect the project, make a change, or continue…"
+          }
           pinnedCards={pinnedCards}
           extensionDock={extensionDock}
           extensionDockExpanded={extensionDockExpanded}
@@ -228,6 +230,41 @@ export function ComposerPanel({
           }
           footer={(dictationButton, dictationActive) => (
             <div className="composer__footer">
+              {running && hasComposerInput && (
+                <div className="composer__delivery" role="group" aria-label="While Pi works">
+                  {composerDraft.trimStart().startsWith("/") ? (
+                    <button
+                      type="button"
+                      className="button button--secondary"
+                      disabled={dictationActive || !canSend}
+                      onClick={() => onSubmit()}
+                    >
+                      Send command
+                    </button>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        className="button button--secondary"
+                        title="Guide the current run (Cmd or Ctrl + Enter)"
+                        disabled={dictationActive || !canSend}
+                        onClick={() => onSubmit("steer")}
+                      >
+                        Steer now
+                      </button>
+                      <button
+                        type="button"
+                        className="button button--primary"
+                        title="Send after the current run (Enter)"
+                        disabled={dictationActive || !canSend}
+                        onClick={() => onSubmit("followUp")}
+                      >
+                        {editingQueuedMessageId ? "Update queue" : "Queue for later"}
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
               <div className="composer__footer-row">
                 <div className="composer__config">
                   <ModelSelector
@@ -255,18 +292,14 @@ export function ComposerPanel({
                     <PlusIcon />
                   </button>
                   <button
-                    aria-label={primaryActionIsStop ? "Stop run" : "Send message"}
+                    aria-label={running ? "Stop run" : "Send message"}
                     className="button button--primary button--cta-icon"
                     data-testid="send"
                     type="button"
-                    disabled={
-                      dictationActive ||
-                      (!primaryActionIsStop &&
-                        (!hasComposerInput || modelOnboarding.requiresModelSelection))
-                    }
-                    onClick={onSubmit}
+                    disabled={!running && (dictationActive || !canSend)}
+                    onClick={running ? onStop : () => onSubmit()}
                   >
-                    {primaryActionIsStop ? <StopSquareIcon /> : <ArrowUpIcon />}
+                    {running ? <StopSquareIcon /> : <ArrowUpIcon />}
                   </button>
                 </div>
               </div>

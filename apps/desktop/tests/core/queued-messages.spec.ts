@@ -304,6 +304,9 @@ test("delineates queued follow-ups and submitted steers in the timeline", async 
     ).toHaveCount(0);
     await expect(window.getByTestId("transcript")).toContainText("Steer the current run now");
 
+    await composer.fill("One more correction");
+    await window.getByRole("button", { name: "Steer now" }).click();
+    await expect(window.getByTestId("transcript")).toContainText("One more correction");
     await emitQueuedMessageStarted(harness, window, queuedFollowUp, []);
     await expect(window.getByTestId("queued-composer-messages")).toHaveCount(0);
     await expect(window.getByTestId("transcript")).toContainText(queuedFollowUp.text);
@@ -321,6 +324,7 @@ test("delineates queued follow-ups and submitted steers in the timeline", async 
         "user:Start a long reply",
         `user:${queuedSteer.text}`,
         "user:Steer the current run now",
+        "user:One more correction",
         `user:${queuedFollowUp.text}`,
         "assistant:Answering the queued follow-up",
       ]);

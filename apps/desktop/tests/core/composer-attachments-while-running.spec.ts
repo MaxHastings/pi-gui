@@ -90,7 +90,7 @@ test("shows an image pasted while the thread is running", async () => {
 
     // The next message, queued behind the running turn, takes the image with it.
     await composer.fill("And this one");
-    await composer.press("Enter");
+    await window.getByRole("button", { name: "Queue for later" }).click();
     await expect
       .poll(async () =>
         (await getDesktopState(window)).queuedComposerMessages.map((message) => ({

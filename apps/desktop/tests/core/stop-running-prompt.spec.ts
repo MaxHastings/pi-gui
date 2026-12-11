@@ -146,7 +146,13 @@ for (const { finish, prompt } of pendingPrompts) {
       }
       await clickSession(page, "Pending prompt");
       await expect(page.getByRole("button", { name: "Stop run", exact: true })).toBeVisible();
+      const composer = page.getByTestId("composer");
+      await composer.press("Enter");
+      await composer.fill("Preserve this draft.");
+      await expect(page.getByRole("button", { name: "Steer now" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Queue for later" })).toBeVisible();
       await page.getByRole("button", { name: "Stop run", exact: true }).click();
+      await expect(composer).toHaveValue("Preserve this draft.");
       await expect(page.getByTestId("send")).toHaveAttribute("aria-label", "Send message", {
         timeout: 5_000,
       });

@@ -102,11 +102,6 @@ export function useSessionComposer(params: UseSessionComposerParams) {
     const draft = options.draft ?? composerDraft;
     const hasComposerInput =
       draft.trim().length > 0 || composerAttachments.length > 0 || annotations.list.length > 0;
-    if (selectedSession.status === "running" && !hasComposerInput) {
-      stopCurrentRun();
-      return;
-    }
-
     if (!hasComposerInput) {
       return;
     }

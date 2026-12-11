@@ -1236,7 +1236,7 @@ export default function App() {
                       section,
                     )
                   }
-                  onSubmit={() => submitComposerDraft()}
+                  onSubmit={(deliverAs) => submitComposerDraft({ deliverAs })}
                   onSubmitDictation={(draft) => submitComposerDraft({ draft })}
                   onStop={stopCurrentRun}
                   selectedSession={selectedSession}

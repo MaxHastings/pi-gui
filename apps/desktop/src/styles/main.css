@@ -1525,6 +1525,20 @@
   color: var(--muted);
 }
 
+.composer__delivery {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.composer__delivery .button {
+  min-height: 30px;
+  padding: 4px 10px;
+  font-size: 13px;
+}
+
 .composer__actions {
   display: flex;
   flex-shrink: 0;
