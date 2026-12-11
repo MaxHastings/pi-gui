@@ -1257,12 +1257,14 @@ export class DesktopAppStore {
     const instructions = request.continuePlaytestId
       ? `${SUGGESTION_PLANNING_PROMPT} The developer explicitly chose to plan a build for the selected idea. Use the recorded playtest as evidence only for the behavior that was checked. Scope a missing part of the selected idea, or explain if the checkout already provides the whole outcome. ${BUILD_MODULE_PLAN}`
       : intent === "investigate"
-        ? `${SUGGESTION_PLANNING_PROMPT} Help confirm the selected symptom before committing to a fix. If evidence is missing, offer a short question or a diagnostic first step.`
-        : intent === "cleanup"
-          ? `${SUGGESTION_PLANNING_PROMPT} ${CLEANUP_SCOPE}`
-          : intent
-            ? `${SUGGESTION_PLANNING_PROMPT} ${BUILD_MODULE_PLAN}`
-            : SUGGESTION_PLANNING_PROMPT;
+        ? `${SUGGESTION_PLANNING_PROMPT} Help confirm the selected symptom before committing to a fix.`
+        : intent === "maintain"
+          ? `${SUGGESTION_PLANNING_PROMPT} For a repair, plan around the selected symptom. For prevention, follow this guidance: ${CLEANUP_SCOPE}`
+          : intent === "cleanup"
+            ? `${SUGGESTION_PLANNING_PROMPT} ${CLEANUP_SCOPE}`
+            : intent
+              ? `${SUGGESTION_PLANNING_PROMPT} ${BUILD_MODULE_PLAN}`
+              : SUGGESTION_PLANNING_PROMPT;
     const requestPlan = async (
       signal: AbortSignal,
       prompt: string,

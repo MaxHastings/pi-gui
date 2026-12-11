@@ -114,6 +114,7 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     outcome: "Search filters keep their existing behavior",
     work: "Consolidate the duplicated filter predicate.",
     verify: "Run the combined filter regression test.",
+    assumption: "The existing search module owns the shared predicate.",
   };
   const expandedCleanupStep = {
     outcome: "Search and saved searches share the same filter policy",
@@ -161,6 +162,7 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     outcome: "Find accounts active this week",
     work: "Add a seven-day activity filter to account search.",
     verify: "Check that an older account is excluded and a recent one appears.",
+    assumption: "Use the account query’s existing timezone.",
   };
   const buildReply = "I received the agreed next step in this thread.";
   const uncommittedFile = "fresh-task-note.txt";
@@ -682,6 +684,8 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     )?.content;
     expect(planningInstructions).toContain("keep deferred work out of the current plan");
     expect(planningInstructions).toContain("a different immediate action or observable result");
+    expect(planningInstructions).toContain("Choose routine implementation details");
+    expect(planningInstructions).toContain("materially changes observable behavior");
     const planningContent = planningRequest?.messages.at(-1)?.content;
     expect(planningContent).toContain(firstAnswer);
     expect(planningContent).toContain(secondAnswer);
@@ -710,6 +714,7 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     await workflow.getByRole("button", { name: "Discuss this idea in chat" }).click();
     await expect(composer).toHaveValue(new RegExp(step.verify.replaceAll(".", "\\.")));
     const keptDraft = await composer.inputValue();
+    expect(keptDraft).toContain(step.assumption);
     expect(keptDraft).toContain(firstAnswer);
     expect(keptDraft).toContain(secondAnswer);
 
@@ -1200,6 +1205,8 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     await projectChoices.getByRole("button", { name: new RegExp(cleanupIdea.title) }).click();
     await expect(projectPane.getByRole("heading", { name: cleanupStep.outcome })).toBeVisible();
     await expect(projectPane.getByText(cleanupStep.verify, { exact: false })).toBeVisible();
+    await expect(projectPane.getByText(cleanupStep.assumption, { exact: false })).toBeVisible();
+    await expect(projectPane.getByText("Choose an answer to continue.")).toHaveCount(0);
     const planActions = projectPane.getByRole("region", { name: "Plan this suggestion" });
     await expect(planActions.getByRole("button")).toHaveText([
       "Do this cleanup",

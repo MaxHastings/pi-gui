@@ -380,6 +380,11 @@ export function SuggestionWorkflow({
             {result.step.outcome}
           </h2>
           <p>{result.step.work}</p>
+          {result.step.assumption && (
+            <p>
+              <strong>Assumption</strong> · {result.step.assumption}
+            </p>
+          )}
           <p>
             <strong>Verify</strong> · {result.step.verify}
           </p>

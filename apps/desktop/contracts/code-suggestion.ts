@@ -182,6 +182,7 @@ export interface SuggestionBuildStep {
   readonly outcome: string;
   readonly work: string;
   readonly verify: string;
+  readonly assumption?: string;
 }
 
 export type CodeSuggestionPlanResult =
@@ -253,7 +254,14 @@ export function formatSuggestionStep(
   step?: SuggestionBuildStep,
 ): string[] {
   return [
-    ...(step ? [`Outcome: ${step.outcome}`, `Scope: ${step.work}`, `Verify: ${step.verify}`] : []),
+    ...(step
+      ? [
+          `Outcome: ${step.outcome}`,
+          `Scope: ${step.work}`,
+          ...(step.assumption ? [`Assumption: ${step.assumption}`] : []),
+          `Verify: ${step.verify}`,
+        ]
+      : []),
     ...(step && choices.length
       ? ["Earlier choices (context only). Follow the approved scope if any choice goes further."]
       : []),

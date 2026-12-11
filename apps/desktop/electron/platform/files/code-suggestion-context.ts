@@ -363,7 +363,7 @@ function decodeSuggestionPlan(
       value.step &&
       typeof value.step === "object"
     ) {
-      const { outcome, work, verify } = value.step as Record<string, unknown>;
+      const { outcome, work, verify, assumption } = value.step as Record<string, unknown>;
       if (
         validText(outcome, MAX_SUGGESTION_STEP_LENGTH) &&
         validText(work, MAX_SUGGESTION_STEP_LENGTH) &&
@@ -371,7 +371,14 @@ function decodeSuggestionPlan(
       ) {
         return {
           state: "ready",
-          step: { outcome: outcome.trim(), work: work.trim(), verify: verify.trim() },
+          step: {
+            outcome: outcome.trim(),
+            work: work.trim(),
+            verify: verify.trim(),
+            ...(validText(assumption, MAX_SUGGESTION_STEP_LENGTH)
+              ? { assumption: assumption.trim() }
+              : {}),
+          },
         };
       }
     }

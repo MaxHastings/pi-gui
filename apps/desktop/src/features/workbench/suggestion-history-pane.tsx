@@ -265,6 +265,7 @@ function RecordedPlan({ result }: { readonly result: CodeSuggestionPlanResult })
         <strong>Ready to build</strong>
         <p>{result.step.outcome}</p>
         <p>{result.step.work}</p>
+        {result.step.assumption && <p>Assumption · {result.step.assumption}</p>}
         <p>Verify · {result.step.verify}</p>
       </>
     );

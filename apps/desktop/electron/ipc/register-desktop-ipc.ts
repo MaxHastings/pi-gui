@@ -1769,6 +1769,15 @@ function expectSuggestionBuildStep(raw: unknown): SuggestionBuildStep {
     outcome: expectSuggestionText(step.outcome, "outcome", MAX_SUGGESTION_STEP_LENGTH),
     work: expectSuggestionText(step.work, "work", MAX_SUGGESTION_STEP_LENGTH),
     verify: expectSuggestionText(step.verify, "verify", MAX_SUGGESTION_STEP_LENGTH),
+    ...(step.assumption === undefined
+      ? {}
+      : {
+          assumption: expectSuggestionText(
+            step.assumption,
+            "assumption",
+            MAX_SUGGESTION_STEP_LENGTH,
+          ),
+        }),
   };
 }
 

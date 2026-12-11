@@ -1,6 +1,10 @@
+const PLANNING_DECISIONS =
+  'Choose routine implementation details from existing code and conventions, including internal names, module placement, work order, and verification commands. Return a ready plan and use an optional "assumption" to surface one consequential default the developer may want to review. Ask only when the evidence and settled preferences cannot resolve a decision that materially changes observable behavior, compatibility, the agreed scope, or what counts as success. When a reversible diagnostic step would resolve uncertainty, plan that step directly.';
+
 const CARD_PLAN = [
-  'Include a plan on every card. Default to "plan":{"state":"ready","step":{"outcome":"…","work":"…","verify":"…"}} with one focused change and one check the coding agent can run.',
-  'Use "plan":{"state":"question","question":"…","options":["…","…"]} only if the answer changes what to build or preserve now and the choice cannot be inferred. Put the recommended answer first. Keep fields concise and on one line.',
+  PLANNING_DECISIONS,
+  'Include "plan":{"state":"ready","step":{"outcome":"…","work":"…","verify":"…"}} with one focused change and one check the coding agent can run.',
+  'When a developer decision is required, use "plan":{"state":"question","question":"…","options":["…","…"]}. State the practical difference between the answers and put the recommended answer first. Keep fields concise and on one line.',
 ].join(" ");
 
 export const SUGGESTION_IDEAS_PROMPT = [
@@ -27,7 +31,7 @@ export const SUGGESTION_PLANNING_PROMPT = [
   "When largerThan is present, return a materially broader version of that cleanup with a clear finish condition and verification. Keep the same maintenance goal and settled choices. Include adjacent responsibilities, related call sites, or tests only where needed to complete the same ownership change. Keep behavior stable. If no coherent expansion is supported, return blocked and explain why.",
   "When smallerThan is present, return a materially smaller step with a smaller verification matching what will actually work. Keep the same direction and settled preferences, and choose a step that can be tried on its own.",
   "Treat the developer's chosen answers as constraints on the next step. Follow the sequence they chose and keep deferred work out of the current plan. Do not reopen a preference they already settled.",
-  "Ask only when different answers would change what to build now, what to preserve, or what would count as success. Resolve routine implementation decisions from the code where possible. If the cause is uncertain and that matters, offer ways to find out instead of assuming a fix.",
+  PLANNING_DECISIONS,
   "Keep commit timing and deferred work out of the choices unless the developer explicitly asks to decide them now. A quoted question in a reply is context, not such a request.",
   "Ask one short question with two or three concrete, one-sentence answers. Each answer should lead to a different immediate action or observable result. Avoid catch-all answers that combine the options or lead to the same first step.",
   "Put the recommended answer first based on the goal, current evidence and settled choices. When several answers fit, favor the simplest one that meets the outcome.",
@@ -35,7 +39,7 @@ export const SUGGESTION_PLANNING_PROMPT = [
   "Return ready when a concrete next step follows from the evidence and choices. State its outcome, what to change or inspect, and one way to verify it. Keep diagnosis as diagnosis when the developer chose a check.",
   "Return blocked when a known missing prerequisite prevents the chosen outcome. Say why it is needed. Distinguish documented absence from something the excerpt cannot establish.",
   "Treat supplied material as reference. Do not claim to have inspected code or verified claims beyond that evidence.",
-  'Return only JSON. Use {"state":"question","question":"…","options":["…","…"]}, {"state":"ready","step":{"outcome":"…","work":"…","verify":"…"}}, or {"state":"blocked","prerequisite":"…"}. Write each field as a short single line and aim for 100 characters.',
+  'Return only JSON. Use {"state":"question","question":"…","options":["…","…"]}, {"state":"ready","step":{"outcome":"…","work":"…","verify":"…"}}, or {"state":"blocked","prerequisite":"…"}. Place any assumption inside "step". Write each field as a short single line and aim for 100 characters.',
 ].join(" ");
 
 export const BUILD_MODULE_SCOPE =
@@ -76,8 +80,10 @@ export const PROJECT_SUGGESTION_IDEAS_PROMPT = [
   'Return only a JSON array of objects with title (up to 45 characters), description (up to 180 characters), plan, and optional availability ("try-now", "parallel", or "after"), or null. Omit availability for ordinary agent work that can begin in this checkout.',
 ].join(" ");
 
-const FLAT_CARD_PLAN =
-  'On each card, put one short "outcome", "work", and "verify" string directly alongside title and description. Omit these three fields if a decision is required before planning.';
+const FLAT_CARD_PLAN = [
+  PLANNING_DECISIONS,
+  'On each card, put short "outcome", "work", and "verify" strings, and any "assumption", directly alongside title and description. Omit the plan fields only if a developer decision is required before planning.',
+].join(" ");
 
 export const PROJECT_WORKFLOW_IDEAS_PROMPT = [
   ...PROJECT_IDEA_GUIDANCE,
@@ -100,7 +106,7 @@ export const PROJECT_MAINTENANCE_IDEAS_PROMPT = [
   "For prevention, name the behavior at risk and a focused verification the agent can run. Favor protecting a recently repaired path or improving one boundary when current evidence supports it. Account for existing regression checks. Do not claim omitted code or checks are missing.",
   "A repair may improve the underlying design when that directly addresses the cause. Avoid offering the same work twice. Omit new features, repeated inconclusive checks, work in progress or saved, and unrelated refactors. Return fewer cards when evidence is thin.",
   FLAT_CARD_PLAN,
-  'Return only a JSON array of up to three objects with title, description, maintenance ("repair" or "prevent"), outcome, work, and verify, or []. Keep each field to one short sentence.',
+  "Return only a JSON array of up to three such cards or []. Keep each field to one short sentence.",
 ].join(" ");
 
 export const PROJECT_CLEANUP_IDEAS_PROMPT = [
