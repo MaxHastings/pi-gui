@@ -341,6 +341,21 @@ export function injectFileAttachmentPreamble(
   return text ? `${block}\n${text}` : block;
 }
 
+export const USER_MESSAGE_TAG_ENTRY = "pi-gui.user-message-tag";
+
+export function readUserMessageTag(entry: SessionEntry | undefined) {
+  if (entry?.type !== "custom" || entry.customType !== USER_MESSAGE_TAG_ENTRY) return;
+  if (!isRecord(entry.data)) return;
+  const { messageTag, normalTools } = entry.data;
+  return {
+    messageTag: typeof messageTag === "string" ? messageTag : undefined,
+    normalTools:
+      Array.isArray(normalTools) && normalTools.every((tool) => typeof tool === "string")
+        ? normalTools
+        : undefined,
+  };
+}
+
 /** One thing the transcript draws: a context message, or a custom entry pi itself projects to nothing. */
 type DisplaySource =
   | { readonly kind: "message"; readonly message: unknown }
@@ -364,7 +379,7 @@ export function transcriptFromMessages(
  * branch's pins. Pins read the whole branch, so a compaction never unpins one.
  */
 export function transcriptFromSession(
-  sessionManager: Pick<SessionManager, "buildContextEntries" | "getBranch">,
+  sessionManager: Pick<SessionManager, "buildContextEntries" | "getBranch" | "getEntry">,
   fallbackTimestamp = nowIso(),
 ): SessionTranscriptItem[] {
   return [
@@ -435,6 +450,9 @@ function transcriptFromSources(
         ...(typeof message.id === "string" ? { sourceMessageId: message.id } : {}),
         role,
         text,
+        ...(role === "user" && typeof message.messageTag === "string"
+          ? { messageTag: message.messageTag }
+          : {}),
         ...(attachments.length > 0 ? { attachments } : {}),
         ...(role === "assistant" &&
         typeof message.stopReason === "string" &&
@@ -480,7 +498,7 @@ export function customMessageTranscriptItem(
  * projector supplies the original message and summary content for that range.
  */
 export function displayMessagesFromSession(
-  sessionManager: Pick<SessionManager, "buildContextEntries">,
+  sessionManager: Pick<SessionManager, "buildContextEntries" | "getEntry">,
 ) {
   return displaySourcesFromSession(sessionManager).flatMap((source) =>
     source.kind === "message" ? [source.message] : [],
@@ -492,7 +510,7 @@ export function displayMessagesFromSession(
  * messages, so cards are read from the entries directly.
  */
 function displaySourcesFromSession(
-  sessionManager: Pick<SessionManager, "buildContextEntries">,
+  sessionManager: Pick<SessionManager, "buildContextEntries" | "getEntry">,
 ): DisplaySource[] {
   return sessionManager.buildContextEntries().flatMap((entry, index): DisplaySource[] => {
     if (isExtensionCardEntry(entry)) {
@@ -506,9 +524,14 @@ function displaySourcesFromSession(
     // A retained range can contain older compactions. Only the latest one,
     // which Pi places first, contributes a summary (matching Pi's projection).
     if (entry.type === "compaction" && index > 0) return [];
+    const parent =
+      entry.type === "message" && entry.message.role === "user" && entry.parentId
+        ? sessionManager.getEntry(entry.parentId)
+        : undefined;
+    const messageTag = readUserMessageTag(parent)?.messageTag;
     return sessionEntryToContextMessages(entry).map((message) => ({
       kind: "message",
-      message: { ...message, id: entry.id },
+      message: { ...message, id: entry.id, messageTag },
     }));
   });
 }

@@ -94,6 +94,8 @@ import {
   deriveWorkspaceTitle,
   determineRunOutcome,
   displayMessagesFromSession,
+  readUserMessageTag,
+  USER_MESSAGE_TAG_ENTRY,
   extractPreview,
   injectFileAttachmentPreamble,
   isExtensionCardEntry,
@@ -201,6 +203,8 @@ export interface SyncWorkspaceResult {
 
 export interface SendMessageOptions {
   readonly readOnly?: boolean;
+  /** Sends as literal text and tags the persisted user message. */
+  readonly messageTag?: string;
 }
 
 /** Only a direct send revives an archived thread. */
@@ -1116,12 +1120,12 @@ export class SessionSupervisor {
     const session = this.requireSession(record);
     if (this.readOnlySessions.has(session)) throw new Error(READ_ONLY_BUSY);
     if (
-      input.readOnly &&
+      (input.readOnly || input.messageTag) &&
       (isRecordBusy(record) || record.queuedMessages.length > 0 || record.queueStepsPending > 0)
     ) {
       throw new Error("Wait for this thread’s current and queued work to finish.");
     }
-    const isExtensionCommand = this.isExtensionCommand(session, input.text);
+    const isExtensionCommand = !input.messageTag && this.isExtensionCommand(session, input.text);
     if (input.extensionCommandOnly && !isExtensionCommand) {
       throw new Error(`${input.text.trim().split(/\s/, 1)[0]} is not an extension command`);
     }
@@ -1247,11 +1251,42 @@ export class SessionSupervisor {
         });
       } else {
         try {
-          const prompt = () =>
-            session.prompt(promptText, {
-              ...(images && images.length > 0 ? { images } : {}),
-              source: "interactive",
-            });
+          const messageTag = input.messageTag;
+          const prompt = async (normalTools?: string[]) => {
+            let unsubscribe: (() => void) | undefined;
+            try {
+              await session.prompt(promptText, {
+                ...(images && images.length > 0 ? { images } : {}),
+                source: "interactive",
+                ...(messageTag || normalTools
+                  ? {
+                      expandPromptTemplates: !messageTag,
+                      preflightResult: (disposition) => {
+                        if (disposition !== "started") return;
+                        let tagged = false;
+                        unsubscribe = session.subscribe((event) => {
+                          if (
+                            tagged ||
+                            event.type !== "message_end" ||
+                            event.message.role !== "user"
+                          )
+                            return;
+                          tagged = true;
+                          // Pi appends the user entry immediately after publishing message_end.
+                          // Its parent records the action without adding anything to model context.
+                          session.sessionManager.appendCustomEntry(USER_MESSAGE_TAG_ENTRY, {
+                            messageTag,
+                            normalTools,
+                          });
+                        });
+                      },
+                    }
+                  : {}),
+              });
+            } finally {
+              unsubscribe?.();
+            }
+          };
           if (input.readOnly) {
             await this.promptReadOnly(session, record.workspace.path, prompt);
           } else {
@@ -1333,7 +1368,7 @@ export class SessionSupervisor {
   private async promptReadOnly(
     session: AgentSession,
     workspacePath: string,
-    prompt: () => Promise<void>,
+    prompt: (normalTools: string[]) => Promise<void>,
   ): Promise<void> {
     const previousTools = session.getActiveToolNames();
     const beforeToolCall = session.agent.beforeToolCall;
@@ -1374,12 +1409,35 @@ export class SessionSupervisor {
         }
         return beforeToolCall?.(context, signal);
       };
-      await prompt();
+      await prompt(previousTools);
     } finally {
       if (beforeToolCall) session.agent.beforeToolCall = beforeToolCall;
       else delete session.agent.beforeToolCall;
       session.setActiveToolsByName(previousTools);
     }
+  }
+
+  private restoreReadOnlyRunTools(session: AgentSession): void {
+    // Pi restores the tool loadout recorded with the newest turn. When that turn
+    // was a temporary read-only run, recover the selection that preceded it.
+    const { sessionManager } = session;
+    const boundary = sessionManager
+      .getBranch()
+      .reverse()
+      .find(
+        (entry) =>
+          (entry.type === "message" && entry.message.role === "user") ||
+          (entry.type === "custom" && entry.customType === USER_MESSAGE_TAG_ENTRY),
+      );
+    const marker =
+      boundary?.type === "message" && boundary.parentId
+        ? sessionManager.getEntry(boundary.parentId)
+        : boundary;
+    const normalTools = readUserMessageTag(marker)?.normalTools;
+    if (!normalTools) return;
+    const discoveryTools = new Set([...READ_ONLY_TOOLS, DISCOVERY_READER, DISCOVERY_GREP]);
+    const addedTools = session.getActiveToolNames().filter((name) => !discoveryTools.has(name));
+    session.setActiveToolsByName([...normalTools, ...addedTools]);
   }
 
   async replaceQueuedMessages(
@@ -1763,6 +1821,7 @@ export class SessionSupervisor {
       };
     }
 
+    this.restoreReadOnlyRunTools(session);
     record.updatedAt = nowIso();
     await this.syncRecordAfterSessionMutation(record, { emitUpdate: true });
     return {
@@ -2171,6 +2230,7 @@ export class SessionSupervisor {
       this.records.set(nextKey, record);
     }
 
+    this.restoreReadOnlyRunTools(session);
     record.session = session;
     // The old session's agent_settled will not reach this record any more.
     record.runAwaitingSettle = session.isStreaming;
