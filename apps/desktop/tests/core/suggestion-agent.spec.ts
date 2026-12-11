@@ -644,7 +644,7 @@ test("Build and Maintain use visible, read-only conversation turns and send inli
   }
 });
 
-test("composer actions take over the Build slot and let the user change mode", async ({}, info) => {
+test("project actions stay available alongside the suggestion and preserve the draft", async ({}, info) => {
   const { server, launch } = await setup(() => ({ text: response }));
   const app = await launch();
   try {
@@ -659,29 +659,26 @@ test("composer actions take over the Build slot and let the user change mode", a
     const build = actions.getByRole("button", { name: "Build", exact: true });
     const maintain = actions.getByRole("button", { name: "Maintain", exact: true });
     const tryThis = actions.getByRole("button", { name: "Try this" });
-    const changeMode = actions.getByRole("button", { name: "Change mode" });
-    await expect(build).toBeEnabled();
-    const slot = await build.boundingBox();
+    const create = actions.getByRole("button", { name: "Create task" });
     await build.click();
     await expect(tryThis).toBeEnabled();
-    await expect(build).toHaveCount(0);
-    await expect(maintain).toHaveCount(0);
-    expect(await tryThis.boundingBox()).toEqual(slot);
+    await expect(build).toBeEnabled();
+    await expect(maintain).toBeEnabled();
+    await expect(create).toBeInViewport({ ratio: 1 });
+    expect(await actions.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
     await page.screenshot({ path: info.outputPath("suggestion-actions.png") });
 
     const draft = page.getByTestId("composer");
     await draft.fill("Keep this draft while choosing.");
-    await changeMode.click();
-    await expect(maintain).toBeEnabled();
-    await expect(tryThis).toHaveCount(0);
-    expect(server.requests.map(requestText)).toEqual([DEFAULT_SUGGESTION_PROMPTS["next-step"]]);
-    await actions.getByRole("button", { name: "Back to suggestion" }).click();
+    await create.click();
+    const dialog = page.getByRole("dialog", { name: "Create task" });
+    await dialog.getByRole("button", { name: "Cancel" }).click();
     await expect(tryThis).toBeEnabled();
-
-    await changeMode.click();
+    await expect(actions.getByRole("button", { name: "Give me another" })).toBeEnabled();
+    expect(server.requests.map(requestText)).toEqual([DEFAULT_SUGGESTION_PROMPTS["next-step"]]);
     await maintain.click();
     await expect(tryThis).toBeEnabled();
-    await expect(maintain).toHaveCount(0);
+    await expect(maintain).toBeEnabled();
     expect(server.requests.map(requestText)).toEqual([
       DEFAULT_SUGGESTION_PROMPTS["next-step"],
       DEFAULT_SUGGESTION_PROMPTS.maintain,
@@ -733,7 +730,6 @@ test("fresh suggestion contexts stay in one thread and Keep prior context surviv
       role: "user",
       content: keepMarker,
     });
-    await actions.getByRole("button", { name: "Change mode" }).click();
     await actions.getByRole("button", { name: "Maintain", exact: true }).click();
     await expect(actions.getByRole("button", { name: "Try this" })).toBeEnabled();
     expect(server.requests.at(-1)?.messages).not.toContainEqual({
@@ -764,7 +760,6 @@ test("fresh suggestion contexts stay in one thread and Keep prior context surviv
     await closeSettings(page);
 
     const resumed = page.getByRole("group", { name: "Suggestion actions" });
-    await resumed.getByRole("button", { name: "Change mode" }).click();
     await resumed.getByRole("button", { name: "Build", exact: true }).click();
     await expect(resumed.getByRole("button", { name: "Try this" })).toBeEnabled();
     const preserved = server.requests.at(-1);

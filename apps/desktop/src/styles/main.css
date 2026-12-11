@@ -1160,10 +1160,37 @@
   background: var(--main);
 }
 
-.composer__guidance {
+.composer__guidance,
+.composer__recommendation,
+.composer__project-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+.composer__project-actions {
+  flex: 1 1 300px;
+}
+
+.composer__recommendation + .composer__project-actions {
+  flex-grow: 0;
+  align-items: center;
+}
+
+.composer__recommendation + .composer__project-actions .composer__workflow {
+  width: auto;
+  flex: 1 1 auto;
+  min-height: 36px;
+  padding: 0 4px;
+  gap: 4px;
+  font-size: 14px;
+  background: transparent;
+  color: var(--muted-strong);
+}
+
+.composer__recommendation .composer__workflow {
+  width: auto;
+  padding: 0 16px;
 }
 
 .composer__workflow {
@@ -1219,13 +1246,6 @@
 .composer__workflow svg {
   width: 18px;
   height: 18px;
-}
-
-.composer__workflow-switch {
-  color: var(--muted-soft);
-  min-width: 0;
-  padding: 0 6px;
-  background: transparent;
 }
 
 .composer__workflow-error {

@@ -15,7 +15,7 @@ how to try it and what remains unverified.
    and its worktrees.
 2. Choose **Build** to add a capability or **Maintain** to remove a specific obstacle.
    These turns can inspect the checkout with read-only tools. Give me another keeps the
-   conversation context. Change mode returns to the project actions.
+   conversation context. Build, Maintain and Create task stay available beside the suggestion actions.
    If Build or Maintain finishes by printing a tool request without running a tool,
    Pi GUI retries once with the original scope and read-only tools. A second failure
    leaves **Retry** up to you. Stop cancels automatic recovery.
