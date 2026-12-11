@@ -291,7 +291,7 @@ test("Files mode shows a file browser and reader instead of the changes reviewer
     await window.getByTestId("file-editor").getByRole("button", { name: "View source" }).click();
     await expect(window.getByTestId("file-workbench-preview")).toContainText("# notes");
     await expect(
-      window.getByTestId("file-editor").getByRole("button", { name: "Open" }),
+      window.getByTestId("file-editor").getByRole("button", { name: "Reveal file", exact: true }),
     ).toBeVisible();
   } finally {
     await harness.close();
