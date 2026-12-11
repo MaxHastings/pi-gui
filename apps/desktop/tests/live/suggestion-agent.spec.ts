@@ -21,7 +21,14 @@ test("shows real Build and Maintain conversation turns and inline actions", asyn
   const workspace = await makeGitWorkspace("inline-suggestion-live");
   await writeFile(
     join(workspace, "AGENTS.md"),
-    "# Product direction\n\nMake a local note-taking app. Read app.ts before proposing a recommendation.\n",
+    [
+      "# Product direction",
+      "",
+      "Make a local note-taking app in app.ts.",
+      "For each recommendation, read app.ts once and suggest one concrete change based on it.",
+      "Use app.ts as the sole source for recommendations.",
+      "",
+    ].join("\n"),
   );
   await writeFile(
     join(workspace, "app.ts"),
@@ -65,7 +72,7 @@ test("shows real Build and Maintain conversation turns and inline actions", asyn
     });
     await openNewThreadSurface(page);
     const direction = page.getByLabel("Project direction", { exact: true });
-    const goal = "Make a local note-taking app in app.ts.";
+    const goal = "Make a local note-taking app. Read only app.ts and suggest one concrete change.";
     await direction.fill(goal);
     await expect(page.getByTestId("new-thread-composer")).toHaveCount(0);
     await page.screenshot({ path: testInfo.outputPath("direction-first.png") });
@@ -141,7 +148,7 @@ test("shows real Build and Maintain conversation turns and inline actions", asyn
     await expect(startTask).toBeEnabled({ timeout: 75_000 });
     await expect(replies.last()).not.toBeEmpty();
     expect(await readFile(file, "utf8")).toBe(before);
-    await expect(choices.getByRole("button", { name: "Back to suggestion" })).toBeEnabled();
+    await expect(choices.getByRole("button", { name: "Cancel", exact: true })).toBeEnabled();
     await page.screenshot({ path: testInfo.outputPath("live-task-confirmation.png") });
     await waitForTimelineLayout(page);
     const startingAt = performance.now();

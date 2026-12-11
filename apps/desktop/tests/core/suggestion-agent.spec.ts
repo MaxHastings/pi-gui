@@ -447,7 +447,7 @@ test("fresh suggestion contexts stay in one thread and Keep prior context surviv
   }
 });
 
-test("stopping or going back from cleanup leaves the recommendation available", async () => {
+test("stopping cleanup or canceling review leaves the recommendation available", async () => {
   const held = deferred();
   let cleanupCount = 0;
   const { server, launch } = await setup((request) => {
@@ -479,7 +479,7 @@ test("stopping or going back from cleanup leaves the recommendation available", 
     await selectSession(page, "Review prepared task");
     actions = page.getByRole("group", { name: "Suggestion actions" });
     await expect(actions.getByRole("button", { name: "Start task" })).toBeEnabled();
-    await actions.getByRole("button", { name: "Back to suggestion" }).click();
+    await actions.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(actions.getByRole("button", { name: "Start task" })).toHaveCount(0);
     await expect(actions.getByRole("button", { name: "Try this" })).toBeEnabled();
     await expect(actions.getByRole("button", { name: "Give me another" })).toBeEnabled();

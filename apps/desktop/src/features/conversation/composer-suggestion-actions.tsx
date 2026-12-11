@@ -54,7 +54,7 @@ export function ComposerSuggestionActions({
                 setChoosingFor(undefined);
               }}
             >
-              Back to suggestion
+              Cancel
             </button>
           </>
         ) : suggestion && anchor && !choosingMode ? (
