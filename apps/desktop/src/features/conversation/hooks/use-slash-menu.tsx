@@ -1,5 +1,10 @@
 import { useEffect, useState, type Dispatch, type KeyboardEvent, type SetStateAction } from "react";
 import type { RuntimeCommandRecord, RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
+import {
+  hasRuntimeSlashCommand,
+  incompleteComposerCommandMessage,
+  parseComposerCommand,
+} from "../../../../contracts/composer-commands";
 import type {
   DesktopAppState,
   ExtensionCommandCompatibilityRecord,
@@ -86,6 +91,7 @@ interface UseSlashMenuParams {
 }
 
 export interface SlashMenuState {
+  readonly commandDraft: boolean;
   readonly slashSections: readonly ComposerSlashCommandSection[];
   readonly slashSuggestions: readonly ComposerSlashCommand[];
   readonly showSlashMenu: boolean;
@@ -485,6 +491,14 @@ export function useSlashMenu(params: UseSlashMenuParams): SlashMenuState {
   };
 
   return {
+    commandDraft:
+      isRunning &&
+      composerDraft.trimStart().startsWith("/") &&
+      Boolean(
+        hasRuntimeSlashCommand(composerDraft, selectedRuntime, sessionCommands) ||
+        parseComposerCommand(composerDraft) ||
+        incompleteComposerCommandMessage(composerDraft),
+      ),
     slashSections,
     slashSuggestions,
     showSlashMenu,
