@@ -1,7 +1,5 @@
-import type { SessionSnapshot } from "@pi-gui/session-driver";
 import { writeToolContent } from "../../../contracts/timeline-types";
 import type { ProjectSuggestionSource } from "../../../contracts/code-suggestion";
-import { latestSuggestionTurn, type SuggestionAction } from "../../../contracts/suggestion-turn";
 import { MessageSuggestionActionContext } from "./message-suggestion-action";
 import {
   memo,
@@ -45,9 +43,6 @@ interface ConversationTimelineProps {
   readonly transcript: readonly TimelineTranscriptItem[];
   /** A run with nothing in the transcript yet still shows its Working line, not the empty state. */
   readonly running: boolean;
-  readonly lastRunOutcome?: SessionSnapshot["lastRunOutcome"];
-  readonly onSuggestionAction?: (action: SuggestionAction) => void;
-  readonly suggestionError?: string;
   readonly onSuggest?: (source: ProjectSuggestionSource) => void;
   readonly isTranscriptLoading: boolean;
   readonly transcriptFailed?: { readonly retrying: boolean } | null;
@@ -69,10 +64,7 @@ const NO_MARKERS: readonly AnnotationMarker[] = [];
 export function ConversationTimeline({
   transcript,
   running,
-  lastRunOutcome,
   onSuggest,
-  onSuggestionAction,
-  suggestionError,
   isTranscriptLoading,
   transcriptFailed = null,
   onRetryTranscript,
@@ -128,12 +120,6 @@ export function ConversationTimeline({
       return new Set([...current].filter((id) => available.has(id)));
     });
   }, [transcript]);
-  const suggestion = useMemo(
-    () =>
-      running || !onSuggestionAction ? undefined : latestSuggestionTurn(transcript, lastRunOutcome),
-    [lastRunOutcome, onSuggestionAction, running, transcript],
-  );
-  const suggestionMessage = suggestion?.reply ?? suggestion?.prompt;
   const renderedMessageIndexById = useMemo(() => {
     const indices = new Map<string, number>();
     let index = 0;
@@ -145,11 +131,6 @@ export function ConversationTimeline({
       <ExtensionToolLabelsContext.Provider value={extensionToolLabels}>
         <div className="timeline-surface" ref={surfaceRef}>
           <div className="timeline-column">
-            {suggestionError && (
-              <p className="timeline-suggestion-error" role="alert">
-                {suggestionError}
-              </p>
-            )}
             {threadSearch.isOpen ? (
               <ThreadSearchBar
                 query={threadSearch.query}
@@ -197,10 +178,6 @@ export function ConversationTimeline({
                       height={height}
                       className="timeline__virtual-row"
                       onHeightChange={viewport.measureRow}
-                      suggestion={item.id === suggestionMessage?.id ? suggestion : undefined}
-                      onSuggestionAction={
-                        item.id === suggestionMessage?.id ? onSuggestionAction : undefined
-                      }
                       generation={viewport.layoutGeneration}
                       expandedToolCallIds={expandedToolCallIds}
                       onToggleToolCall={toggleToolCall}
@@ -326,8 +303,6 @@ interface MeasuredTimelineItemProps {
   readonly workspacePath?: string;
   readonly annotationMarkers: readonly AnnotationMarker[];
   readonly onOpenAnnotation: OpenAnnotation;
-  readonly suggestion?: ReturnType<typeof latestSuggestionTurn>;
-  readonly onSuggestionAction?: (action: SuggestionAction) => void;
 }
 
 function MeasuredTimelineItemBase({
@@ -349,8 +324,6 @@ function MeasuredTimelineItemBase({
   workspacePath,
   annotationMarkers,
   onOpenAnnotation,
-  suggestion,
-  onSuggestionAction,
 }: MeasuredTimelineItemProps) {
   const rowRef = useRef<HTMLDivElement | null>(null);
 
@@ -400,26 +373,6 @@ function MeasuredTimelineItemBase({
           annotationMarkers={annotationMarkers}
           onOpenAnnotation={onOpenAnnotation}
         />
-        {suggestion && onSuggestionAction && (
-          <div className="timeline-suggestion-actions" role="group" aria-label="Suggestion actions">
-            {!suggestion.retry && (
-              <button
-                type="button"
-                className="button button--secondary"
-                onClick={() => onSuggestionAction({ action: "start", messageId: item.id })}
-              >
-                Try this
-              </button>
-            )}
-            <button
-              type="button"
-              className="button button--secondary"
-              onClick={() => onSuggestionAction({ action: "another", messageId: item.id })}
-            >
-              {suggestion.retry ? "Retry" : "Give me another"}
-            </button>
-          </div>
-        )}
       </div>
     </div>
   );
@@ -499,8 +452,6 @@ function areMeasuredTimelineItemPropsEqual(
     prev.height === next.height &&
     prev.generation === next.generation &&
     prev.onHeightChange === next.onHeightChange &&
-    prev.suggestion === next.suggestion &&
-    prev.onSuggestionAction === next.onSuggestionAction &&
     prev.expandedToolCallIds === next.expandedToolCallIds &&
     prev.onToggleToolCall === next.onToggleToolCall &&
     prev.onViewFileInDiff === next.onViewFileInDiff &&

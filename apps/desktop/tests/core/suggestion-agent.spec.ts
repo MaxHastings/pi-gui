@@ -11,6 +11,7 @@ import {
   makeUserDataDir,
   openNewThreadSurface,
   selectSession,
+  selectSidePanel,
   waitForTimelineLayout,
 } from "../helpers/electron-app";
 import {
@@ -269,6 +270,55 @@ test("Build and Maintain use visible, read-only conversation turns and send inli
       JSON.stringify(server.requests, null, 2),
     );
     finishBuild.open();
+    await app.close();
+    await server.close();
+  }
+});
+
+test("composer actions take over the Build slot and let the user change mode", async ({}, info) => {
+  const { server, launch } = await setup(() => ({ text: response }));
+  const app = await launch();
+  try {
+    const page = await app.firstWindow();
+    await createNamedThread(page, "Change suggestion mode");
+    await app.electronApp.evaluate(({ BrowserWindow }) => {
+      BrowserWindow.getAllWindows()[0]?.setSize(1024, 800);
+    });
+    await expect.poll(() => page.evaluate(() => innerWidth)).toBeLessThanOrEqual(1024);
+    await selectSidePanel(page, "Files");
+    const actions = page.getByRole("group", { name: "Suggestion actions" });
+    const build = actions.getByRole("button", { name: "Build", exact: true });
+    const maintain = actions.getByRole("button", { name: "Maintain", exact: true });
+    const tryThis = actions.getByRole("button", { name: "Try this" });
+    const changeMode = actions.getByRole("button", { name: "Change mode" });
+    await expect(build).toBeEnabled();
+    const slot = await build.boundingBox();
+    await build.click();
+    await expect(tryThis).toBeEnabled();
+    await expect(build).toHaveCount(0);
+    await expect(maintain).toHaveCount(0);
+    expect(await tryThis.boundingBox()).toEqual(slot);
+    await page.screenshot({ path: info.outputPath("suggestion-actions.png") });
+
+    const draft = page.getByTestId("composer");
+    await draft.fill("Keep this draft while choosing.");
+    await changeMode.click();
+    await expect(maintain).toBeEnabled();
+    await expect(tryThis).toHaveCount(0);
+    expect(server.requests.map(requestText)).toEqual([DEFAULT_SUGGESTION_PROMPTS["next-step"]]);
+    await actions.getByRole("button", { name: "Back to suggestion" }).click();
+    await expect(tryThis).toBeEnabled();
+
+    await changeMode.click();
+    await maintain.click();
+    await expect(tryThis).toBeEnabled();
+    await expect(maintain).toHaveCount(0);
+    expect(server.requests.map(requestText)).toEqual([
+      DEFAULT_SUGGESTION_PROMPTS["next-step"],
+      DEFAULT_SUGGESTION_PROMPTS.maintain,
+    ]);
+    await expect(draft).toHaveValue("Keep this draft while choosing.");
+  } finally {
     await app.close();
     await server.close();
   }

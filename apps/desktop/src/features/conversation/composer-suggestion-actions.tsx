@@ -1,0 +1,89 @@
+import { useState } from "react";
+import { WORKFLOW_ACTIONS } from "../../../contracts/code-suggestion";
+import type { latestSuggestionTurn, SuggestionAction } from "../../../contracts/suggestion-turn";
+import { SparkIcon } from "../../ui/icons";
+
+export interface ComposerSuggestionWorkflow {
+  readonly suggestion: ReturnType<typeof latestSuggestionTurn>;
+  readonly pending: boolean;
+  readonly error?: string;
+  readonly act: (action: SuggestionAction) => void;
+}
+
+export function ComposerSuggestionActions({
+  workflow,
+  running,
+}: {
+  readonly workflow: ComposerSuggestionWorkflow;
+  readonly running: boolean;
+}) {
+  const [choosingFor, setChoosingFor] = useState<string>();
+  const { act } = workflow;
+  const suggestion = running ? undefined : workflow.suggestion;
+  const anchor = suggestion?.reply ?? suggestion?.prompt;
+  const choosingMode = anchor !== undefined && anchor.id === choosingFor;
+  const disabled = running || workflow.pending;
+
+  return (
+    <>
+      {workflow.error && (
+        <p className="composer__workflow-error" role="alert">
+          {workflow.error}
+        </p>
+      )}
+      <div className="composer__guidance" role="group" aria-label="Suggestion actions">
+        {suggestion && anchor && !choosingMode ? (
+          <>
+            <button
+              type="button"
+              className="button button--primary composer__workflow"
+              disabled={disabled}
+              onClick={() =>
+                act({ action: suggestion.retry ? "another" : "start", messageId: anchor.id })
+              }
+            >
+              {suggestion.retry ? "Retry" : "Try this"}
+            </button>
+            {!suggestion.retry && (
+              <button
+                type="button"
+                className="button button--secondary composer__workflow"
+                disabled={disabled}
+                onClick={() => act({ action: "another", messageId: anchor.id })}
+              >
+                Give me another
+              </button>
+            )}
+          </>
+        ) : (
+          WORKFLOW_ACTIONS.map(({ intent, label }) => (
+            <button
+              key={intent}
+              type="button"
+              className="button button--secondary composer__workflow"
+              disabled={disabled}
+              onClick={() => act({ action: "discover", source: { kind: "project", intent } })}
+            >
+              {intent === "next-step" && <SparkIcon />}
+              {label}
+            </button>
+          ))
+        )}
+        {anchor && (
+          <button
+            type="button"
+            className="button composer__workflow-switch"
+            disabled={disabled}
+            onClick={() => setChoosingFor(choosingMode ? undefined : anchor.id)}
+          >
+            {choosingMode
+              ? suggestion?.retry
+                ? "Back to retry"
+                : "Back to suggestion"
+              : "Change mode"}
+          </button>
+        )}
+      </div>
+    </>
+  );
+}

@@ -13,6 +13,7 @@ export function useSuggestionActions(
 ) {
   const key = target ? sessionKey(target) : undefined;
   const pending = useRef(new Set<string>());
+  const [pendingKeys, setPendingKeys] = useState<ReadonlySet<string>>(() => new Set());
   const reveal = useRef<{ key: string; lastId: string | undefined } | undefined>(undefined);
   const [failure, setFailure] = useState<{ key: string; detail: string }>();
   const lastId = transcript.at(-1)?.id;
@@ -28,11 +29,15 @@ export function useSuggestionActions(
     (action: SuggestionAction) => {
       if (!target || !api || !key || pending.current.has(key)) return;
       pending.current.add(key);
+      setPendingKeys(new Set(pending.current));
       reveal.current = { key, lastId };
       setFailure(undefined);
       api
         .sendSuggestion(target, action)
-        .finally(() => pending.current.delete(key))
+        .finally(() => {
+          pending.current.delete(key);
+          setPendingKeys(new Set(pending.current));
+        })
         .catch((error: unknown) => {
           if (reveal.current?.key === key) reveal.current = undefined;
           setFailure({
@@ -50,5 +55,10 @@ export function useSuggestionActions(
     (source: ProjectSuggestionSource) => act({ action: "discover", source }),
     [act],
   );
-  return { act, open, error: failure?.key === key ? failure?.detail : undefined };
+  return {
+    act,
+    open,
+    pending: key !== undefined && pendingKeys.has(key),
+    error: failure?.key === key ? failure?.detail : undefined,
+  };
 }

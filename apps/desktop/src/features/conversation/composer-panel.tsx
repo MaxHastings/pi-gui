@@ -16,13 +16,17 @@ import type {
   SessionRecord,
 } from "../../../contracts/desktop-state";
 import type { MentionOption } from "./hooks/use-mention-menu";
-import { ArrowUpIcon, PlusIcon, SparkIcon, StopSquareIcon } from "../../ui/icons";
+import { ArrowUpIcon, PlusIcon, StopSquareIcon } from "../../ui/icons";
 import type {
   ComposerSlashCommand,
   ComposerSlashCommandSection,
   ComposerSlashOption,
   ComposerSlashOptionEmptyState,
 } from "./composer-commands";
+import {
+  ComposerSuggestionActions,
+  type ComposerSuggestionWorkflow,
+} from "./composer-suggestion-actions";
 import { ComposerSurface } from "./composer-surface";
 import { AnnotationChip } from "./annotations/annotation-chip";
 import type { TranscriptAnnotations } from "./annotations/use-transcript-annotations";
@@ -79,10 +83,7 @@ interface ComposerPanelProps {
   readonly onSetThinking: (level: string) => void;
   readonly modelOnboarding: ModelOnboardingState;
   readonly onOpenModelSettings: (section: ModelOnboardingSettingsSection) => void;
-  readonly workflow: {
-    readonly openBuild: () => void;
-    readonly openMaintain: () => void;
-  };
+  readonly workflow: ComposerSuggestionWorkflow;
   readonly onSubmit: () => void;
   readonly onSubmitDictation: (draft: string) => void;
   readonly onStop: () => void;
@@ -169,26 +170,10 @@ export function ComposerPanel({
       <div className="conversation conversation--composer" inert={preparingTaskDraft}>
         <ExtensionNotices notices={extensionNotices} />
         {!selectedSession.archivedAt && (
-          <div className="composer__guidance">
-            {[
-              { label: "Build", open: workflow.openBuild },
-              { label: "Maintain", open: workflow.openMaintain },
-            ].map(({ label, open }) => (
-              <button
-                key={label}
-                type="button"
-                className="button button--secondary composer__workflow"
-                onClick={open}
-                disabled={selectedSession.status === "running"}
-                title={
-                  selectedSession.status === "running" ? "Wait for this run to finish" : undefined
-                }
-              >
-                {label === "Build" && <SparkIcon />}
-                {label}
-              </button>
-            ))}
-          </div>
+          <ComposerSuggestionActions
+            workflow={workflow}
+            running={selectedSession.status === "running"}
+          />
         )}
         <ComposerSurface
           lastError={lastError}

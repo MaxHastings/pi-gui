@@ -24,6 +24,7 @@ import { ComposerPanel } from "../features/conversation/composer-panel";
 import { DiffPanel } from "../features/workbench/diff-panel";
 import type { DiffPanelFileRequest } from "../features/workbench/diff-panel-types";
 import { FileWorkbench } from "../features/workbench/file-workbench";
+import { latestSuggestionTurn } from "../../contracts/suggestion-turn";
 import { GoalRow } from "../features/workbench/project-goal";
 import { useSuggestionActions } from "../features/conversation/use-suggestion-actions";
 import { SchemaSkewNotice, StartupDiagnostics } from "./desktop-notices";
@@ -314,6 +315,13 @@ export default function App() {
     workbenchTarget,
     pins.timeline,
     viewport.jumpToLatest,
+  );
+  const suggestion = useMemo(
+    () =>
+      isTranscriptLoading || transcriptFailed
+        ? undefined
+        : latestSuggestionTurn(pins.timeline, selectedSession?.lastRunOutcome),
+    [isTranscriptLoading, pins.timeline, selectedSession?.lastRunOutcome, transcriptFailed],
   );
   const threadSearch = useThreadSearch(
     timelinePaneRef,
@@ -1150,15 +1158,12 @@ export default function App() {
                     <ConversationTimeline
                       key={selectedSessionKey}
                       transcript={pins.timeline}
-                      onSuggestionAction={selectedSession.archivedAt ? undefined : suggestions.act}
-                      suggestionError={suggestions.error}
                       onSuggest={
                         selectedSession.archivedAt || selectedSessionRunning
                           ? undefined
                           : suggestions.open
                       }
                       running={selectedSessionRunning}
-                      lastRunOutcome={selectedSession.lastRunOutcome}
                       isTranscriptLoading={isTranscriptLoading}
                       transcriptFailed={transcriptFailed}
                       onRetryTranscript={desktop.retry}
@@ -1187,8 +1192,10 @@ export default function App() {
                 ) : null}
                 <ComposerPanel
                   workflow={{
-                    openBuild: () => suggestions.open({ kind: "project", intent: "next-step" }),
-                    openMaintain: () => suggestions.open({ kind: "project", intent: "maintain" }),
+                    suggestion,
+                    pending: suggestions.pending || isTranscriptLoading,
+                    error: suggestions.error,
+                    act: suggestions.act,
                   }}
                   key={selectedSessionKey}
                   preparingTaskDraft={extensionHostActions.preparingTaskDraft}
