@@ -353,12 +353,14 @@ test("new thread starts once when Enter is pressed twice before it opens", async
   }
 });
 
-test("save direction with no default model and recover from a stale direction edit", async () => {
+test("save direction without modifying project instructions", async () => {
   const profile = await makeUserDataDir();
   const agentDir = join(profile, "agent");
   const workspace = await makeWorkspace("direction-without-model");
   const otherWorkspace = await makeWorkspace("other-project-direction");
   const goalFile = join(workspace, "AGENTS.md");
+  const originalAgents = "## Product direction\n\nAn old direction.\n";
+  await writeFile(goalFile, originalAgents);
   await seedAgentDir(agentDir, { withDefaultModel: false });
   const app = await launchDesktop(profile, {
     agentDir,
@@ -373,26 +375,23 @@ test("save direction with no default model and recover from a stale direction ed
     const picker = page.getByLabel("Workspace", { exact: true });
     await picker.selectOption({ label: "direction-without-model" });
     await expect(page.getByTestId("model-onboarding-notice")).toContainText("No default model set");
+    await expect(direction).toHaveValue("");
     await direction.fill("Make note creation reliable.");
     await expect(page.getByRole("button", { name: "Build", exact: true })).toBeDisabled();
     await save.click();
     await expect(save).toBeDisabled();
-    expect(await readFile(goalFile, "utf8")).toContain("Make note creation reliable.");
+    expect(await readFile(goalFile, "utf8")).toBe(originalAgents);
     expect((await getDesktopState(page)).activeView).toBe("new-thread");
 
-    await writeFile(goalFile, "## Product direction\n\nMake notes searchable.\n");
     await direction.fill("Make notes shareable.");
     await save.click();
-    await expect(page.getByRole("alert")).toContainText("AGENTS.md changed");
-    await expect(direction).toHaveValue("Make notes shareable.");
-    expect(await readFile(goalFile, "utf8")).toContain("Make notes searchable.");
-    await page.getByRole("button", { name: "Reload direction" }).click();
-    await expect(direction).toHaveValue("Make notes searchable.");
+    await expect(save).toBeDisabled();
+    expect(await readFile(goalFile, "utf8")).toBe(originalAgents);
     await picker.selectOption({ label: "other-project-direction" });
     await expect(direction).toBeEnabled();
     await expect(direction).toHaveValue("");
     await picker.selectOption({ label: "direction-without-model" });
-    await expect(direction).toHaveValue("Make notes searchable.");
+    await expect(direction).toHaveValue("Make notes shareable.");
   } finally {
     await app.close();
   }

@@ -52,7 +52,7 @@ export function NewThreadDirection({
 
   const text = draft.trim();
   const busy = saving || starting;
-  const canStart = Boolean(direction && text && !busy && !needsModel);
+  const canStart = Boolean(direction && !busy && !needsModel);
 
   function save() {
     if (!direction || busy) return;
@@ -86,7 +86,7 @@ export function NewThreadDirection({
         maxLength={MAX_PROJECT_GOAL_LENGTH}
       />
       <p className="new-thread__direction-storage" id={`${inputId}-storage`}>
-        Saved in this project’s <code>AGENTS.md</code>.
+        Saved in Pi GUI for this project and its worktrees.
       </p>
       <div className="new-thread__direction-actions">
         {WORKFLOW_ACTIONS.map(({ intent, label }) => (
@@ -121,7 +121,7 @@ export function NewThreadDirection({
       {(error || startError) && (
         <div className="settings-warning" role="alert">
           {error || startError}
-          {(!direction || (error || startError)?.includes("AGENTS.md")) && (
+          {(!direction || (error || startError)?.includes("Project direction changed")) && (
             <button
               type="button"
               className="button button--secondary"

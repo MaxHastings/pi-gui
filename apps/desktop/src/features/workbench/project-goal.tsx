@@ -52,7 +52,7 @@ function useSuggestionProjectGoal(api: PiDesktopApi, workspaceId: string) {
       () => {
         setGoal(undefined);
         setBusy(false);
-        setError("Couldn’t read the project goal in AGENTS.md.");
+        setError("Couldn’t read the project direction.");
       },
     );
   }
@@ -196,8 +196,8 @@ function ProjectGoalDialog({
           Project direction
         </h2>
         <p className="extension-dialog__body" id={descriptionId}>
-          Build and Maintain use this direction. Keep it to one or two sentences. Pi saves it at the
-          repository root in <code>AGENTS.md</code>.
+          Build and Maintain use this direction. Keep it to one or two sentences. Pi GUI saves it
+          for this project and its worktrees.
         </p>
         <textarea
           aria-label="Project direction"

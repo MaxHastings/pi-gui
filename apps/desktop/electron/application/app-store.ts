@@ -275,6 +275,7 @@ export class DesktopAppStore {
   private readonly worktreeRoot: string;
   private readonly isAppWorktreePath: (path: string) => Promise<boolean>;
   private readonly uiStateFilePath: string;
+  private readonly userDataDir: string;
   private readonly scheduledTasksFilePath: string;
   private scheduledTasksWritable = false;
   private readonly attachmentStore: AttachmentStore;
@@ -317,6 +318,7 @@ export class DesktopAppStore {
   private readonly extensionFlagsByWorkspace = new Map<string, ExtensionFlagValues>();
 
   constructor(options: DesktopAppStoreOptions) {
+    this.userDataDir = options.userDataDir;
     const catalogFilePath = join(options.userDataDir, "catalogs.json");
     this.catalogStore = new JsonCatalogStore({ catalogFilePath });
     const driverOptions: PiSdkDriverConfig = {
@@ -934,11 +936,15 @@ export class DesktopAppStore {
   }
 
   async getSuggestionProjectGoal(viewWorkspaceId: string, workspaceId: string) {
-    return readSuggestionProjectGoal(this.suggestionProjectPath(viewWorkspaceId, workspaceId));
+    return readSuggestionProjectGoal(
+      this.userDataDir,
+      this.suggestionProjectPath(viewWorkspaceId, workspaceId),
+    );
   }
 
   saveSuggestionProjectGoal(viewWorkspaceId: string, input: SaveSuggestionProjectGoal) {
     return saveSuggestionProjectGoal(
+      this.userDataDir,
       this.suggestionProjectPath(viewWorkspaceId, input.workspaceId),
       input.text,
       input.revision,
@@ -1382,7 +1388,6 @@ ${selected.passage}`);
   async startThread(input: StartThreadInput): Promise<DesktopAppState> {
     if (input.suggestion) {
       const { text, revision } = input.suggestion.direction;
-      if (!text.trim()) throw new Error("Set a project direction first.");
       await this.saveSuggestionProjectGoal(input.rootWorkspaceId, {
         workspaceId: input.rootWorkspaceId,
         text,
