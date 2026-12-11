@@ -31,6 +31,7 @@ export async function assertPackagedAppCanStartThread(
     .getByRole("complementary")
     .getByRole("button", { name: "New thread", exact: true })
     .click();
+  await window.getByRole("button", { name: "Ask Pi a question", exact: true }).click();
   const prompt = window.getByLabel("New thread prompt");
   await expect(prompt).toBeVisible();
   await prompt.fill(options.promptText);

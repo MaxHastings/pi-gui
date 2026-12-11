@@ -252,6 +252,7 @@ test("delineates queued follow-ups and submitted steers in the timeline", async 
       .getByRole("complementary")
       .getByRole("button", { name: "New thread", exact: true })
       .click();
+    await window.getByRole("button", { name: "Ask Pi a question", exact: true }).click();
     await window.getByLabel("New thread prompt", { exact: true }).fill("Start a long reply");
     await window.getByRole("button", { name: "Start thread", exact: true }).click();
     await expect.poll(() => existsSync(called)).toBe(true);

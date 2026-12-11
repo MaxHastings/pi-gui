@@ -1071,6 +1071,11 @@ export default function App() {
           ) : snapshot.activeView === "new-thread" ? (
             rootWorkspaceOptions.length > 0 ? (
               <NewThreadView
+                api={api}
+                startingProposal={newThread.startingProposal}
+                proposalError={newThread.proposalError}
+                onStartProposal={(proposal) => newThread.startThread({ proposal })}
+                onClearError={() => newThread.setProposalError(undefined)}
                 workspaces={rootWorkspaceOptions}
                 selectedWorkspaceId={newThread.rootWorkspaceId || rootWorkspaceOptions[0]?.id || ""}
                 runtime={newThread.runtime}

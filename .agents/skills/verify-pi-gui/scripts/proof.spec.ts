@@ -101,6 +101,7 @@ test("visible app navigation and settings persistence without test hooks", async
           .getByRole("complementary")
           .getByRole("button", { name: "New thread", exact: true })
           .click();
+        await page.getByRole("button", { name: "Ask Pi a question", exact: true }).click();
         await expect(page.getByTestId("new-thread-composer")).toBeVisible();
         await page.getByTestId("new-thread-composer").fill("Visible verification draft");
         await expect(page.getByTestId("new-thread-composer")).toHaveValue(

@@ -27,6 +27,7 @@ test("submits a real prompt and shows the response in the transcript", async () 
       .getByRole("complementary")
       .getByRole("button", { name: "New thread", exact: true })
       .click();
+    await window.getByRole("button", { name: "Ask Pi a question", exact: true }).click();
     await window.getByLabel("New thread prompt").fill("Reply with only the uppercase word READY.");
     await window.getByRole("button", { name: "Start thread" }).click();
 

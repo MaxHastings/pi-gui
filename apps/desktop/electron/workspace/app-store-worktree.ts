@@ -112,13 +112,6 @@ export async function startThread(
     );
     const prompt = input.prompt?.trim() ?? "";
     const attachments = input.attachments ?? [];
-    const autoTitleAbortController = new AbortController();
-    const pendingAutoTitle = {
-      requestToken: randomUUID(),
-      cancel: () => autoTitleAbortController.abort(),
-    };
-    store.setPendingAutoTitle(session.ref, pendingAutoTitle);
-
     // Navigate to thread view immediately so streaming deltas render live.
     // Set selection eagerly so that any subscription replay events
     // (fired by ensureSessionReady inside refreshState) read the new
@@ -132,6 +125,19 @@ export async function startThread(
       refreshWorktrees: input.environment === "worktree",
       activeView: "threads",
     });
+
+    if (input.proposal) {
+      // Persist the initial activity within this action. Discovery continues after the reply.
+      await store.beginThreadProposal(session.ref, input.proposal.intent);
+      return state;
+    }
+
+    const autoTitleAbortController = new AbortController();
+    const pendingAutoTitle = {
+      requestToken: randomUUID(),
+      cancel: () => autoTitleAbortController.abort(),
+    };
+    if (prompt) store.setPendingAutoTitle(session.ref, pendingAutoTitle);
 
     // Fire message in background — assistantDelta events flow through
     // handleSessionEvent → emit() and update React while on the thread view
@@ -156,8 +162,6 @@ export async function startThread(
       }).catch((error: unknown) => {
         console.error("[app-store-worktree] generateAndApplyAutoTitle failed", error);
       });
-    } else {
-      store.clearPendingAutoTitle(session.ref);
     }
 
     return state;
@@ -225,7 +229,13 @@ async function prepareThread(
     initialThinkingLevel = input.thinkingLevel ?? createOptions.initialThinkingLevel;
     session = await store.driver.createSession(targetWorkspace, {
       ...createOptions,
-      title: worktree?.title ?? NEW_THREAD_PLACEHOLDER_TITLE,
+      title:
+        worktree?.title ??
+        (input.proposal
+          ? input.proposal.intent === "next-step"
+            ? "Build proposal"
+            : "Maintain proposal"
+          : NEW_THREAD_PLACEHOLDER_TITLE),
       ...(initialModel ? { initialModel } : {}),
       ...(initialThinkingLevel ? { initialThinkingLevel } : {}),
       extensionFlagValues: extensionFlags.applied,

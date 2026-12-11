@@ -117,6 +117,7 @@ test("the Trace example shows a live waterfall of the reply's model calls and to
       .getByRole("complementary")
       .getByRole("button", { name: "New thread", exact: true })
       .click();
+    await window.getByRole("button", { name: "Ask Pi a question", exact: true }).click();
     await window.getByLabel("New thread prompt", { exact: true }).fill("What do the notes say?");
     await window.getByRole("button", { name: "Start thread", exact: true }).click();
     await expect(window.locator(".chat-header__title")).toBeVisible();

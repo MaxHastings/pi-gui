@@ -158,6 +158,7 @@ test("real conversation: stream, switch, tool, stop, archive, restart", async ()
       .getByRole("complementary")
       .getByRole("button", { name: "New thread", exact: true })
       .click();
+    await page.getByRole("button", { name: "Ask Pi a question", exact: true }).click();
     await page.getByLabel("New thread prompt", { exact: true }).fill(prompt);
     await page.getByRole("button", { name: "Start thread", exact: true }).click();
     await expect(page.getByTestId("send")).toHaveAttribute("aria-label", "Stop run", {

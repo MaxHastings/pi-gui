@@ -1,4 +1,4 @@
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import { join } from "node:path";
 import {
@@ -9,6 +9,7 @@ import {
   makeUserDataDir,
   makeWorkspace,
   openNewThread,
+  openNewThreadSurface,
   pasteTinyPng,
   seedAgentDir,
 } from "../helpers/electron-app";
@@ -31,7 +32,9 @@ test("new thread reuses composer behaviors for slash commands, image previews, a
 
     const composer = window.getByTestId("new-thread-composer");
     await expect(window.getByTestId("new-thread-logo")).toBeVisible();
-    await expect(window.getByRole("heading", { name: "Let's build" })).toBeVisible();
+    await expect(
+      window.getByRole("heading", { name: /What direction do you want to take/ }),
+    ).toBeVisible();
     await expect(composer).toBeFocused();
     await expect(composer).toHaveAttribute(
       "placeholder",
@@ -347,5 +350,50 @@ test("new thread starts once when Enter is pressed twice before it opens", async
     expect(await sessionCount()).toBe(before + 1);
   } finally {
     await harness.close();
+  }
+});
+
+test("save direction with no default model and recover from a stale direction edit", async () => {
+  const profile = await makeUserDataDir();
+  const agentDir = join(profile, "agent");
+  const workspace = await makeWorkspace("direction-without-model");
+  const otherWorkspace = await makeWorkspace("other-project-direction");
+  const goalFile = join(workspace, "AGENTS.md");
+  await seedAgentDir(agentDir, { withDefaultModel: false });
+  const app = await launchDesktop(profile, {
+    agentDir,
+    initialWorkspaces: [workspace, otherWorkspace],
+    testMode: "background",
+  });
+  try {
+    const page = await app.firstWindow();
+    await openNewThreadSurface(page);
+    const direction = page.getByLabel("Project direction", { exact: true });
+    const save = page.getByRole("button", { name: "Save direction" });
+    const picker = page.getByLabel("Workspace", { exact: true });
+    await picker.selectOption({ label: "direction-without-model" });
+    await expect(page.getByTestId("model-onboarding-notice")).toContainText("No default model set");
+    await direction.fill("Make note creation reliable.");
+    await expect(page.getByRole("button", { name: "Build", exact: true })).toBeDisabled();
+    await save.click();
+    await expect(save).toBeDisabled();
+    expect(await readFile(goalFile, "utf8")).toContain("Make note creation reliable.");
+    expect((await getDesktopState(page)).activeView).toBe("new-thread");
+
+    await writeFile(goalFile, "## Product direction\n\nMake notes searchable.\n");
+    await direction.fill("Make notes shareable.");
+    await save.click();
+    await expect(page.getByRole("alert")).toContainText("AGENTS.md changed");
+    await expect(direction).toHaveValue("Make notes shareable.");
+    expect(await readFile(goalFile, "utf8")).toContain("Make notes searchable.");
+    await page.getByRole("button", { name: "Reload direction" }).click();
+    await expect(direction).toHaveValue("Make notes searchable.");
+    await picker.selectOption({ label: "other-project-direction" });
+    await expect(direction).toBeEnabled();
+    await expect(direction).toHaveValue("");
+    await picker.selectOption({ label: "direction-without-model" });
+    await expect(direction).toHaveValue("Make notes searchable.");
+  } finally {
+    await app.close();
   }
 });

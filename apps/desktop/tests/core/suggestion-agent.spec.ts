@@ -1,9 +1,11 @@
 import { execFileSync } from "node:child_process";
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import {
   createNamedThread,
+  getSelectedTranscript,
+  openNewThreadSurface,
   launchDesktop,
   makeGitWorkspace,
   makeUserDataDir,
@@ -89,6 +91,83 @@ const finishedSubmission = (request: ScriptedChatRequest) =>
   request.messages.at(-1)?.content.includes("Proposal accepted.");
 const prompt = (request: ScriptedChatRequest) =>
   request.messages.filter(({ role }) => role === "user").at(-1)?.content ?? "";
+
+test("New Thread saves one direction and opens Build and Maintain proposals before any message", async ({}, testInfo) => {
+  const discovery = deferred();
+  const directionText = "Give players a playable first night.";
+  const { server, launch, workspace } = await setup(async (request) => {
+    if (!isDiscovery(request))
+      throw new Error("A proposal should start without a conversation turn.");
+    await discovery.promise;
+    return prompt(request).includes('"intent":"maintain"')
+      ? ready({
+          finding: { confidence: "hypothesis", evidence: ["Check the first-night objective."] },
+        })
+      : ready();
+  });
+  const app = await launch();
+  try {
+    const page = await app.firstWindow();
+    await openNewThreadSurface(page);
+    const direction = page.getByLabel("Project direction", { exact: true });
+    await expect(direction).toHaveValue("");
+    await expect(page.getByTestId("new-thread-composer")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Build", exact: true })).toBeDisabled();
+    await direction.fill(directionText);
+    await page.screenshot({ path: testInfo.outputPath("new-thread-direction.png") });
+    const timings: Record<string, number> = {};
+    for (const kind of ["Build", "Maintain"] as const) {
+      const startedAt = performance.now();
+      await page.getByRole("button", { name: kind, exact: true }).click();
+      const card = cards(page, kind);
+      await expect(card).toBeVisible();
+      timings[`${kind}Activity`] = Math.round(performance.now() - startedAt);
+      if (kind === "Build") {
+        await expect(card).toHaveAttribute("data-status", "discovering");
+        discovery.open();
+      }
+      await expect(card).toHaveAttribute("data-status", "ready");
+      timings[`${kind}Choices`] = Math.round(performance.now() - startedAt);
+      for (const label of ["Start", "Suggest another", "Discuss"]) {
+        await expect(card.getByRole("button", { name: label, exact: true })).toBeVisible();
+      }
+      const transcript = await getSelectedTranscript(page);
+      expect(transcript?.transcript.filter(({ kind }) => kind === "message")).toEqual([]);
+      await page.screenshot({ path: testInfo.outputPath(`new-thread-${kind.toLowerCase()}.png`) });
+      if (kind === "Build") {
+        await page
+          .locator(".sidebar")
+          .getByRole("button", { name: "New thread", exact: true })
+          .click();
+        await expect(direction).toHaveValue(directionText);
+        await expect(page.getByTestId("new-thread-composer")).toHaveCount(0);
+      } else {
+        await expect(card.getByText("Hypothesis", { exact: true })).toBeVisible();
+      }
+    }
+    expect(await readFile(join(workspace, "AGENTS.md"), "utf8")).toBe(
+      `## Product direction\n\n${directionText}\n`,
+    );
+    await page.locator(".sidebar").getByRole("button", { name: "New thread", exact: true }).click();
+    await expect(direction).toHaveValue(directionText);
+    await writeFile(
+      join(workspace, "AGENTS.md"),
+      "## Product direction\n\nMake exploration rewarding.\n",
+    );
+    await direction.fill("Make crafting faster.");
+    await page.getByRole("button", { name: "Build", exact: true }).click();
+    await expect(page.getByRole("alert")).toContainText("AGENTS.md changed");
+    await expect(direction).toHaveValue("Make crafting faster.");
+    await expect(cards(page, "Build")).toHaveCount(0);
+    expect(server.requests).toHaveLength(2);
+    expect(server.requests.every((request) => prompt(request).includes(directionText))).toBe(true);
+    await writeFile(testInfo.outputPath("latency-ms.json"), JSON.stringify(timings, null, 2));
+  } finally {
+    discovery.open();
+    await app.close();
+    await server.close();
+  }
+});
 
 test("Build shows a plan in the transcript and links the work, preserving the composer and restart history", async ({}, testInfo) => {
   const finishWork = deferred();

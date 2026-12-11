@@ -74,6 +74,8 @@ test("supports keyboard shortcuts, slash menus, and topbar controls through the 
     await expect(window.locator(".view-header__title")).toContainText("General");
 
     await window.keyboard.press(desktopShortcut("N"));
+    await expect(window.getByLabel("Project direction", { exact: true })).toBeVisible();
+    await window.getByRole("button", { name: "Ask Pi a question", exact: true }).click();
     await expect(window.getByTestId("new-thread-composer")).toBeVisible();
     await expect(window.getByTestId("new-thread-composer")).toBeFocused();
 

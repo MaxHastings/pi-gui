@@ -1,3 +1,4 @@
+import { MAX_PROJECT_GOAL_LENGTH } from "../../contracts/code-suggestion";
 import {
   parseExtensionAction,
   type ExtensionFlagValues,
@@ -236,9 +237,26 @@ export function expectStartThreadInput(value: unknown): StartThreadInput {
   if (environment !== "local" && environment !== "worktree") {
     throw new TypeError("input.environment must be local or worktree");
   }
+  let proposal: StartThreadInput["proposal"];
+  if (record.proposal !== undefined) {
+    const input = expectRecord(record.proposal, "input.proposal");
+    const direction = expectRecord(input.direction, "input.proposal.direction");
+    const text = expectNonEmptyString(direction.text, "direction.text");
+    const revision = expectString(direction.revision, "direction.revision");
+    if (
+      (input.intent !== "next-step" && input.intent !== "maintain") ||
+      text.length > MAX_PROJECT_GOAL_LENGTH ||
+      !/^[0-9a-f]{64}$/.test(revision) ||
+      record.prompt !== undefined ||
+      record.attachments !== undefined
+    )
+      throw new TypeError("Invalid proposal thread input.");
+    proposal = { intent: input.intent, direction: { text, revision } };
+  }
   return {
     rootWorkspaceId: expectNonEmptyString(record.rootWorkspaceId, "input.rootWorkspaceId"),
     environment,
+    ...(proposal ? { proposal } : {}),
     prompt: expectOptionalString(record.prompt, "input.prompt"),
     attachments:
       record.attachments === undefined

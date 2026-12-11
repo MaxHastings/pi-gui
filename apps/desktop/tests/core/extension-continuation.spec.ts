@@ -114,6 +114,7 @@ test("keeps no-tool continuation replies separate and completes only after settl
       .getByRole("complementary")
       .getByRole("button", { name: "New thread", exact: true })
       .click();
+    await window.getByRole("button", { name: "Ask Pi a question", exact: true }).click();
     await window.getByLabel("New thread prompt", { exact: true }).fill("Exercise a continuation.");
     await window.getByRole("button", { name: "Start thread", exact: true }).click();
 

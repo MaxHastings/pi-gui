@@ -716,12 +716,16 @@ export function registerDesktopIpc({
   ipcMain.handle(desktopIpc.createSession, (event, rawInput: unknown) =>
     run(event, () => owners.conversation.createSession(expectCreateSessionInput(rawInput))),
   );
-  ipcMain.handle(desktopIpc.startThread, (event, rawInput: unknown) => {
-    const input = expectStartThreadInput(rawInput);
+  mainFrameHandler(windows)(desktopIpc.startThread, expectStartThreadInput, (input, { event }) => {
     if (input.attachments?.length) {
       assertComposerAttachmentPixels(input.attachments);
     }
-    return run(event, () => owners.conversation.startThread(input));
+    return run(event, () => {
+      if (input.proposal && windows.viewForSender(event.sender).activeView !== "new-thread") {
+        throw new Error("Open New thread to start a project proposal.");
+      }
+      return owners.conversation.startThread(input);
+    });
   });
   ipcMain.handle(desktopIpc.forkThread, (event, rawInput: unknown) =>
     run(event, () => owners.conversation.forkThread(expectForkThreadInput(rawInput))),
@@ -1164,13 +1168,21 @@ function registerWorkspaceFileIpc(
       await capabilities.revealWorkspaceFile(workspacePath, expectString(rawFilePath, "filePath"));
     },
   );
+  const goalWorkspaceForSender = (contents: Electron.WebContents, workspaceId: string) => {
+    const view = windows.viewForSender(contents);
+    if (view.activeView === "new-thread") return workspaceId;
+    const target = windows.targetForSender(contents);
+    if (!target) throw new Error("Open a project to edit its direction.");
+    return target.workspaceId;
+  };
   mainFrameHandler(windows)(
     desktopIpc.getSuggestionProjectGoal,
     (raw) => expectNonEmptyString(raw, "workspaceId"),
     (workspaceId, { contents }) => {
-      const target = windows.targetForSender(contents);
-      if (!target) throw new Error("Open a thread to view its project goal.");
-      return workspace.getSuggestionProjectGoal(target, workspaceId);
+      return workspace.getSuggestionProjectGoal(
+        goalWorkspaceForSender(contents, workspaceId),
+        workspaceId,
+      );
     },
   );
   mainFrameHandler(windows)(
@@ -1189,9 +1201,10 @@ function registerWorkspaceFileIpc(
       };
     },
     (input, { contents }) => {
-      const target = windows.targetForSender(contents);
-      if (!target) throw new Error("Open a thread to save its project goal.");
-      return workspace.saveSuggestionProjectGoal(target, input);
+      return workspace.saveSuggestionProjectGoal(
+        goalWorkspaceForSender(contents, input.workspaceId),
+        input,
+      );
     },
   );
   const handleProposal = mainFrameHandler(windows);

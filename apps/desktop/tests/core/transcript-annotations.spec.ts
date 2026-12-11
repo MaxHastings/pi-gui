@@ -468,6 +468,7 @@ test("a drag past the end of a streaming reply skips the Working line", async ()
       .getByRole("complementary")
       .getByRole("button", { name: "New thread", exact: true })
       .click();
+    await page.getByRole("button", { name: "Ask Pi a question", exact: true }).click();
     await page.getByLabel("New thread prompt", { exact: true }).fill("Start a long reply");
     await page.getByRole("button", { name: "Start thread", exact: true }).click();
     const reply = page.locator(".timeline-item--assistant [data-annotation-root]").last();

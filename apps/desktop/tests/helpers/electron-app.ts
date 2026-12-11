@@ -1828,23 +1828,31 @@ export async function clickSession(window: Page, sessionTitle: string): Promise<
   await window.locator(".session-row__select", { hasText: sessionTitle }).click();
 }
 
-export async function openNewThread(window: Page): Promise<void> {
-  const composer = window.getByTestId("new-thread-composer");
-  if (await composer.isVisible().catch(() => false)) {
-    return;
-  }
+export async function openNewThreadSurface(window: Page): Promise<void> {
+  const direction = window.getByLabel("Project direction", { exact: true });
+  if (await direction.isVisible()) return;
   const button = window
     .locator(".sidebar")
     .getByRole("button", { name: "New thread", exact: true });
-  await expect(button).toBeVisible({ timeout: 15_000 });
   await expect(button).toBeEnabled({ timeout: 15_000 });
   await button.click();
+  await expect(direction).toBeVisible({ timeout: 15_000 });
+}
+
+export async function openNewThread(window: Page): Promise<void> {
+  await openNewThreadSurface(window);
+  const composer = window.getByTestId("new-thread-composer");
+  if (!(await composer.isVisible())) {
+    await window.getByRole("button", { name: "Ask Pi a question", exact: true }).click();
+  }
   await expect(composer).toBeVisible({ timeout: 15_000 });
 }
 
 export async function expectNewThreadWorkspace(window: Page, workspacePath: string): Promise<void> {
   const workspace = await waitForWorkspaceByPath(window, workspacePath);
-  await expect(window.getByTestId("new-thread-composer")).toBeVisible({ timeout: 15_000 });
+  await expect(window.getByLabel("Project direction", { exact: true })).toBeVisible({
+    timeout: 15_000,
+  });
   await expect(window.locator(".new-thread__workspace")).toHaveValue(workspace.id);
 }
 

@@ -84,6 +84,7 @@ test("wraps long markdown content inside transcript message bubbles", async () =
       .getByRole("complementary")
       .getByRole("button", { name: "New thread", exact: true })
       .click();
+    await window.getByRole("button", { name: "Ask Pi a question", exact: true }).click();
 
     const prompt = window.getByLabel("New thread prompt");
     await expect(prompt).toBeVisible();

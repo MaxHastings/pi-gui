@@ -1,3 +1,4 @@
+import type { WorkflowIntent } from "../../contracts/code-suggestion";
 import { sessionKey } from "@pi-gui/session-driver";
 import type { PiSdkDriver } from "@pi-gui/pi-sdk-driver";
 import type { JsonCatalogStore } from "@pi-gui/catalogs/node";
@@ -95,6 +96,7 @@ export interface WorkspaceOwnerHost {
   reloadTranscriptFromDriver(sessionRef: SessionRef): Promise<void>;
   setPendingAutoTitle(sessionRef: SessionRef, pending: PendingAutoTitle): void;
   getPendingAutoTitle(sessionRef: SessionRef): PendingAutoTitle | undefined;
+  beginThreadProposal(sessionRef: SessionRef, intent: WorkflowIntent): Promise<void>;
   sendMessageToSession(
     sessionRef: SessionRef,
     text: string,

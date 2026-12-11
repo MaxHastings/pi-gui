@@ -28,6 +28,7 @@ test("opening New thread flushes the current conversation draft before navigatio
       .getByRole("complementary")
       .getByRole("button", { name: "New thread", exact: true })
       .click();
+    await window.getByRole("button", { name: "Ask Pi a question", exact: true }).click();
     await expect(window.getByLabel("New thread prompt", { exact: true })).toBeVisible();
     await expect.poll(async () => (await getDesktopState(window)).composerDraft).toBe(draft);
     await createNamedThread(window, "Another conversation");

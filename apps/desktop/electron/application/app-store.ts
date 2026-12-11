@@ -554,6 +554,8 @@ export class DesktopAppStore {
       reloadTranscriptFromDriver: (sessionRef) => this.reloadTranscriptFromDriver(sessionRef),
       setPendingAutoTitle: (sessionRef, pending) => this.setPendingAutoTitle(sessionRef, pending),
       getPendingAutoTitle: (sessionRef) => this.getPendingAutoTitle(sessionRef),
+      beginThreadProposal: (target, intent) =>
+        this.proposals.act(target, { action: "discover", source: { kind: "project", intent } }),
       sendMessageToSession: (sessionRef, text, attachments, sendOptions) =>
         this.conversationOwner.sendMessageToSession(sessionRef, text, attachments, sendOptions),
     });
@@ -979,21 +981,21 @@ export class DesktopAppStore {
     return this.workspaceOwner.addWorkspace(path);
   }
 
-  async getSuggestionProjectGoal(target: SessionRef, workspaceId: string) {
-    return readSuggestionProjectGoal(this.suggestionProjectPath(target, workspaceId));
+  async getSuggestionProjectGoal(viewWorkspaceId: string, workspaceId: string) {
+    return readSuggestionProjectGoal(this.suggestionProjectPath(viewWorkspaceId, workspaceId));
   }
 
-  saveSuggestionProjectGoal(target: SessionRef, input: SaveSuggestionProjectGoal) {
+  saveSuggestionProjectGoal(viewWorkspaceId: string, input: SaveSuggestionProjectGoal) {
     return saveSuggestionProjectGoal(
-      this.suggestionProjectPath(target, input.workspaceId),
+      this.suggestionProjectPath(viewWorkspaceId, input.workspaceId),
       input.text,
       input.revision,
     );
   }
 
-  private suggestionProjectPath(target: SessionRef, workspaceId: string): string {
+  private suggestionProjectPath(viewWorkspaceId: string, workspaceId: string): string {
     const projectId = resolveRepoWorkspaceId(this.state.workspaces, workspaceId);
-    const targetProjectId = resolveRepoWorkspaceId(this.state.workspaces, target.workspaceId);
+    const targetProjectId = resolveRepoWorkspaceId(this.state.workspaces, viewWorkspaceId);
     const path =
       projectId === targetProjectId && projectId ? this.getWorkspacePath(projectId) : undefined;
     if (!path) throw new Error("Open a file in the current thread’s project.");
@@ -1125,7 +1127,7 @@ export class DesktopAppStore {
     const provider = session.config?.provider ?? settings?.defaultProvider;
     const modelId = session.config?.modelId ?? settings?.defaultModelId;
     if (!provider || !modelId) return blocked("Select a model for this thread.");
-    const projectGoal = await this.getSuggestionProjectGoal(target, workspaceId).then(
+    const projectGoal = await this.getSuggestionProjectGoal(target.workspaceId, workspaceId).then(
       ({ text }) => text,
       () => "",
     );
@@ -1545,6 +1547,15 @@ export class DesktopAppStore {
   /* ── Session / thread methods (delegated) ───────────────── */
 
   async startThread(input: StartThreadInput): Promise<DesktopAppState> {
+    if (input.proposal) {
+      const { text, revision } = input.proposal.direction;
+      if (!text.trim()) throw new Error("Set a project direction first.");
+      await this.saveSuggestionProjectGoal(input.rootWorkspaceId, {
+        workspaceId: input.rootWorkspaceId,
+        text,
+        revision,
+      });
+    }
     return this.workspaceOwner.startThread(input);
   }
 

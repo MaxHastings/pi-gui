@@ -10,6 +10,7 @@ import type {
   RuntimeSnapshot,
 } from "@pi-gui/session-driver/runtime-types";
 import type { SessionSchemaInfo } from "@pi-gui/session-driver";
+import type { SuggestionProjectGoal, WorkflowIntent } from "./code-suggestion";
 export type { SessionSchemaInfo } from "@pi-gui/session-driver";
 export interface RunActivity {
   readonly response: "waiting" | "streaming" | "working";
@@ -430,6 +431,10 @@ export interface CreateWorktreeInput {
 export type StartThreadInput = {
   readonly rootWorkspaceId: string;
   readonly environment: NewThreadEnvironment;
+  readonly proposal?: {
+    readonly intent: WorkflowIntent;
+    readonly direction: SuggestionProjectGoal;
+  };
   readonly prompt?: string;
   readonly attachments?: readonly ComposerAttachment[];
   readonly provider?: string;

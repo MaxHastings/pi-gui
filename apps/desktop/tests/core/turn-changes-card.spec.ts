@@ -140,6 +140,7 @@ test("a turn that edits files gets a changes card whose rows open that file's di
       .locator(".sidebar")
       .getByRole("button", { name: "New thread", exact: true })
       .click();
+    await window.getByRole("button", { name: "Ask Pi a question", exact: true }).click();
     await window.getByLabel("New thread prompt", { exact: true }).fill("edit files");
     await window.getByRole("button", { name: "Start thread", exact: true }).click();
     const liveDiff = window.getByRole("region", { name: "Changes to a.txt", exact: true });

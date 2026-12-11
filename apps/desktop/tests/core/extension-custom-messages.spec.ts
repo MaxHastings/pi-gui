@@ -149,6 +149,7 @@ test("extension custom messages show like terminal pi, live and after relaunch",
       .getByRole("complementary")
       .getByRole("button", { name: "New thread", exact: true })
       .click();
+    await window.getByRole("button", { name: "Ask Pi a question", exact: true }).click();
     await window.getByLabel("New thread prompt", { exact: true }).fill("Check CI, then continue.");
     await window.getByRole("button", { name: "Start thread", exact: true }).click();
 

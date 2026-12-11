@@ -129,7 +129,7 @@ for (const width of NARROW_WIDTHS) {
       // Starting a new thread from the drawer closes it.
       await reopenDrawer(window);
       await window.locator(".sidebar").getByRole("button", { name: "New thread" }).first().click();
-      await expect(window.getByTestId("new-thread-composer")).toBeVisible();
+      await expect(window.getByLabel("Project direction", { exact: true })).toBeVisible();
       await expectDrawerClosed(window);
 
       // Navigating without the sidebar (thread shortcut) also closes it.

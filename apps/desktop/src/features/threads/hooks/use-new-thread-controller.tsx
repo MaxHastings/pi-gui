@@ -71,6 +71,8 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
   const [thinkingLevel, setThinkingLevel] = useState<string | undefined>();
   // Flag edits on this surface, laid over the workspace's remembered defaults.
   const [extensionFlagEdits, setExtensionFlagEdits] = useState<ExtensionFlagValues>({});
+  const [startingProposal, setStartingProposal] = useState(false);
+  const [proposalError, setProposalError] = useState<string>();
   const [composerError, setComposerError] = useState<string | undefined>();
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const previousActiveViewRef = useRef<AppView | null>(null);
@@ -181,6 +183,8 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
       setModelId(undefined);
       setThinkingLevel(undefined);
       setExtensionFlagEdits({});
+      setStartingProposal(false);
+      setProposalError(undefined);
       setComposerError(undefined);
     },
     [rootWorkspace?.id, rootWorkspaceOptions, snapshot, visibleWorkspaces],
@@ -213,6 +217,7 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
     setThinkingLevel(undefined);
     setExtensionFlagEdits({});
     setComposerError(undefined);
+    setProposalError(undefined);
   }, []);
 
   const slashMenu = useSlashMenu({
@@ -283,15 +288,17 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
   });
 
   const startThread = useCallback(
-    (options: { readonly prompt?: string } = {}) => {
-      const submittedPrompt = options.prompt ?? prompt;
+    (options: Pick<StartThreadInput, "prompt" | "proposal"> = {}) => {
+      const proposal = options.proposal;
+      const setStartError = proposal ? setProposalError : setComposerError;
+      const submittedPrompt = proposal ? "" : (options.prompt ?? prompt);
       // The prompt clears only once the thread exists, so a second Enter or click before
       // then would otherwise start the same thread again (a worktree start takes seconds).
       const generation = surfaceGenerationRef.current;
       if (!api || startingGenerationRef.current === generation) {
         return;
       }
-      if (!rootWorkspaceId || (!submittedPrompt.trim() && attachments.length === 0)) {
+      if (!workspace || (!proposal && !submittedPrompt.trim() && attachments.length === 0)) {
         return;
       }
       if (modelOnboarding.requiresModelSelection) {
@@ -299,27 +306,30 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
       }
       const treeCommand = parseTreeComposerCommand(submittedPrompt);
       if (treeCommand?.type === "error") {
-        setComposerError(treeCommand.message);
+        setStartError(treeCommand.message);
         return;
       }
       if (treeCommand?.type === "tree") {
-        setComposerError("/tree is only available inside an existing session.");
+        setStartError("/tree is only available inside an existing session.");
         return;
       }
       const input: StartThreadInput = {
-        rootWorkspaceId,
+        rootWorkspaceId: workspace.id,
         environment,
-        prompt: submittedPrompt,
-        attachments,
+        ...(proposal ? { proposal } : { prompt: submittedPrompt, attachments }),
         provider: resolvedProvider,
         modelId: resolvedModelId,
         thinkingLevel: resolvedThinkingLevel,
         ...(Object.keys(extensionFlags).length > 0 ? { extensionFlags } : {}),
       };
       startingGenerationRef.current = generation;
+      setStartError(undefined);
+      if (proposal) setStartingProposal(true);
       void updateSnapshot(setSnapshot, () => api.startThread(input))
-        .then(() => {
-          if (surfaceGenerationRef.current !== generation) {
+        .then((state) => {
+          if (surfaceGenerationRef.current !== generation) return;
+          if (state.activeView === "new-thread") {
+            setStartError(state.lastError);
             return;
           }
           setPrompt("");
@@ -331,9 +341,16 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
           setEnvironment("local");
         })
         .catch((error: unknown) => {
-          setComposerError(error instanceof Error ? error.message : String(error));
+          if (surfaceGenerationRef.current === generation) {
+            setStartError(
+              error instanceof Error
+                ? error.message.replace(/^Error invoking remote method '[^']+': Error: /, "")
+                : String(error),
+            );
+          }
         })
         .finally(() => {
+          if (surfaceGenerationRef.current === generation && proposal) setStartingProposal(false);
           if (startingGenerationRef.current === generation) {
             startingGenerationRef.current = undefined;
           }
@@ -349,7 +366,7 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
       resolvedModelId,
       resolvedProvider,
       resolvedThinkingLevel,
-      rootWorkspaceId,
+      workspace,
       setSnapshot,
     ],
   );
@@ -483,6 +500,8 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
       prompt,
       attachments,
       composerError,
+      startingProposal,
+      proposalError,
       resolvedProvider,
       resolvedModelId,
       resolvedThinkingLevel,
@@ -508,6 +527,7 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
       openSurface,
       resetSurface,
       setComposerError,
+      setProposalError,
     }),
     [
       workspace,
@@ -517,6 +537,8 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
       prompt,
       attachments,
       composerError,
+      startingProposal,
+      proposalError,
       resolvedProvider,
       resolvedModelId,
       resolvedThinkingLevel,

@@ -84,6 +84,7 @@ test("a real provider records PR findings through the installed extension and pr
       .locator(".sidebar")
       .getByRole("button", { name: "New thread", exact: true })
       .click();
+    await window.getByRole("button", { name: "Ask Pi a question", exact: true }).click();
     await window
       .getByLabel("New thread prompt", { exact: true })
       .fill(

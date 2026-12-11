@@ -80,7 +80,7 @@ test("launches a packaged app under a Finder-style PATH and opens the first fold
 
     await waitForWorkspaceByPath(window, workspacePath);
     await expect(window.getByTestId("workspace-list")).toContainText(basename(workspacePath));
-    await expect(window.getByTestId("new-thread-composer")).toBeVisible();
+    await expect(window.getByLabel("Project direction", { exact: true })).toBeVisible();
     await expect
       .poll(async () => {
         const state = await getDesktopState(window);

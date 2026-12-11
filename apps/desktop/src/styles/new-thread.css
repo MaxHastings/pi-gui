@@ -1,8 +1,4 @@
-/* =============================================================================
- * New-thread empty state — the composer is the hero.
- * Extracted from main.css; hero scale dialed back from marketing-size to a
- * restrained, Codex-like empty state.
- * ========================================================================== */
+/* Project direction, discovery actions, and the optional conversation composer. */
 
 .new-thread {
   min-height: calc(100vh - var(--window-titlebar-height) - 164px);
@@ -29,14 +25,6 @@
   width: 44px;
   height: 44px;
   display: block;
-}
-
-.new-thread__eyebrow {
-  color: var(--muted-soft);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
 }
 
 .new-thread__hero h1 {
@@ -124,4 +112,56 @@
 
 .new-thread__hint-separator {
   color: var(--muted-soft);
+}
+
+.new-thread__direction,
+.new-thread__setup {
+  width: min(680px, 100%);
+  margin: 0 auto;
+}
+
+.new-thread__direction {
+  display: grid;
+  gap: 10px;
+}
+
+.new-thread__direction label {
+  font-weight: 600;
+}
+
+.new-thread__direction-storage {
+  margin: 0;
+  color: var(--muted-strong);
+  font-size: 12px;
+}
+
+.new-thread__direction textarea {
+  width: 100%;
+  min-height: 68px;
+  padding: 12px;
+  resize: vertical;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--text-strong);
+  font: inherit;
+}
+
+.new-thread__direction-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.new-thread__direction-save {
+  margin-inline-start: auto;
+}
+
+.new-thread__setup {
+  display: grid;
+  gap: 8px;
+}
+
+.new-thread__ask {
+  justify-self: center;
 }

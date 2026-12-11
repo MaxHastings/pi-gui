@@ -32,7 +32,7 @@ test("folder rows start a new thread in that folder", async () => {
         basename(other),
       );
       await window.getByRole("button", { name: `New thread in ${basename(path)}` }).click();
-      await expect(window.getByTestId("new-thread-composer")).toBeVisible();
+      await expect(window.getByLabel("Project direction", { exact: true })).toBeVisible();
       await expect(workspacePicker.locator("option:checked")).toHaveText(basename(path));
       await expect(window.getByTestId("topbar").locator(".topbar__workspace")).toHaveText(
         basename(path),

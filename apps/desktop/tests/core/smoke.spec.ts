@@ -48,11 +48,14 @@ test("boots an existing workspace and starts a new thread through the real UI", 
       .getByRole("complementary")
       .getByRole("button", { name: "New thread", exact: true })
       .click();
+    await window.getByRole("button", { name: "Ask Pi a question", exact: true }).click();
 
     const prompt = window.getByLabel("New thread prompt");
     await expect(prompt).toBeVisible();
     await expect(prompt).toBeFocused();
-    await expect(window.getByRole("heading", { name: "Let's build" })).toBeVisible();
+    await expect(
+      window.getByRole("heading", { name: /What direction do you want to take/ }),
+    ).toBeVisible();
     await prompt.fill(promptText);
 
     await window.getByRole("button", { name: "Start thread" }).click();

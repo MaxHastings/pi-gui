@@ -158,7 +158,7 @@ test("toggles and persists the primary sidebar from the button and keyboard shor
     await expectSidebarCollapsed(window, false);
 
     await window.keyboard.press(desktopShortcut("Shift+O"));
-    await expect(window.getByTestId("new-thread-composer")).toBeVisible();
+    await expect(window.getByLabel("Project direction", { exact: true })).toBeVisible();
     await window.keyboard.press(desktopShortcut("B"));
     await expectSidebarCollapsed(window, true);
     await window.keyboard.press(desktopShortcut("B"));

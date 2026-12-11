@@ -125,6 +125,7 @@ test("maintenance: skills, pin, thread list, worktree, queued follow-ups", async
       .getByRole("complementary")
       .getByRole("button", { name: "New thread", exact: true })
       .click();
+    await page.getByRole("button", { name: "Ask Pi a question", exact: true }).click();
     await page.getByLabel("New thread prompt", { exact: true }).fill(prompt);
     await page.getByRole("button", { name: "Start thread", exact: true }).click();
     await expect(page.getByTestId("send")).toHaveAttribute("aria-label", "Stop run", {
@@ -229,7 +230,7 @@ test("maintenance: skills, pin, thread list, worktree, queued follow-ups", async
       expect(selectedPath).not.toBe(realpathSync(workspace));
       // A thread still waiting for its title is also named "New thread" in Workspace grouping.
       await page.locator(".sidebar__new").click();
-      await expect(page.getByTestId("new-thread-composer")).toBeVisible();
+      await expect(page.getByLabel("Project direction", { exact: true })).toBeVisible();
       await expect(page.getByRole("button", { name: "Local", exact: true })).toBeVisible();
       await expect(page.getByRole("button", { name: "Worktree", exact: true })).toBeVisible();
       await checkpoint("worktree");

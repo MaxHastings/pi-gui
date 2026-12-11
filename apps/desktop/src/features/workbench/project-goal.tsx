@@ -122,11 +122,11 @@ function WorkspaceGoalRow({ api, workspaceId }: Parameters<typeof GoalRow>[0]) {
       <button
         className="thread-goal__edit"
         type="button"
-        aria-label={goal ? "Edit goal" : "Set goal"}
+        aria-label={goal ? "Edit project direction" : "Set project direction"}
         title={goal || "Set a goal for Build and Maintain"}
         onClick={openEditor}
       >
-        <strong>Goal</strong>
+        <strong>Direction</strong>
         {!collapsed && <span className="thread-goal__text">{goal || "Set a direction"}</span>}
         <PencilIcon />
       </button>
@@ -193,14 +193,14 @@ function ProjectGoalDialog({
         }}
       >
         <h2 className="extension-dialog__title" id={titleId}>
-          Goal
+          Project direction
         </h2>
         <p className="extension-dialog__body" id={descriptionId}>
-          Build and Maintain use this goal. Keep it to one or two sentences. Pi saves it at the
+          Build and Maintain use this direction. Keep it to one or two sentences. Pi saves it at the
           repository root in <code>AGENTS.md</code>.
         </p>
         <textarea
-          aria-label="Goal"
+          aria-label="Project direction"
           className="settings-search project-goal-dialog__input"
           placeholder="What should this project become?"
           maxLength={MAX_PROJECT_GOAL_LENGTH}

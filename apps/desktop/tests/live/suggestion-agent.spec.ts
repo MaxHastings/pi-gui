@@ -5,11 +5,13 @@ import {
   launchDesktop,
   makeGitWorkspace,
   makeUserDataDir,
-  startThreadFromSurface,
+  getSelectedTranscript,
+  openNewThreadSurface,
+  selectSession,
   waitForTimelineLayout,
 } from "../helpers/electron-app";
 
-test("real provider discovers a proposal and starts the approved plan from the conversation", async ({}, testInfo) => {
+test("times direction-first Build and Maintain choices with a real provider", async ({}, testInfo) => {
   test.setTimeout(240_000);
   const source = process.env.PI_APP_REAL_AUTH_SOURCE_DIR;
   const provider = process.env.PI_GUI_PROVIDER;
@@ -33,6 +35,10 @@ test("real provider discovers a proposal and starts the approved plan from the c
       "",
     ].join("\n"),
   );
+  await writeFile(
+    join(workspace, "README.md"),
+    "Known bug: getNote(1) returns the first note instead of the second note.\n",
+  );
   const profile = await makeUserDataDir();
   const app = await launchDesktop(profile, {
     realAuthSourceDir: source,
@@ -45,12 +51,14 @@ test("real provider discovers a proposal and starts the approved plan from the c
     const page = await app.firstWindow();
     const doctor = await app.electronApp.evaluate(({ app, BrowserWindow }) => ({
       appPath: app.getAppPath(),
+      pid: process.pid,
       profile: app.getPath("userData"),
       visible: Boolean(BrowserWindow.getAllWindows()[0]?.isVisible()),
       focused: Boolean(BrowserWindow.getAllWindows()[0]?.isFocused()),
       testMode: process.env.PI_APP_TEST_MODE ?? null,
       testHooks: "__PI_APP_TEST_HOOKS" in globalThis,
     }));
+    await writeFile(testInfo.outputPath("doctor.json"), JSON.stringify(doctor, null, 2));
     expect(resolve(doctor.appPath)).toBe(resolve("apps/desktop"));
     expect(doctor).toMatchObject({
       profile,
@@ -59,17 +67,15 @@ test("real provider discovers a proposal and starts the approved plan from the c
       testMode: null,
       testHooks: false,
     });
-    await startThreadFromSurface(page, {
-      prompt:
-        "We have an in-memory notes array. Our next goal is to add a way to create a note. Acknowledge the goal briefly and leave the files as they are.",
-    });
-    const composer = page.locator(".composer");
+    await openNewThreadSurface(page);
+    const direction = page.getByLabel("Project direction", { exact: true });
+    const goal =
+      "Make a local note-taking app where users can add a note and retrieve it by index.";
+    await direction.fill(goal);
+    await expect(page.getByTestId("new-thread-composer")).toHaveCount(0);
+    await page.screenshot({ path: testInfo.outputPath("direction-first.png") });
     const draft = page.getByTestId("composer");
     const stop = page.getByRole("button", { name: "Stop run" });
-    await expect(page.locator(".timeline-item--assistant")).toContainText(/note/i, {
-      timeout: 45_000,
-    });
-    await expect(stop).toHaveCount(0, { timeout: 45_000 });
 
     const metrics: Record<string, number> = {};
     const finish = async (name: string, startedAt: number) => {
@@ -77,7 +83,6 @@ test("real provider discovers a proposal and starts the approved plan from the c
       await writeFile(testInfo.outputPath("latency-ms.json"), JSON.stringify(metrics, null, 2));
     };
     const measure = async (name: string, click: Locator, card: Locator) => {
-      await waitForTimelineLayout(page);
       const startedAt = performance.now();
       await click.click();
       await expect(card).toBeVisible();
@@ -101,8 +106,11 @@ test("real provider discovers a proposal and starts the approved plan from the c
 
     const cards = page.getByRole("article", { name: "Build proposal" });
     const build = cards.first();
-    await measure("build", composer.getByRole("button", { name: "Build", exact: true }), build);
+    await measure("build", page.getByRole("button", { name: "Build", exact: true }), build);
     await expect(build).toHaveAttribute("data-status", "ready");
+    expect(
+      (await getSelectedTranscript(page))?.transcript.filter(({ kind }) => kind === "message"),
+    ).toEqual([]);
     await page.screenshot({ path: testInfo.outputPath("live-proposal.png") });
 
     await draft.fill("Keep this draft.");
@@ -113,6 +121,7 @@ test("real provider discovers a proposal and starts the approved plan from the c
     await finish("discuss", discussedAt);
     await draft.fill("");
 
+    await waitForTimelineLayout(page);
     await measure(
       "suggestAnother",
       build.getByRole("button", { name: "Suggest another" }),
@@ -120,18 +129,30 @@ test("real provider discovers a proposal and starts the approved plan from the c
     );
     await expect(cards.nth(1)).toHaveAttribute("data-status", /ready|none/);
 
+    await openNewThreadSurface(page);
+    await expect(direction).toHaveValue(goal);
+    await expect(page.getByTestId("new-thread-composer")).toHaveCount(0);
     const maintain = page.getByRole("article", { name: "Maintain proposal" });
     await measure(
       "maintain",
-      composer.getByRole("button", { name: "Maintain", exact: true }),
+      page.getByRole("button", { name: "Maintain", exact: true }),
       maintain,
     );
+    const maintainResult = await maintain.getAttribute("data-status");
     await expect(maintain).toHaveAttribute("data-status", /ready|none/);
-    if ((await maintain.getAttribute("data-status")) === "ready") {
+    if (maintainResult === "ready") {
       await expect(maintain.getByText(/^(Confirmed finding|Hypothesis)$/)).toBeVisible();
     }
+    expect(
+      (await getSelectedTranscript(page))?.transcript.filter(({ kind }) => kind === "message"),
+    ).toEqual([]);
+    await writeFile(
+      testInfo.outputPath("discovery-results.json"),
+      JSON.stringify({ build: "ready", maintain: maintainResult }),
+    );
     await page.screenshot({ path: testInfo.outputPath("live-maintain.png") });
 
+    await selectSession(page, "Build proposal");
     const pane = page.getByTestId("timeline-pane");
     await pane.press("Home");
     await expect(build.getByRole("button", { name: "Start", exact: true })).toBeVisible();
