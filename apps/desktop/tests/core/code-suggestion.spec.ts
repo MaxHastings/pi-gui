@@ -114,6 +114,16 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     description: "Share one predicate to keep the two search entry points in sync.",
     ...cleanupStep,
   };
+  const structureIdea = {
+    title: "Give account filters one module",
+    description: "Move the shared predicate out of the two search entry points.",
+    maintenance: "prevent",
+    ...cleanupStep,
+  };
+  const savingIdea = {
+    title: "Keep the last search after restart",
+    description: "Save only the selected filter and restore it when search opens.",
+  };
   const narrowProjectStep = {
     outcome: "See one account open from search",
     work: "Put account-opening logic in account_open.py and wire the first result to it.",
@@ -192,6 +202,12 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
       return { text: "Checking the selected step.", finishAfter: finishSuggestionDraftAfter };
     }
     if (typeof content === "string" && content.startsWith('{"kind":"project"')) {
+      if (content.includes('"focus":"Structure"')) {
+        return { text: JSON.stringify([structureIdea]) };
+      }
+      if (content.includes('"focus":"saving"')) {
+        return { text: JSON.stringify([savingIdea]) };
+      }
       if (content.includes('"intent":"maintain"')) {
         return {
           text: JSON.stringify([
@@ -1107,6 +1123,27 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     await expect(projectPane.getByRole("heading", { name: "What needs attention?" })).toBeVisible();
     await expect(projectChoices.getByText("Repair", { exact: true })).toBeVisible();
     await expect(projectChoices.getByText("Prevent", { exact: true })).toBeVisible();
+    const topics = projectPane.getByRole("group", { name: "Focus topics" });
+    await expect(topics.getByRole("button")).toHaveCount(4);
+    await expect(topics.getByRole("button", { name: "Reliability", exact: true })).toBeVisible();
+    await expect(topics.getByRole("button", { name: "Performance", exact: true })).toBeVisible();
+    await expect(topics.getByRole("button", { name: "Recommended", exact: true })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await topics.getByRole("button", { name: "Structure", exact: true }).click();
+    await expect(
+      projectChoices.getByRole("button", { name: new RegExp(structureIdea.title) }),
+    ).toBeVisible();
+    await expect(topics.getByRole("button", { name: "Structure", exact: true })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(server.requests.at(-1)?.messages.at(-1)?.content).toContain('"focus":"Structure"');
+    const focusRequestCount = server.requests.length;
+    await topics.getByRole("button", { name: "Recommended", exact: true }).click();
+    await expect(projectChoices.getByText("Repair", { exact: true })).toBeVisible();
+    expect(server.requests).toHaveLength(focusRequestCount);
     await projectChoices.getByRole("button", { name: new RegExp(cleanupIdea.title) }).click();
     await expect(projectPane.getByRole("heading", { name: cleanupStep.outcome })).toBeVisible();
     await expect(projectPane.getByText(cleanupStep.verify, { exact: false })).toBeVisible();
@@ -1133,6 +1170,18 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     await expect(activeCleanup).toBeVisible();
     finishCleanup();
     await expect(activeCleanup).toHaveCount(0);
+
+    await nextStep.click();
+    const focusInput = projectPane.getByRole("textbox", { name: "Focus suggestions" });
+    await focusInput.fill("saving");
+    await focusInput.press("Enter");
+    await expect(
+      projectChoices.getByRole("button", { name: new RegExp(savingIdea.title) }),
+    ).toBeVisible();
+    const focusedBuildRequest = server.requests.at(-1)?.messages.at(-1)?.content;
+    expect(focusedBuildRequest).toContain('"focus":"saving"');
+    expect(focusedBuildRequest).toContain(projectGoal);
+    await expect(projectDraft).toHaveValue("Keep this unrelated draft.");
   } finally {
     finishCleanup();
     finishReply();

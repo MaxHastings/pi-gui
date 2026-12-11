@@ -58,7 +58,11 @@ export async function buildProjectSuggestionContext(
         ),
     )
     .at(-1);
-  const evidence = await readProjectCheckoutEvidence(workspacePath, focus);
+  const evidence = await readProjectCheckoutEvidence(
+    workspacePath,
+    focus,
+    source.intent === "maintain" ? source.focus : undefined,
+  );
   return {
     ...source,
     ...(projectGoal ? { projectGoal } : {}),

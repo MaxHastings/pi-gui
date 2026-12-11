@@ -33,6 +33,18 @@ const ENTRY_LINE =
 const TEST_DECLARATION =
   /(?:^\s*#\[test\]\s*\n\s*(?:async\s+)?fn\s+(\w+)|^\s*(?:async\s+)?def\s+(test_\w+)|^\s*func\s+(Test\w+)|^\s*(?:test|it)\s*\(\s*["']([^"'\n]{1,100})["'])/gm;
 
+const DECLARATION =
+  /^\s*(?:export\s+)?(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?(fn|func|function|def|struct|class|trait|interface|mod)\s+([\w$]+)/;
+const DEPENDENCY_MANIFESTS = [
+  "package.json",
+  "Cargo.toml",
+  "pyproject.toml",
+  "requirements.txt",
+  "go.mod",
+  "Gemfile",
+  "composer.json",
+];
+
 type EvidenceFile = ProjectSuggestionContext["files"][number];
 
 export function projectTextExcerpt(text: string, limit: number): string {
@@ -110,11 +122,12 @@ const checkoutReads = new Map<string, Promise<CheckoutEvidence>>();
 export function readProjectCheckoutEvidence(
   workspacePath: string,
   focus = "",
+  maintenanceTopic?: string,
 ): Promise<CheckoutEvidence> {
-  const key = JSON.stringify([workspacePath, focus]);
+  const key = JSON.stringify([workspacePath, focus, maintenanceTopic]);
   const existing = checkoutReads.get(key);
   if (existing) return existing;
-  const read = scanCheckout(workspacePath, focus);
+  const read = scanCheckout(workspacePath, focus, maintenanceTopic?.toLowerCase());
   checkoutReads.set(key, read);
   const clear = () => {
     checkoutReads.delete(key);
@@ -123,7 +136,11 @@ export function readProjectCheckoutEvidence(
   return read;
 }
 
-async function scanCheckout(workspacePath: string, focus: string): Promise<CheckoutEvidence> {
+async function scanCheckout(
+  workspacePath: string,
+  focus: string,
+  maintenanceTopic?: string,
+): Promise<CheckoutEvidence> {
   const [status, prefix, trackedEntries, latestCommit, head] = await Promise.all([
     projectGitText(workspacePath, [
       "status",
@@ -195,7 +212,7 @@ async function scanCheckout(workspacePath: string, focus: string): Promise<Check
     .map(({ path }) => path);
   const changedPaths = [
     ...new Set([...rankedChanges.filter(nextToEntry), ...newPaths, ...rankedChanges]),
-  ].slice(0, 2);
+  ].slice(0, maintenanceTopic === "structure" ? 3 : 2);
   const recentPaths = (latestCommit ?? "")
     .split("\0")
     .map(relative)
@@ -220,7 +237,7 @@ async function scanCheckout(workspacePath: string, focus: string): Promise<Check
   if (focusedPath && !paths.has(focusedPath)) {
     paths.set(focusedPath, currentPaths.includes(focusedPath) ? "working-tree" : "recent-commit");
   }
-  const files = (
+  const files: EvidenceFile[] = (
     await Promise.all(
       [...paths].map(async ([path, source]) => {
         const preview = await readWorkspaceFile(workspacePath, path).catch(() => undefined);
@@ -248,10 +265,31 @@ async function scanCheckout(workspacePath: string, focus: string): Promise<Check
           source === "working-tree"
             ? await workingTreeExcerpt(workspacePath, path, preview.content, excerptLimit)
             : sourceExcerpt(preview.content, excerptLimit);
-        return { path, excerpt: excerpt + testExcerpt, source };
+        const lines =
+          maintenanceTopic === "structure" && preview.content.length > limit
+            ? preview.content.split("\n")
+            : [];
+        const declarations = lines.flatMap((line, index) => {
+          const declaration = DECLARATION.exec(line);
+          return declaration ? [`${index + 1}: ${declaration[1]} ${declaration[2]}`] : [];
+        });
+        const outline = declarations.length
+          ? `\nSource outline (${lines.length}${preview.truncated ? "+" : ""} lines): ${projectTextExcerpt(declarations.join(", "), 1100)}`
+          : "";
+        return { path, excerpt: excerpt + testExcerpt + outline, source };
       }),
     )
   ).filter((file) => file !== undefined);
+  if (maintenanceTopic === "dependencies") {
+    const manifests = await Promise.all(
+      DEPENDENCY_MANIFESTS.map(async (path) => {
+        const preview = await readWorkspaceFile(workspacePath, path).catch(() => undefined);
+        if (!preview || preview.binary || !preview.content.trim()) return undefined;
+        return { path, excerpt: projectTextExcerpt(preview.content, 800) };
+      }),
+    );
+    files.push(...manifests.filter((file) => file !== undefined).slice(0, 2));
+  }
   if (!files.length) {
     const readme = await readWorkspaceFile(workspacePath, "README.md").catch(() => undefined);
     if (readme && !readme.binary && readme.content.trim()) {

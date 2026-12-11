@@ -20,6 +20,7 @@ import {
 import {
   SUGGESTION_AVAILABILITIES,
   MAX_PROJECT_GOAL_LENGTH,
+  MAX_SUGGESTION_FOCUS_LENGTH,
   MAX_SUGGESTION_STEP_LENGTH,
   type CodeSuggestionPlanRequest,
   type CodeSuggestionRequest,
@@ -1468,7 +1469,12 @@ function expectSuggestionSource(raw: unknown): SuggestionSource {
     ) {
       throw new Error("Invalid project suggestion intent.");
     }
-    return { kind: "project", intent: input.intent };
+    const focus =
+      input.focus === undefined ? undefined : expectNonEmptyString(input.focus, "focus").trim();
+    if (focus && (focus.length > MAX_SUGGESTION_FOCUS_LENGTH || /[\r\n]/.test(focus))) {
+      throw new Error("Invalid suggestion focus.");
+    }
+    return { kind: "project", intent: input.intent, ...(focus ? { focus } : {}) };
   }
   if (input.kind !== "message") return expectCodeSuggestionSource(input);
   const messageId = expectNonEmptyString(input.messageId, "messageId");

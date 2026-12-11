@@ -1061,6 +1061,7 @@ export class DesktopAppStore {
     const prefetchKey =
       fromProject &&
       request.intent === "next-step" &&
+      !request.focus &&
       previous.length === 0 &&
       !similarTo &&
       "files" in context &&
@@ -1593,7 +1594,7 @@ export class DesktopAppStore {
             session.status === "running",
             queued.map(({ text }) => text).filter(Boolean),
             this.sessionState.lastRunOutcomeBySession.get(key),
-            options?.focus,
+            [request.focus, options?.focus].filter(Boolean).join(" "),
           );
       if (!options?.forBuild) {
         const workRevision = createHash("sha256")

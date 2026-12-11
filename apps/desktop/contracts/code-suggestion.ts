@@ -19,9 +19,14 @@ export interface MessageSuggestionSource {
   readonly includeFollowing?: true;
 }
 
+export const MAINTENANCE_TOPICS = ["Structure", "Reliability", "Performance"] as const;
+
+export const MAX_SUGGESTION_FOCUS_LENGTH = 80;
+
 export interface ProjectSuggestionSource {
   readonly kind: "project";
   readonly intent: "next-step" | "continue" | "pivot" | "investigate" | "cleanup" | "maintain";
+  readonly focus?: string;
 }
 
 export type SuggestionSource =

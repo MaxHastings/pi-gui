@@ -3944,6 +3944,34 @@ mark.thread-find-active {
   gap: 8px 12px;
 }
 
+.suggestions-pane__focus {
+  display: grid;
+  gap: 8px;
+}
+
+.suggestions-pane__focus button[aria-pressed="true"] {
+  background: var(--accent-tint-bg);
+  border-color: var(--accent-tint-border);
+  color: var(--ink);
+}
+
+.suggestions-pane__focus-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.suggestions-pane__focus-form input {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+}
+
 .suggestions-pane__header {
   justify-content: space-between;
   margin-bottom: 12px;

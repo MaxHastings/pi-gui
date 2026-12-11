@@ -17,6 +17,8 @@ import {
 } from "react";
 import {
   formatSuggestionStep,
+  MAINTENANCE_TOPICS,
+  MAX_SUGGESTION_FOCUS_LENGTH,
   isMessageSuggestionSource,
   isProjectSuggestionSource,
   SUGGESTION_DRAFT_INTRO,
@@ -97,7 +99,7 @@ export function useSuggestionsPane(
       }
     | { readonly kind: "history"; readonly threadKey: string }
   >();
-  const directionCache = useRef(new Map<ProjectSuggestionSource["intent"], DirectionSnapshot>());
+  const directionCache = useRef(new Map<string, DirectionSnapshot>());
   const [unfinishedPlans, setUnfinishedPlans] = useState<
     ReadonlyMap<string, readonly UnfinishedPlan[]>
   >(() => new Map());
@@ -154,17 +156,17 @@ export function useSuggestionsPane(
     running: draft.running,
     open,
     changeDirection: (
-      previous: ProjectSuggestionSource["intent"],
-      intent: ProjectSuggestionSource["intent"],
+      previous: ProjectSuggestionSource,
+      next: ProjectSuggestionSource,
       snapshot: DirectionSnapshot,
     ) => {
-      directionCache.current.set(previous, snapshot);
-      const direction = directionCache.current.get(intent);
+      directionCache.current.set(JSON.stringify([previous.intent, previous.focus]), snapshot);
+      const direction = directionCache.current.get(JSON.stringify([next.intent, next.focus]));
       setEntry({
         kind: "suggestion",
         runId: direction?.runId ?? crypto.randomUUID(),
         threadKey,
-        source: { kind: "project", intent },
+        source: next,
         direction,
       });
     },
@@ -260,7 +262,7 @@ export function SuggestionSurface({
       unfinishedPlans={state.unfinishedPlans}
       onProgress={state.updateUnfinishedPlan}
       onResume={state.resumePlan}
-      onProjectIntent={state.changeDirection}
+      onProjectDirection={state.changeDirection}
     />
   );
 }
@@ -280,7 +282,7 @@ export function SuggestionsPane({
   unfinishedPlans,
   onProgress,
   onResume,
-  onProjectIntent,
+  onProjectDirection,
 }: {
   readonly api: PiDesktopApi;
   readonly sessionId: string;
@@ -296,9 +298,9 @@ export function SuggestionsPane({
   readonly unfinishedPlans: readonly UnfinishedPlan[];
   readonly onProgress: (stepId: string, plan?: UnfinishedPlan) => void;
   readonly onResume: (plan: UnfinishedPlan) => void;
-  readonly onProjectIntent: (
-    previous: ProjectSuggestionSource["intent"],
-    intent: ProjectSuggestionSource["intent"],
+  readonly onProjectDirection: (
+    previous: ProjectSuggestionSource,
+    next: ProjectSuggestionSource,
     snapshot: DirectionSnapshot,
   ) => void;
 }) {
@@ -309,6 +311,9 @@ export function SuggestionsPane({
   const [failedRefresh, setFailedRefresh] = useState<SuggestionFetch & { message: string }>();
   const [previousSets, setPreviousSets] = useState<readonly SuggestionSet[]>(
     direction?.previousSets ?? [],
+  );
+  const [focusDraft, setFocusDraft] = useState(
+    isProjectSuggestionSource(source) ? (source.focus ?? "") : "",
   );
   const [selected, setSelected] = useState<SuggestionCard | undefined>(resume?.suggestion);
   const [resuming, setResuming] = useState(Boolean(resume));
@@ -326,6 +331,7 @@ export function SuggestionsPane({
   const seen = useRef<readonly CodeSuggestion[]>(direction?.seen ?? []);
   const pane = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  const focusInput = useRef<HTMLInputElement>(null);
 
   function track(event: SuggestionInteraction) {
     void api.recordSuggestionInteraction({ runId, sessionId, event }).catch((error: unknown) => {
@@ -356,15 +362,20 @@ export function SuggestionsPane({
     onClose();
   }
 
-  function changeIntent(intent: ProjectSuggestionSource["intent"]) {
-    if (!isProjectSuggestionSource(source) || source.intent === intent) return;
-    onProjectIntent(source.intent, intent, {
-      runId,
-      batch,
-      similarTo,
-      previousSets,
-      seen: seen.current,
-    });
+  function changeDirection(intent: ProjectSuggestionSource["intent"], focus?: string) {
+    if (!isProjectSuggestionSource(source) || (source.intent === intent && source.focus === focus))
+      return;
+    onProjectDirection(
+      source,
+      { kind: "project", intent, ...(focus ? { focus } : {}) },
+      {
+        runId,
+        batch,
+        similarTo,
+        previousSets,
+        seen: seen.current,
+      },
+    );
   }
 
   function load(preference?: CodeSuggestion, paginate = false) {
@@ -443,6 +454,7 @@ export function SuggestionsPane({
     const active = document.activeElement;
     if (
       !selected &&
+      active !== focusInput.current &&
       (!result || !active || active === document.body || pane.current?.contains(active))
     ) {
       heading.current?.focus();
@@ -484,11 +496,13 @@ export function SuggestionsPane({
   const investigating = fromProject && source.intent === "investigate";
   const cleaning = fromProject && source.intent === "cleanup";
   const maintaining = fromProject && source.intent === "maintain";
+  const canFocus =
+    fromProject && ["maintain", "next-step", "continue", "pivot"].includes(source.intent);
   const actionSource =
     savedStep?.source ??
     (maintaining && selected?.maintenance
       ? {
-          kind: "project" as const,
+          ...source,
           intent:
             selected.maintenance === "repair" ? ("investigate" as const) : ("cleanup" as const),
         }
@@ -747,7 +761,7 @@ export function SuggestionsPane({
                   <button
                     className="button button--secondary"
                     type="button"
-                    onClick={() => changeIntent("pivot")}
+                    onClick={() => changeDirection("pivot", source.focus)}
                   >
                     Explore other directions
                   </button>
@@ -755,11 +769,56 @@ export function SuggestionsPane({
                   <button
                     className="button button--secondary"
                     type="button"
-                    onClick={() => changeIntent("next-step")}
+                    onClick={() =>
+                      changeDirection("next-step", maintaining ? undefined : source.focus)
+                    }
                   >
                     Back to next steps
                   </button>
                 )}
+              </div>
+            )}
+            {canFocus && (
+              <div className="suggestions-pane__focus">
+                {(maintaining || source.focus) && (
+                  <div className="suggestions-pane__actions" role="group" aria-label="Focus topics">
+                    {[undefined, ...(maintaining ? MAINTENANCE_TOPICS : [])].map((topic) => (
+                      <button
+                        key={topic ?? "recommended"}
+                        type="button"
+                        className="button button--secondary"
+                        aria-pressed={source.focus === topic}
+                        onClick={() => changeDirection(source.intent, topic)}
+                      >
+                        {topic ?? "Recommended"}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <form
+                  className="suggestions-pane__focus-form"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    const focus = focusDraft.trim();
+                    if (focus) changeDirection(source.intent, focus);
+                  }}
+                >
+                  <input
+                    ref={focusInput}
+                    aria-label="Focus suggestions"
+                    placeholder="Focus on a topic"
+                    maxLength={MAX_SUGGESTION_FOCUS_LENGTH}
+                    value={focusDraft}
+                    onChange={(event) => setFocusDraft(event.target.value)}
+                  />
+                  <button
+                    type="submit"
+                    className="button button--secondary"
+                    disabled={!focusDraft.trim() || focusDraft.trim() === source.focus}
+                  >
+                    Apply focus
+                  </button>
+                </form>
               </div>
             )}
             {unfinishedPlans
@@ -975,6 +1034,7 @@ export function SuggestionsPane({
                 {context.projectGoal ? <p>Goal · {context.projectGoal}</p> : null}
                 {"files" in context ? (
                   <>
+                    {context.focus && <p>Focus · {context.focus}</p>}
                     {context.recentRequest && (
                       <>
                         <p>Recent request</p>
