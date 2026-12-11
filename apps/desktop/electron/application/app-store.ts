@@ -64,6 +64,7 @@ import type {
   CreateSessionOptions,
   HostUiResponse,
   SessionConfig,
+  SessionModelSelection,
   SessionUsageSnapshot,
   SessionDriverEvent,
   SessionQueuedMessage,
@@ -1121,7 +1122,23 @@ export class DesktopAppStore {
       }
     };
     if (prefetchKey && !runId) {
-      return (await this.nextStepPrefetch.warm(prefetchKey, signal, generate)) ?? { state: "none" };
+      const result = await this.nextStepPrefetch.warm(prefetchKey, signal, generate);
+      if (
+        result?.state === "suggestion" &&
+        !signal.aborted &&
+        this.findSessionRecord(target)?.status !== "running"
+      ) {
+        for (const suggestion of result.suggestions) {
+          this.planFromSuggestionContext(
+            target,
+            { sessionId: target.sessionId, source: request, suggestion, choices: [] },
+            input,
+            signal,
+            true,
+          ).catch(() => {});
+        }
+      }
+      return result ?? { state: "none" };
     }
     const prepared = prefetchKey ? await this.nextStepPrefetch.get(prefetchKey, signal) : undefined;
     return finish(prepared ?? (await generate(signal)));
@@ -1133,11 +1150,6 @@ export class DesktopAppStore {
     signal: AbortSignal,
     runId: string | undefined,
   ): Promise<CodeSuggestionPlanResult> {
-    const finish = async (result: CodeSuggestionPlanResult, context?: SuggestionContext) => {
-      if (runId)
-        await this.recordSuggestionHistory(target, [runId], { type: "plan", context, result });
-      return result;
-    };
     if (target.sessionId !== request.sessionId) {
       return {
         state: "unavailable",
@@ -1145,7 +1157,31 @@ export class DesktopAppStore {
       };
     }
     const input = await this.prepareCodeSuggestion(target, request.source);
-    if (input.state === "unavailable") return finish(input);
+    const result =
+      input.state === "unavailable"
+        ? input
+        : await this.planFromSuggestionContext(target, request, input, signal, !runId);
+    if (runId) {
+      await this.recordSuggestionHistory(target, [runId], {
+        type: "plan",
+        context: input.state === "unavailable" ? undefined : input.context,
+        result,
+      });
+    }
+    return result;
+  }
+
+  private async planFromSuggestionContext(
+    target: SessionRef,
+    request: CodeSuggestionPlanRequest,
+    input: {
+      readonly workspace: WorkspaceRef;
+      readonly model: SessionModelSelection;
+      readonly context: SuggestionContext;
+    },
+    signal: AbortSignal,
+    prefetch: boolean,
+  ): Promise<CodeSuggestionPlanResult> {
     const { workspace, model, context } = input;
     const payload = JSON.stringify({
       context,
@@ -1194,10 +1230,10 @@ export class DesktopAppStore {
         };
       }
     };
-    if (!runId)
+    if (prefetch)
       return (await this.questionPrefetch.warm(prefetchKey, signal, generate)) ?? unavailable;
     const prepared = await this.questionPrefetch.get(prefetchKey, signal);
-    return finish(prepared ?? (await generate(signal)), context);
+    return prepared ?? generate(signal);
   }
 
   async runSuggestionSeparately(

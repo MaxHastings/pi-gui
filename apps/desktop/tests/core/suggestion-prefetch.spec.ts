@@ -143,16 +143,16 @@ test("prefetches the next step and each visible branch without recording unseen 
     const planRequests = () =>
       content().filter((value) => typeof value === "string" && value.startsWith('{"context":'));
     await expect.poll(() => projectRequests().length).toBe(1);
-    await page.getByRole("button", { name: "Next step", exact: true }).click();
     const pane = page.getByRole("region", { name: "Suggestions" });
-    await expect(pane.getByRole("button", { name: /Show recent photos/ })).toBeVisible();
-    expect(projectRequests()).toHaveLength(1);
-
+    await expect(pane).toBeHidden();
     await expect.poll(() => planRequests().length).toBe(3);
     for (const idea of ideas)
       expect(
         planRequests().some((value) => typeof value === "string" && value.includes(idea.title)),
       ).toBe(true);
+    await page.getByRole("button", { name: "Next step", exact: true }).click();
+    await expect(pane.getByRole("button", { name: /Show recent photos/ })).toBeVisible();
+    expect(projectRequests()).toHaveLength(1);
     await pane.getByRole("button", { name: /Show recent photos/ }).click();
     await expect(pane.getByRole("heading", { name: question })).toBeVisible();
 
