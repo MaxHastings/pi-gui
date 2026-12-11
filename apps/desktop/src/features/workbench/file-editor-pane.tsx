@@ -471,10 +471,43 @@ function SourceView({
     }
   });
   const hover = useCodeHover(path, content, findReferences);
+  const { sourceRef } = hover;
   const [menuError, setMenuError] = useState<string | null>(null);
   const language = extensionToLanguage(path);
-  const lines = content.split("\n");
-  const highlightActive = language !== undefined && lines.length <= MAX_HIGHLIGHTED_LINES;
+  const lines = useMemo(() => content.split("\n"), [content]);
+  const highlightOnScroll = language !== undefined && lines.length > MAX_HIGHLIGHTED_LINES;
+  const [highlighted, setHighlighted] = useState<{
+    readonly content: string;
+    readonly lines: ReadonlySet<string>;
+  }>();
+  const highlightedLines = highlighted?.content === content ? highlighted.lines : undefined;
+
+  useEffect(() => {
+    const source = sourceRef.current;
+    if (!highlightOnScroll || !source) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries.filter(({ isIntersecting }) => isIntersecting);
+        if (!visible.length) return;
+        const lineNumbers = visible.map(({ target }) => {
+          observer.unobserve(target);
+          return target.getAttribute("data-line") ?? "";
+        });
+        // Keep already coloured rows stable as they scroll out of view.
+        setHighlighted((previous) => ({
+          content,
+          lines: new Set([
+            ...(previous?.content === content ? previous.lines : []),
+            ...lineNumbers,
+          ]),
+        }));
+      },
+      { root: source.closest(".file-editor__body"), rootMargin: "160px 0px" },
+    );
+    for (const row of source.children) observer.observe(row);
+    return () => observer.disconnect();
+  }, [content, highlightOnScroll, sourceRef]);
+
   const firstMarkedRef = useRef<HTMLDivElement | null>(null);
   const activeLine = useRef<number | undefined>(undefined);
   const pointerLine = useRef<number | undefined>(undefined);
@@ -594,7 +627,7 @@ function SourceView({
               key={lineNumber}
               ref={marked && lineNumber === lineMark?.start ? firstMarkedRef : undefined}
             >
-              {highlightActive ? (
+              {language && (!highlightOnScroll || highlightedLines?.has(String(lineNumber))) ? (
                 <HighlightedLine content={line} language={language} />
               ) : (
                 line || " "

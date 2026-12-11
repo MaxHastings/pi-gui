@@ -130,6 +130,22 @@ test("syntax-highlights known languages and leaves unknown extensions plain", as
       rustSource.locator('span[style*="color"]').filter({ hasText: /^fn$/ }),
     ).toBeVisible();
     await rustSource.screenshot({ path: info.outputPath("rust-files.png") });
+
+    await writeFile(
+      join(workspacePath, "world.rs"),
+      ["pub fn first() {}", ...Array<string>(574).fill("// terrain"), "pub fn last() {}"].join(
+        "\n",
+      ),
+    );
+    await window.getByTestId("file-explorer").getByRole("button", { name: "Refresh" }).click();
+    await window.getByTestId("file-workbench-tree").locator('[data-file-path="world.rs"]').click();
+    const first = rustSource.locator('[data-line="1"]');
+    const last = rustSource.locator('[data-line="576"]');
+    await expect(first.locator('span[style*="color"]').filter({ hasText: /^fn$/ })).toBeVisible();
+    await expect(last.locator('span[style*="color"]')).toHaveCount(0);
+    await last.scrollIntoViewIfNeeded();
+    await expect(last.locator('span[style*="color"]').filter({ hasText: /^fn$/ })).toBeVisible();
+    await expect(first.locator('span[style*="color"]').filter({ hasText: /^fn$/ })).toHaveCount(1);
   } finally {
     await harness.close();
   }
