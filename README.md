@@ -1,19 +1,31 @@
-# Pi GUI · Max Hastings’s fork
+# Pi-Max
 
-This fork of [Matthew Lam’s pi-gui](https://github.com/minghinmatthewlam/pi-gui) helps you
+Pi-Max is Max Hastings’s fork of [Matthew Lam’s pi-gui](https://github.com/minghinmatthewlam/pi-gui). It helps you
 decide what to build or fix next. Give [Pi](https://github.com/earendil-works/pi) a project
 direction, ask it to inspect your code, then approve one task and review the resulting diff.
 You can also start with a task you already have in mind.
 
-![Pi GUI showing a completed task and its checks beside the one-line diff in Review](./docs/images/pi-gui-review.png)
+![Pi-Max showing a completed task and its checks beside the one-line diff in Review](./docs/images/pi-gui-review.png)
 
 _In this sample notes app, Pi fixed a bug that always returned the first note.
 Review shows the exact change alongside the checks Pi ran._
 
-**[Run this fork from source](#run-this-fork).** This fork has no published builds yet.
-The downloads at pi-gui.com, the Homebrew cask and the desktop update checker all point
-to upstream. To update this fork, pull the latest changes from `MaxHastings/pi-gui` and
-run `pnpm install` again.
+## Download Pi-Max
+
+**[Download the Apple Silicon Mac preview (.dmg)](https://github.com/MaxHastings/pi-gui/releases/download/pi-max-v1.0.2-preview.1/Pi-Max-1.0.2-preview.1-arm64.dmg)** · [Release notes and SHA-256](https://github.com/MaxHastings/pi-gui/releases/tag/pi-max-v1.0.2-preview.1)
+
+This preview is ad-hoc signed, without an Apple Developer ID signature or notarization.
+macOS may block it. Check the download against the release checksum or
+[run from source](#run-this-fork). Downloads from pi-gui.com install upstream.
+
+1. Open the disk image and drag **Pi-Max** into Applications.
+2. Launch Pi-Max and choose **Open first folder**. Start with a sample project.
+3. In **Settings → Providers**, sign in or enter an API key if Pi isn’t configured yet.
+   Select a model and return to the project. Provider usage charges may apply.
+
+Pi-Max keeps its own desktop profile and checks this fork for updates. Each preview
+is a snapshot of a tagged commit. [Send feedback](https://github.com/MaxHastings/pi-gui/issues/new)
+with your app version, macOS version and steps to reproduce. Leave out secrets and private code.
 
 ## From a project idea to a reviewed change
 
@@ -55,8 +67,8 @@ pnpm install
 pnpm dev
 ```
 
-Open **Settings → Providers** to connect a model provider if you haven’t already configured
-one in Pi. Add a local project folder, then choose Build, Maintain or Create task.
+Open a local project folder, then connect a provider under **Settings → Providers** if needed.
+Choose Build, Maintain or Create task.
 Ordinary chat is still available through **New thread**.
 
 The fork changes the desktop workflow. Pi still handles sessions, credentials, models,
@@ -100,7 +112,7 @@ run tests in the integrated terminal and stage changes in Review.
 
 ## Architecture
 
-pi-gui is an Electron app with a tight main, preload and renderer boundary, on top of the pi
+Pi-Max is an Electron app with a tight main, preload and renderer boundary, on top of the pi
 runtime:
 
 - **Renderer** (`apps/desktop/src`): the React UI, including the timeline, composer,
@@ -112,7 +124,7 @@ runtime:
 - **`packages/pi-sdk-driver`**: a thin adapter over `@earendil-works/pi-coding-agent`. It stays
   close to upstream pi and does not fork or reimplement runtime behavior.
 - **Session files are the source of truth.** pi stores each session as a JSONL transcript on
-  disk, and pi-gui reads those files rather than keeping its own copy.
+  disk, and Pi-Max reads those files rather than keeping its own copy.
 
 See [docs/architecture.md](docs/architecture.md) for ownership and boundaries.
 
@@ -165,7 +177,7 @@ Electron app, not only by unit tests.
 
 ## Computer use
 
-Native computer use is not built into pi-gui. Desktop and browser control is available
+Native computer use is not built into Pi-Max. Desktop and browser control is available
 separately through the standalone
 [`computer-use-mcp`](https://github.com/minghinmatthewlam/computer-use-mcp) server, which any
 MCP-capable agent can use.

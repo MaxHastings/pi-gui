@@ -1,9 +1,13 @@
-# Desktop App
+# Pi-Max desktop app
 
-This is the Electron app for [Max Hastings’s Pi GUI fork](../../README.md).
-[Run from source](../../README.md#run-this-fork) to try the project workflow below.
-The release and packaging instructions here describe developer checks. The app’s
-update checker still links to upstream releases.
+[Install the Apple Silicon preview](../../README.md#download-pi-max) or
+[run from source](../../README.md#run-this-fork). Open a folder before configuring providers.
+
+On an Apple Silicon Mac, run `pnpm --filter @pi-gui/desktop run package:preview` from the
+repository root to build a Pi-Max DMG. The command prints its output directory under
+`.artifacts`. This preview uses ad-hoc signing and skips notarization. Its update checker
+reads published releases from MaxHastings/pi-gui, including tags like
+`pi-max-v1.0.2-preview.1`. The inherited stable release workflow uses separate `v` tags.
 
 macOS is the primary desktop UI verification target. Pull-request CI runs the Core suite on Linux under Xvfb and pushes to `main` run it on macOS; Windows CI validates packaging only. The Linux run does not establish native macOS behavior.
 
