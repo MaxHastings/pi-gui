@@ -86,7 +86,7 @@ export function useSuggestionActions(
         if (active && target && key && !pending.current.has(key)) {
           setTaskDraft({
             ...target,
-            source: { location: source.location, passage: source.passage },
+            source: { location: source.location, passage: source.passage, quote: source.quote },
           });
         }
       } else {

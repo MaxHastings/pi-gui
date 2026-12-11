@@ -1020,9 +1020,10 @@ export class DesktopAppStore {
 
   private async resolveSuggestionReference(
     target: SessionRef,
-    { location, passage }: ProjectTaskSource,
+    { location, passage, quote }: ProjectTaskSource,
     purpose: "task" | "discovery",
   ): Promise<TaskReference | undefined> {
+    if (quote && purpose === "task") return { kind: "message", passage: quote.text };
     if (location) {
       const workspace = this.workspaceRefFromState(target.workspaceId);
       if (!workspace || location.workspaceId !== target.workspaceId) {

@@ -78,6 +78,31 @@ async function launchWithTranscript(
   return launchDesktop(userDataDir, { testMode: "background" });
 }
 
+test("highlighted text creates a task scoped to the rendered words and preserves the composer", async ({}, info) => {
+  const harness = await launchWithTranscript("highlight-task", [
+    { role: "user", text: "Help me improve the editor." },
+    { role: "assistant", text: "Keep **this part**. Restore the last file. Ignore the rest." },
+  ]);
+  try {
+    const page = await harness.firstWindow();
+    await expect(page.locator(".timeline-item--assistant")).toContainText("Restore the last file.");
+    await page.getByTestId("composer").fill("Save my draft");
+    await waitForTimelineLayout(page);
+    await dragSelect(page, "Restore the last file");
+    const action = page.locator(".annotation-add").getByRole("button", { name: "Create task" });
+    await expect(action).toBeVisible();
+    await page.screenshot({ path: info.outputPath("highlight.png") });
+    await action.click();
+    const dialog = page.getByRole("dialog", { name: "Create task" });
+    await expect(dialog.locator("pre")).toHaveText("Restore the last file");
+    await expect(dialog.getByRole("textbox")).toHaveValue("Restore the last file");
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(page.getByTestId("composer")).toHaveValue("Save my draft");
+  } finally {
+    await harness.close();
+  }
+});
+
 test("adds transcript selections to chat with comments and sends them before the message", async () => {
   test.setTimeout(90_000);
   const harness = await launchWithTranscript("transcript-annotations", [

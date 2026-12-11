@@ -135,6 +135,14 @@ export function PassageWorkflowActions({
         : "message-suggestion-passage",
       onContextMenu: (event: React.MouseEvent<HTMLElement>) => {
         if (event.target instanceof Element && event.target.closest("a")) return;
+        // A selected phrase has its own actions. Never substitute a whole paragraph.
+        const selection = window.getSelection();
+        if (
+          selection &&
+          !selection.isCollapsed &&
+          selection.containsNode(event.currentTarget, true)
+        )
+          return;
         event.preventDefault();
         event.stopPropagation();
         showMenu(event.clientX, event.clientY);

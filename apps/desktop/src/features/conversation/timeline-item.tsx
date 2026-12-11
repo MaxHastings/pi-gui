@@ -85,7 +85,7 @@ export function TimelineItem({
     case "working":
       return <TimelineWorkingItem item={item} />;
     case "turn-changes":
-      return <TurnChangesCard turn={item.turn} onOpen={onOpenTurnChange} />;
+      return <TurnChangesCard turn={item.turn} task={item.task} onOpen={onOpenTurnChange} />;
     case "message":
       return (
         <TimelineMessage

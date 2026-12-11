@@ -1,4 +1,5 @@
-import { useRef, useState } from "react";
+import { MessageSuggestionActionContext } from "./message-suggestion-action";
+import { useContext, useRef, useState } from "react";
 import type { TurnChangeSummary, TurnChangedFile } from "../../../contracts/review";
 import { FileDiffIcon } from "../../ui/icons";
 
@@ -9,11 +10,14 @@ export type OpenTurnChange = (turn: TurnChangeSummary, path: string) => void;
 /** The files one agent turn changed; each row opens that file's diff in the Changes panel. */
 export function TurnChangesCard({
   turn,
+  task,
   onOpen,
 }: {
   readonly turn: TurnChangeSummary;
+  readonly task?: string;
   readonly onOpen?: OpenTurnChange;
 }) {
+  const open = useContext(MessageSuggestionActionContext);
   const [expanded, setExpanded] = useState(false);
   const listRef = useRef<HTMLUListElement | null>(null);
   const { files } = turn;
@@ -44,6 +48,21 @@ export function TurnChangesCard({
           </span>
           <LineStats lines={totals} />
         </div>
+        {firstFile && open && (
+          <button
+            type="button"
+            className="turn-changes__review"
+            onClick={() =>
+              open({
+                kind: "project",
+                intent: "create-task",
+                quote: { kind: "fix", text: changeReference(turn, task) },
+              })
+            }
+          >
+            Request fix
+          </button>
+        )}
         {firstFile && onOpen ? (
           <button
             type="button"
@@ -54,6 +73,13 @@ export function TurnChangesCard({
           </button>
         ) : null}
       </header>
+      {task && (
+        <details className="turn-changes__task">
+          <summary title={task}>
+            <strong>Task</strong> · {task}
+          </summary>
+        </details>
+      )}
       <ul className="turn-changes__files" ref={listRef}>
         {shown.map((file) => (
           <li key={file.path}>
@@ -92,6 +118,22 @@ export function TurnChangesCard({
       </ul>
     </section>
   );
+}
+
+// Bound even large checkouts, and make omissions visible before approval.
+function changeReference(turn: TurnChangeSummary, task?: string): string {
+  const names = turn.files
+    .slice(0, 20)
+    .map(({ path }) => (path.length > 240 ? path.slice(0, 239) + "…" : path));
+  if (names.length < turn.files.length)
+    names.push("… and " + (turn.files.length - names.length) + " more files");
+  return [
+    task &&
+      "Previous task (context only)\n" + (task.length > 8000 ? task.slice(0, 8000) + "…" : task),
+    "Files in the captured change\n" + names.join("\n"),
+  ]
+    .filter(Boolean)
+    .join("\n\n");
 }
 
 function FilePath({ path }: { readonly path: string }) {

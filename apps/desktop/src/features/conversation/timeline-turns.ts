@@ -1,3 +1,5 @@
+import { CREATED_TASK_TAG } from "../../../contracts/code-suggestion";
+import { approvedTaskText } from "../../../contracts/suggestion-prompts";
 import type { TurnChangeSummary } from "../../../contracts/review";
 import type {
   DisplayTimelineItem,
@@ -109,8 +111,8 @@ export function buildDisplayTimelineItems(
     if (item) {
       result.push(item);
     }
-    for (const turn of cardsAfter.get(index) ?? []) {
-      result.push({ kind: "turn-changes", id: `turn-changes:${turn.checkpointId}`, turn });
+    for (const { turn, task } of cardsAfter.get(index) ?? []) {
+      result.push({ kind: "turn-changes", task, id: `turn-changes:${turn.checkpointId}`, turn });
     }
   }
   if (options.lastTurnRunning) {
@@ -126,17 +128,30 @@ export function buildDisplayTimelineItems(
 function turnChangeCardPositions(
   transcript: readonly TimelineTranscriptItem[],
   turnChanges: readonly TurnChangeSummary[],
-): ReadonlyMap<number, TurnChangeSummary[]> {
-  const positions = new Map<number, TurnChangeSummary[]>();
+) {
+  const positions = new Map<number, { turn: TurnChangeSummary; task?: string }[]>();
   if (turnChanges.length === 0) return positions;
   const turnByEntry = new Map<string, TurnChangeSummary>();
   for (const turn of turnChanges)
     for (const entryId of turn.entryIds) turnByEntry.set(entryId, turn);
   const lastIndex = new Map<TurnChangeSummary, number>();
+  const tasks = new Map<TurnChangeSummary, string>();
+  // In a live transcript the user row has a local id until reload. Its assistant
+  // reply already carries the persisted checkpoint id. Never cross another prompt.
+  let pendingTask: string | undefined;
   transcript.forEach((item, index) => {
+    if (item.kind === "summary" && item.freshContext) pendingTask = undefined;
     if (item.kind !== "message") return;
+    if (item.role === "user") {
+      pendingTask = item.messageTag === CREATED_TASK_TAG ? approvedTaskText(item.text) : undefined;
+    }
     const turn = turnByEntry.get(item.sourceMessageId ?? item.id);
-    if (turn) lastIndex.set(turn, index);
+    if (!turn) return;
+    lastIndex.set(turn, index);
+    if (pendingTask) {
+      tasks.set(turn, pendingTask);
+      pendingTask = undefined;
+    }
   });
   // Cards keep the capture order when several turns end at the same row.
   for (const turn of turnChanges) {
@@ -145,7 +160,7 @@ function turnChangeCardPositions(
     while (index + 1 < transcript.length && !startsAnotherTurn(transcript[index + 1], turn)) {
       index += 1;
     }
-    positions.set(index, [...(positions.get(index) ?? []), turn]);
+    positions.set(index, [...(positions.get(index) ?? []), { turn, task: tasks.get(turn) }]);
   }
   return positions;
 

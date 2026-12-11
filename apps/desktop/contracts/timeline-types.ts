@@ -85,6 +85,7 @@ export interface TimelineTurnChanges {
   readonly kind: "turn-changes";
   readonly id: string;
   readonly turn: TurnChangeSummary;
+  readonly task?: string;
 }
 
 /**

@@ -349,6 +349,7 @@ test("Build and Maintain use visible, read-only conversation turns and send inli
     if (request.messages[0]?.content.startsWith(cleanupPrompt)) {
       return { text: cleaned, finishAfter: finishCleanup.promise };
     }
+    if (input.includes("The list shows duplicates")) return { text: "Checked duplicate paths." };
     if (input.startsWith(trySuggestionPrompt)) {
       if (request.messages.at(-1)?.role !== "tool") {
         return {
@@ -551,6 +552,17 @@ test("Build and Maintain use visible, read-only conversation turns and send inli
     const taskName = "Persist recent file paths and show them in a list when the editor…";
     await expect(page.locator(".chat-header__title")).toHaveText(taskName);
     await expect(page.locator(".session-row__title").filter({ hasText: taskName })).toBeVisible();
+    const changes = page.getByTestId("turn-changes").last();
+    await expect(changes.locator("summary")).toContainText(cleaned);
+    await waitForTimelineLayout(page);
+    await changes.getByRole("button", { name: "Request fix" }).click();
+    const fix = page.getByRole("dialog", { name: "Request a fix" });
+    await expect(fix.getByRole("button", { name: "Start task" })).toBeDisabled();
+    await expect(fix.locator("pre")).toContainText(cleaned);
+    await expect(fix.locator("pre")).toContainText("feature.ts");
+    await expect(fix.locator("pre")).not.toContainText(trySuggestionPrompt);
+    await page.screenshot({ path: testInfo.outputPath("fix-context.png") });
+    await fix.getByRole("button", { name: "Cancel" }).click();
     const tryRequest = server.requests.find((request) =>
       requestText(request).startsWith(trySuggestionPrompt),
     );
@@ -563,6 +575,20 @@ test("Build and Maintain use visible, read-only conversation turns and send inli
     await expect(draft).toHaveValue("Keep this unsent.");
     expect(await readFile(file, "utf8")).toBe("export const recent = true;\n");
 
+    await waitForTimelineLayout(page);
+    await changes.getByRole("button", { name: "Request fix" }).click();
+    await fix.getByRole("textbox").fill("The list shows duplicates");
+    await fix.getByRole("button", { name: "Start task" }).click();
+    await expect(assistant.getByText("Checked duplicate paths.")).toBeVisible();
+    const repair = server.requests.at(-1)!;
+    expect(requestText(repair)).toContain("The list shows duplicates");
+    expect(
+      repair.messages.some(
+        ({ content }) => content.includes(cleaned) && content.includes("feature.ts"),
+      ),
+    ).toBe(true);
+    await expect(draft).toHaveValue("Keep this unsent.");
+    await expect(page.locator(".chat-header__title")).toHaveText(taskName);
     await openNewThreadSurface(page);
     await expect(directionInput).toHaveValue(direction);
     await page.getByRole("button", { name: "Maintain", exact: true }).click();

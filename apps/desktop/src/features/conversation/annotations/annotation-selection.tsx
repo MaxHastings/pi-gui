@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useContext, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { MessageSuggestionActionContext } from "../message-suggestion-action";
+import { MAX_TASK_DRAFT_LENGTH } from "../../../../contracts/code-suggestion";
 import { CloseIcon } from "../../../ui/icons";
 import { ANNOTATION_ROOT_ATTRIBUTE, type OpenAnnotation } from "./annotation-markers";
 import { rangeToOffsets } from "./text-offsets";
@@ -138,7 +140,7 @@ function popoverLeft(preferred: number, width: number): number {
 }
 
 /**
- * The Copy and "Add to Chat" buttons over a transcript selection, and the comment box that opens
+ * The actions over a transcript selection, and the comment box that opens
  * when an annotation is added or its marker is clicked.
  */
 export function useAnnotationSelection({
@@ -294,6 +296,7 @@ function SelectionActions({
   readonly quote: string;
   readonly onAdd: () => void;
 }) {
+  const open = useContext(MessageSuggestionActionContext);
   // Bumped on each successful copy, so a repeat copy restarts the confirmation.
   const [copyCount, setCopyCount] = useState(0);
   const [copied, setCopied] = useState(false);
@@ -303,7 +306,7 @@ function SelectionActions({
   const [width, setWidth] = useState(0);
   useLayoutEffect(() => {
     setWidth(popoverRef.current?.getBoundingClientRect().width ?? 0);
-  }, [copied]);
+  }, [copied, open]);
   useEffect(() => {
     if (copyCount === 0) return undefined;
     setCopied(true);
@@ -323,7 +326,7 @@ function SelectionActions({
       className="annotation-popover annotation-add"
       ref={popoverRef}
       style={{ top: popoverTop(anchor, 32), left: popoverLeft(anchor.left, width) }}
-      // Keep the transcript selection alive through a click on either button.
+      // Keep the transcript selection alive through a click on a selection action.
       onMouseDown={(event) => event.preventDefault()}
     >
       <button
@@ -345,6 +348,31 @@ function SelectionActions({
         <span>Add to Chat</span>
         <ShortcutKeys keys={addToChatShortcutKeys(platform)} />
       </button>
+      {open && (
+        <>
+          <span className="annotation-add__divider" aria-hidden="true" />
+          <button
+            type="button"
+            className="annotation-add__button"
+            disabled={quote.length > MAX_TASK_DRAFT_LENGTH}
+            title={
+              quote.length > MAX_TASK_DRAFT_LENGTH
+                ? "Select a shorter passage to create a task"
+                : "Use only the highlighted text"
+            }
+            onClick={() => {
+              window.getSelection()?.removeAllRanges();
+              open({
+                kind: "project",
+                intent: "create-task",
+                quote: { kind: "selection", text: quote },
+              });
+            }}
+          >
+            Create task
+          </button>
+        </>
+      )}
     </div>
   );
 }

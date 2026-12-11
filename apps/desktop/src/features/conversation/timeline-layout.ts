@@ -21,7 +21,7 @@ export function estimateRowHeight(item: DisplayTimelineItem, width: number): num
     case "working":
       return 32;
     case "turn-changes":
-      return 74 + Math.min(item.turn.files.length, 6) * 36;
+      return 74 + (item.task ? 40 : 0) + Math.min(item.turn.files.length, 6) * 36;
     case "message":
       return 48 + textLines(item.text, width) * 24 + (item.attachments?.length ? 160 : 0);
     case "custom":
@@ -78,10 +78,10 @@ export function sameRowContent(a: DisplayTimelineItem, b: DisplayTimelineItem): 
       return b.kind === a.kind && a.customType === b.customType && a.text === b.text;
     case "card":
       return b.kind === a.kind && sameCard(a.card, b.card);
-    // A captured turn's marker and file list never change once drawn.
     case "turn-marker":
-    case "turn-changes":
       return true;
+    case "turn-changes":
+      return b.kind === "turn-changes" && a.task === b.task;
     // The elapsed time ticks but never changes the line's height.
     case "working":
       return true;

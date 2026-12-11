@@ -23,13 +23,16 @@ export function TaskDraftDialog({
   readonly onStart: (text: string) => Promise<void>;
   readonly onClose: () => void;
 }) {
+  const quote = target.source?.quote;
+  const fixing = quote?.kind === "fix";
   const title = useId();
   const form = useRef<HTMLFormElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
-  const [draft, setDraft] = useState(initialText);
+  const seed = quote?.kind === "selection" ? quote.text : initialText;
+  const [draft, setDraft] = useState(seed);
   const [previous, setPrevious] = useState<string>();
   const revision = useRef(0);
-  const [reference, setReference] = useState<string>();
+  const [reference, setReference] = useState(quote?.text);
   const [loading, setLoading] = useState(
     Boolean(target.source?.location || target.source?.passage),
   );
@@ -78,16 +81,18 @@ export function TaskDraftDialog({
           setLoading(false);
         },
       );
-    } else if (initialText && initialText.length <= MAX_TASK_DRAFT_LENGTH) {
-      refine(initialText);
+    } else if (seed && seed.length <= MAX_TASK_DRAFT_LENGTH) {
+      refine(seed);
     }
     return () => {
       active = false;
       revision.current++;
     };
-  }, [api, target, initialText]);
+  }, [api, target, seed]);
 
-  const tooLong = draft.length > MAX_TASK_DRAFT_LENGTH;
+  const instruction = fixing ? "Fix the reported problem and verify the correction.\n\n" : "";
+  const limit = MAX_TASK_DRAFT_LENGTH - instruction.length;
+  const tooLong = draft.length > limit;
   const canSubmit = !!draft.trim() && !tooLong && busy !== "start" && !loading && !referenceError;
 
   function start() {
@@ -95,7 +100,7 @@ export function TaskDraftDialog({
     revision.current++;
     setBusy("start");
     setError("");
-    onStart(draft.trim()).then(onClose, (failure: unknown) => {
+    onStart(instruction + draft.trim()).then(onClose, (failure: unknown) => {
       setError(describeError(failure));
       setBusy(undefined);
       input.current?.focus();
@@ -124,7 +129,7 @@ export function TaskDraftDialog({
         }}
       >
         <h2 id={title} className="extension-dialog__title">
-          {initialText ? "Review task" : "Create task"}
+          {fixing ? "Request a fix" : initialText ? "Review task" : "Create task"}
         </h2>
         <p className="extension-dialog__body">
           {keepPriorContext ? "Uses this conversation" : "Starts with fresh context"} ·{" "}
@@ -132,13 +137,18 @@ export function TaskDraftDialog({
             ? "Edit now to keep your own wording."
             : "Review the scope before starting."}
         </p>
+        {fixing && <p className="extension-dialog__body">{instruction}</p>}
         <textarea
           ref={input}
           className="extension-dialog__editor"
           aria-label="Task"
-          placeholder="What do you want Pi to do?"
+          placeholder={
+            fixing
+              ? "What went wrong? Describe what you expected instead."
+              : "What do you want Pi to do?"
+          }
           value={draft}
-          maxLength={MAX_TASK_DRAFT_LENGTH}
+          maxLength={limit}
           readOnly={loading || busy === "start"}
           onChange={(event) => {
             revision.current++;
@@ -156,16 +166,16 @@ export function TaskDraftDialog({
         {reference && (
           <details className="task-draft-dialog__reference" open>
             <summary>
-              {target.source?.passage ? "Selected text included with task" : "Reference"}
+              {fixing
+                ? "Previous change included for context"
+                : target.source?.passage || quote
+                  ? "Selected text included with task"
+                  : "Reference"}
             </summary>
             <pre>{reference}</pre>
           </details>
         )}
-        {tooLong && (
-          <p role="alert">
-            Shorten this task to {MAX_TASK_DRAFT_LENGTH} characters before starting.
-          </p>
-        )}
+        {tooLong && <p role="alert">Shorten this task to {limit} characters before starting.</p>}
         {(referenceError || error) && (
           <p className="settings-warning" role="alert">
             {referenceError || error}

@@ -935,10 +935,28 @@
 
 .turn-changes__header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
   padding: 12px 14px;
   border-bottom: 1px solid var(--line);
+}
+
+.turn-changes__task {
+  padding: 10px 14px;
+  color: var(--muted-strong);
+  font-size: 13px;
+  border-bottom: 1px solid var(--line);
+}
+.turn-changes__task summary {
+  cursor: pointer;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.turn-changes__task[open] summary {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .turn-changes__glyph {
@@ -960,7 +978,7 @@
 .turn-changes__summary {
   display: grid;
   gap: 2px;
-  min-width: 0;
+  min-width: 88px;
   flex: 1;
 }
 

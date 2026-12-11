@@ -77,8 +77,15 @@ export function taskInstruction(prompt: string, direction = ""): string {
     .join("\n\n");
 }
 
+const APPROVED_TASK_SEPARATOR = "\n\nApproved task\n\n";
+
+export function approvedTaskText(message: string): string | undefined {
+  const start = message.indexOf(APPROVED_TASK_SEPARATOR);
+  return start < 0 ? undefined : message.slice(start + APPROVED_TASK_SEPARATOR.length).trim();
+}
+
 export function approvedTask(prompt: string, text: string): string {
-  return [prompt.trim(), "Approved task", text.trim()].join("\n\n");
+  return prompt.trim() + APPROVED_TASK_SEPARATOR + text.trim();
 }
 
 /** Use only the approved wording, never the start instructions or attached reference. */

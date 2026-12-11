@@ -1382,11 +1382,21 @@ function expectSuggestionSource(
   if (input.kind !== "project" || (input.intent !== "next-step" && input.intent !== "maintain")) {
     throw new Error("Invalid suggestion intent.");
   }
+  if (input.quote !== undefined) throw new Error("Choose a project or passage for discovery.");
   return { kind: input.kind, intent: input.intent, ...expectTaskSource(input) };
 }
 
 function expectTaskSource(raw: unknown): ProjectTaskSource {
   const input = expectRecord(raw, "task reference");
+  if (input.quote !== undefined) {
+    if (input.location !== undefined || input.passage !== undefined) {
+      throw new Error("Choose one task reference.");
+    }
+    const quote = expectRecord(input.quote, "task context");
+    if (quote.kind !== "selection" && quote.kind !== "fix")
+      throw new Error("Unknown task context.");
+    return { quote: { kind: quote.kind, text: expectTaskDraftText(quote.text) } };
+  }
   if (input.location === undefined) {
     return input.passage === undefined
       ? {}

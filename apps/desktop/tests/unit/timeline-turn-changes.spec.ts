@@ -68,6 +68,31 @@ test("each turn's card follows that turn's last rows and precedes the next promp
   ]);
 });
 
+test("a live approval follows its persisted reply without leaking into the next turn", () => {
+  const task = {
+    kind: "message",
+    role: "user",
+    id: "local",
+    messageTag: "pi-gui.task.start",
+    createdAt: "2026-09-24T00:00:00Z",
+    text: "Start\n\nApproved task\n\nRestore the last file.",
+  } as const;
+  const rows = buildDisplayTimelineItems(
+    [
+      task,
+      message("a1", "assistant"),
+      { ...task, id: "other" },
+      message("u2", "user"),
+      message("a2", "assistant"),
+    ],
+    { turnChanges: [turn("one", ["a1"]), turn("two", ["u2", "a2"])] },
+  );
+  expect(rows.filter((row) => row.kind === "turn-changes").map((row) => row.task)).toEqual([
+    "Restore the last file.",
+    undefined,
+  ]);
+});
+
 test("tree summaries report per-file line counts, renames and binary files", async () => {
   const repo = await mkdtemp(join(tmpdir(), "pi-gui-turn-summary-"));
   const git = (...args: string[]) =>
