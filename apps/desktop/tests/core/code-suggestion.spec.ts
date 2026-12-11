@@ -1052,6 +1052,9 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     expect(focusedRequest).toContain('"similarTo"');
     expect(focusedRequest).toContain(projectIdeas[0]!.title);
     expect(focusedRequest).toContain(projectGoal);
+    expect(
+      server.requests.at(-1)?.messages.find(({ role }) => role === "developer")?.content,
+    ).toContain("Return up to three distinct alternatives");
     await restarted.screenshot({ path: info.outputPath("more-like-this.png") });
     await projectPane.getByRole("button", { name: "Get more suggestions" }).click();
     await expect(projectPane.getByRole("status")).toHaveText("Getting Build suggestions…");
@@ -1227,6 +1230,9 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
       "true",
     );
     expect(server.requests.at(-1)?.messages.at(-1)?.content).toContain('"focus":"Structure"');
+    expect(
+      server.requests.at(-1)?.messages.find(({ role }) => role === "developer")?.content,
+    ).toContain("Return at most one suggestion");
     const focusRequestCount = server.requests.length;
     await topics.getByRole("button", { name: "Any topic", exact: true }).click();
     await expect(projectChoices.getByText("Repair", { exact: true })).toBeVisible();

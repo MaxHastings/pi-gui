@@ -1082,16 +1082,24 @@ export class DesktopAppStore {
           ? PROJECT_SUGGESTION_IDEAS_PROMPT
           : SUGGESTION_IDEAS_PROMPT;
     const novelty = similarTo
-      ? "The developer chose More like this. Infer the outcome they care about from similarTo. Offer two or three distinct ways to make progress on that outcome, with concrete different first steps or tradeoffs. Do not repeat previously shown options."
+      ? "The developer chose More like this. Infer the outcome they care about from similarTo. Offer distinct ways to make progress on that outcome, with different first steps or tradeoffs. Do not repeat previously shown options."
       : previous.length
         ? "The developer asked for fresh suggestions. Explore different directions from the earlier options where supported by the project and source. Do not repeat those ideas with new wording."
         : "";
+    const batchSize =
+      previous.length || similarTo
+        ? "Return up to three distinct alternatives when the evidence supports them."
+        : "Return at most one suggestion. Give the best grounded next move with a short plan.";
     const prompt = JSON.stringify({
       ...context,
       ...(previous.length ? { previousSuggestions: previous.map(({ title }) => title) } : {}),
       ...(similarTo ? { similarTo } : {}),
     });
-    const systemPrompt = [prefetchKey ? PROJECT_WORKFLOW_IDEAS_PROMPT : instructions, novelty]
+    const systemPrompt = [
+      batchSize,
+      prefetchKey ? PROJECT_WORKFLOW_IDEAS_PROMPT : instructions,
+      novelty,
+    ]
       .filter(Boolean)
       .join(" ");
     const interrupted = (signal: AbortSignal): CodeSuggestionResult => ({
@@ -1180,7 +1188,7 @@ export class DesktopAppStore {
       if (runId) {
         const corrected = await requestIdeas(
           signal,
-          `${instructions} ${novelty} The previous response could not be read. Return a JSON array only, with fields described above and no nested plan unless requested. Omit commentary and Markdown. Return [] if there is no suitable new idea.`,
+          `${batchSize} ${instructions} ${novelty} The previous response could not be read. Return a JSON array only, with fields described above and no nested plan unless requested. Omit commentary and Markdown. Return [] if there is no suitable new idea.`,
         );
         if (corrected) return corrected;
       }
