@@ -4,14 +4,15 @@ import type { SuggestionPromptAction } from "./suggestion-prompts";
 
 export type SuggestionAction =
   | { readonly action: "discover"; readonly source: ProjectSuggestionSource }
-  | { readonly action: "another" | "start"; readonly messageId: string };
+  | { readonly action: "another" | "prepare" | "start"; readonly messageId: string };
 
 export const SUGGESTION_MESSAGE_TAGS = {
   "next-step": "pi-gui.suggestion.build",
   maintain: "pi-gui.suggestion.maintain",
   another: "pi-gui.suggestion.another",
+  prepare: "pi-gui.suggestion.prepare",
   start: "pi-gui.suggestion.try",
-} as const satisfies Record<SuggestionPromptAction, string>;
+} as const satisfies Record<SuggestionPromptAction | "prepare", string>;
 
 type SuggestionTranscriptItem =
   | SessionTranscriptMessage
@@ -29,13 +30,30 @@ export function latestSuggestionTurn(
   outcome?: SessionSnapshot["lastRunOutcome"],
 ) {
   let reply: SessionTranscriptMessage | undefined;
+  let preparedTask: SessionTranscriptMessage | undefined;
+  let sawPreparation = false;
+  let skipPreparationBoundary = false;
   for (let index = transcript.length - 1; index >= 0; index--) {
     const item = transcript[index];
-    if (separatesSuggestionContext(item)) return;
+    if (separatesSuggestionContext(item)) {
+      if (!skipPreparationBoundary) return;
+      skipPreparationBoundary = false;
+    }
     if (!item || item.kind !== "message") continue;
     if (item.role === "assistant" && item.text.trim()) reply ??= item;
     if (item.role !== "user") continue;
     const tag = item.messageTag;
+    if (tag === SUGGESTION_MESSAGE_TAGS.prepare) {
+      if (!sawPreparation && outcome === "completed" && reply && isCompleteReply(reply)) {
+        preparedTask = reply;
+      }
+      // A preparation always has its own boundary. Its source suggestion is immediately
+      // before it, possibly with earlier attempts still visible in between.
+      sawPreparation = true;
+      skipPreparationBoundary = true;
+      reply = undefined;
+      continue;
+    }
     if (
       tag !== SUGGESTION_MESSAGE_TAGS["next-step"] &&
       tag !== SUGGESTION_MESSAGE_TAGS.maintain &&
@@ -47,11 +65,14 @@ export function latestSuggestionTurn(
       prompt: item,
       tag,
       reply,
+      preparedTask,
       retry:
-        (outcome !== undefined && outcome !== "completed") ||
-        !reply ||
-        reply.incomplete === true ||
-        reply.text.trimStart().startsWith("<tool_call>"),
+        (!sawPreparation && outcome !== undefined && outcome !== "completed") ||
+        !isCompleteReply(reply),
     };
   }
+}
+
+function isCompleteReply(reply: SessionTranscriptMessage | undefined): boolean {
+  return Boolean(reply && !reply.incomplete && !reply.text.trimStart().startsWith("<tool_call>"));
 }

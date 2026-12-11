@@ -73,10 +73,10 @@ export function SettingsPromptsSection({
     isDiscovery && withDirection ? "Make it easy to reopen a working file." : "",
     isDiscovery
       ? EXAMPLES[scenario]?.context
-      : action === "start" && startsFresh
+      : action === "start"
         ? [
             {
-              kind: "recommendation",
+              kind: "task",
               text: "Remember the last open file and restore it when the editor starts.",
             },
           ]
@@ -187,10 +187,8 @@ export function SettingsPromptsSection({
                 : "settings.prompts.previewDescription",
             )}
           </p>
-          {startsFresh && action === "start" && (
-            <p className="settings-row__description">
-              {t("settings.prompts.example.recommendation")}
-            </p>
+          {action === "start" && (
+            <p className="settings-row__description">{t("settings.prompts.example.task")}</p>
           )}
         </div>
         {isDiscovery ? (

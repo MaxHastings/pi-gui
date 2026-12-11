@@ -1,6 +1,7 @@
 import {
   assembleSuggestionMessage,
   parseSuggestionPrompts,
+  SUGGESTION_CLEANUP_PROMPT,
   type SuggestionContext,
 } from "../../contracts/suggestion-prompts";
 import type { SaveSuggestionProjectGoal } from "../../contracts/code-suggestion";
@@ -982,7 +983,9 @@ export class DesktopAppStore {
       const transcript = () =>
         this.sessionState.transcriptCache.get(key) ?? this.driver.getTranscript(target);
       const settings = this.state.suggestionPrompts;
-      const freshContext = request.action !== "another" && !settings.keepPriorContext;
+      const freshContext =
+        request.action === "prepare" ||
+        (request.action !== "another" && !settings.keepPriorContext);
       let prompt: string;
       let messageTag: string;
       if (request.action === "discover") {
@@ -1028,7 +1031,8 @@ export class DesktopAppStore {
           messages,
           this.sessionState.lastRunOutcomeBySession.get(key),
         );
-        const anchor = turn?.reply ?? turn?.prompt;
+        const anchor =
+          request.action === "start" ? turn?.preparedTask : (turn?.reply ?? turn?.prompt);
         if (
           !turn ||
           !anchor ||
@@ -1036,29 +1040,33 @@ export class DesktopAppStore {
         ) {
           throw new Error("The conversation has moved on. Ask for a fresh suggestion.");
         }
-        if (request.action === "start" && (turn.retry || !turn.reply)) {
-          throw new Error("This reply is incomplete. Ask for a fresh recommendation.");
-        }
-        if (turn.retry) {
+        if (request.action === "start") {
+          prompt = assembleSuggestionMessage(settings.start, "", [
+            { kind: "task", text: anchor.text },
+          ]);
+          messageTag = SUGGESTION_MESSAGE_TAGS.start;
+        } else if (request.action === "prepare") {
+          if (turn.retry || !turn.reply) {
+            throw new Error("This reply is incomplete. Ask for a fresh recommendation.");
+          }
+          prompt = `${turn.reply.text}\n\n${SUGGESTION_CLEANUP_PROMPT}`;
+          messageTag = SUGGESTION_MESSAGE_TAGS.prepare;
+        } else if (turn.retry) {
           prompt = turn.prompt.text;
           messageTag = turn.tag;
         } else {
-          const handoff =
-            request.action === "start" && freshContext && turn.reply
-              ? [
-                  {
-                    kind: "recommendation" as const,
-                    text: turn.reply.text,
-                  },
-                ]
-              : [];
-          prompt = assembleSuggestionMessage(settings[request.action], "", handoff);
-          messageTag = SUGGESTION_MESSAGE_TAGS[request.action];
+          prompt = settings.another;
+          messageTag = SUGGESTION_MESSAGE_TAGS.another;
         }
       }
       await this.conversationOwner.sendMessageToSession(target, prompt, [], {
         preserveComposer: true,
-        readOnly: request.action !== "start",
+        toolMode:
+          request.action === "start"
+            ? undefined
+            : request.action === "prepare"
+              ? "none"
+              : "read-only",
         messageTag,
         freshContext,
       });

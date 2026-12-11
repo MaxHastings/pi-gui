@@ -7,6 +7,9 @@ export const DEFAULT_SUGGESTION_PROMPTS = {
   start: "Let's work on this. Start by checking that it still makes sense.",
 };
 
+export const SUGGESTION_CLEANUP_PROMPT =
+  "Clean up the recommendation above into a concise, self-contained implementation task. Keep the intended change, its scope, any explicit constraints, and any requested checks. Remove conversational framing and repeated rationale. Return only the task.";
+
 export type SuggestionPromptAction = keyof typeof DEFAULT_SUGGESTION_PROMPTS;
 export type SuggestionPrompts = Readonly<Record<SuggestionPromptAction, string>>;
 export type SuggestionPromptSettings = SuggestionPrompts & { readonly keepPriorContext: boolean };
@@ -56,7 +59,7 @@ export type SuggestionContext =
       readonly text: string;
     }
   | { readonly kind: "message"; readonly passage: string }
-  | { readonly kind: "recommendation"; readonly text: string };
+  | { readonly kind: "task"; readonly text: string };
 
 export function assembleSuggestionMessage(
   prompt: string,
@@ -80,7 +83,7 @@ export function assembleSuggestionMessage(
         }
         case "message":
           return `Selected message passage:\n\n${selected.passage}`;
-        case "recommendation":
+        case "task":
           return selected.text;
       }
     }),

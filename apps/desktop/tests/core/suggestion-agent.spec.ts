@@ -1,7 +1,10 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { DEFAULT_SUGGESTION_PROMPTS } from "../../contracts/suggestion-prompts";
+import {
+  DEFAULT_SUGGESTION_PROMPTS,
+  SUGGESTION_CLEANUP_PROMPT,
+} from "../../contracts/suggestion-prompts";
 import {
   createNamedThread,
   desktopShortcut,
@@ -24,6 +27,7 @@ import {
 const direction = "Make it easy to reopen a working file.";
 const response = "Restore the last file by remembering its path on shutdown.";
 const another = "Add a recent files list. Show the most recent paths after reopening.";
+const cleaned = "Persist recent file paths and show them in a list when the editor reopens.";
 const buildPrompt = "Find a small feature for the file picker.\nUse recent work for context.";
 const maintainPrompt = "Find friction in the way the editor opens files.";
 const anotherSuggestionPrompt = "Offer one different idea for the editor.";
@@ -71,10 +75,22 @@ async function setup(
 const requestText = (request: ScriptedChatRequest) =>
   request.messages.filter(({ role }) => role === "user").at(-1)?.content ?? "";
 
+function expectFreshRequest(request: ScriptedChatRequest, text: string) {
+  const messages = request.messages.filter(({ role }) => ["assistant", "user"].includes(role));
+  expect(messages).toEqual([
+    { role: "user", content: expect.stringContaining("<summary>\nA fresh task starts here.") },
+    { role: "user", content: text },
+  ]);
+}
+
 test("Build and Maintain use visible, read-only conversation turns and send inline follow-ups", async ({}, testInfo) => {
   const finishBuild = deferred();
+  const finishCleanup = deferred();
   const { server, launch, file, profile } = await setup((request) => {
     const input = requestText(request);
+    if (input.endsWith(SUGGESTION_CLEANUP_PROMPT)) {
+      return { text: cleaned, finishAfter: finishCleanup.promise };
+    }
     if (input.startsWith(trySuggestionPrompt)) {
       if (request.messages.at(-1)?.role !== "tool") {
         return {
@@ -233,17 +249,31 @@ test("Build and Maintain use visible, read-only conversation turns and send inli
 
     await waitForTimelineLayout(page);
     await chooser.getByRole("button", { name: "Try this" }).click();
+    await expect(user.last()).toContainText(SUGGESTION_CLEANUP_PROMPT);
+    await expect(assistant.getByText(cleaned)).toBeVisible();
+    await expect(chooser.getByRole("button", { name: "Start task" })).toHaveCount(0);
+    const cleanupRequest = server.requests.find((request) =>
+      requestText(request).endsWith(SUGGESTION_CLEANUP_PROMPT),
+    )!;
+    expect(cleanupRequest.toolNames).toEqual([]);
+    expectFreshRequest(cleanupRequest, `${another}\n\n${SUGGESTION_CLEANUP_PROMPT}`);
+    finishCleanup.open();
+    const startTask = chooser.getByRole("button", { name: "Start task" });
+    await expect(startTask).toBeEnabled();
+    expect(await readFile(file, "utf8")).toBe("export const feature = true;\n");
+    expect(server.requests.at(-1)).toBe(cleanupRequest);
+    await page.screenshot({ path: testInfo.outputPath("task-confirmation.png") });
+    await startTask.click();
     await expect(user.last()).toContainText(trySuggestionPrompt);
     await expect(assistant.getByText("Added the recent files list.")).toBeVisible();
     const tryRequest = server.requests.find((request) =>
       requestText(request).startsWith(trySuggestionPrompt),
     );
     expect(tryRequest?.toolNames).toContain("write");
-    expect(tryRequest?.messages.filter(({ role }) => role === "assistant")).toEqual([]);
-    expect(requestText(tryRequest!)).toBe(`${trySuggestionPrompt}\n\n${another}`);
+    expectFreshRequest(tryRequest!, `${trySuggestionPrompt}\n\n${cleaned}`);
     await expect(
       page.locator(".timeline-summary").filter({ hasText: "Fresh context" }),
-    ).toHaveCount(2);
+    ).toHaveCount(3);
     await expect(assistant.getByText(response)).toBeVisible();
     await expect(draft).toHaveValue("Keep this unsent.");
     expect(await readFile(file, "utf8")).toBe("export const recent = true;\n");
@@ -280,6 +310,7 @@ test("Build and Maintain use visible, read-only conversation turns and send inli
       JSON.stringify(server.requests, null, 2),
     );
     finishBuild.open();
+    finishCleanup.open();
     await app.close();
     await server.close();
   }
@@ -399,14 +430,63 @@ test("fresh suggestion contexts stay in one thread and Keep prior context surviv
     });
     expect(preserved?.messages).not.toContainEqual({ role: "user", content: keepMarker });
     await resumed.getByRole("button", { name: "Try this" }).click();
+    await expect(resumed.getByRole("button", { name: "Start task" })).toBeEnabled();
+    const cleanup = server.requests.at(-1)!;
+    expectFreshRequest(cleanup, `${response}\n\n${SUGGESTION_CLEANUP_PROMPT}`);
+    await resumed.getByRole("button", { name: "Start task" }).click();
     await expect(resumed.getByRole("button", { name: "Build" })).toBeEnabled();
     const retainedStart = server.requests.at(-1)!;
-    expect(requestText(retainedStart)).toBe(DEFAULT_SUGGESTION_PROMPTS.start);
+    expect(requestText(retainedStart)).toBe(`${DEFAULT_SUGGESTION_PROMPTS.start}\n\n${response}`);
     expect(retainedStart.messages).toContainEqual({ role: "assistant", content: response });
     await expect(
       page.locator(".timeline-summary").filter({ hasText: "Fresh context" }),
-    ).toHaveCount(2);
+    ).toHaveCount(3);
   } finally {
+    await app.close();
+    await server.close();
+  }
+});
+
+test("stopping or going back from cleanup leaves the recommendation available", async () => {
+  const held = deferred();
+  let cleanupCount = 0;
+  const { server, launch } = await setup((request) => {
+    if (requestText(request).endsWith(SUGGESTION_CLEANUP_PROMPT)) {
+      cleanupCount += 1;
+      return { text: cleaned, finishAfter: cleanupCount === 1 ? held.promise : undefined };
+    }
+    return { text: response };
+  });
+  let app = await launch();
+  try {
+    let page = await app.firstWindow();
+    await createNamedThread(page, "Review prepared task");
+    let actions = page.getByRole("group", { name: "Suggestion actions" });
+    await actions.getByRole("button", { name: "Build", exact: true }).click();
+    await actions.getByRole("button", { name: "Try this" }).click();
+    await expect(page.locator(".timeline-item--assistant").getByText(cleaned)).toBeVisible();
+    await page.getByRole("button", { name: "Stop run" }).click();
+    await expect(actions.getByRole("button", { name: "Start task" })).toHaveCount(0);
+    const retry = actions.getByRole("button", { name: "Try this" });
+    await expect(retry).toBeEnabled();
+    expect(server.requests).toHaveLength(2);
+    await retry.click();
+    await expect(actions.getByRole("button", { name: "Start task" })).toBeEnabled();
+
+    await app.close();
+    app = await launch();
+    page = await app.firstWindow();
+    await selectSession(page, "Review prepared task");
+    actions = page.getByRole("group", { name: "Suggestion actions" });
+    await expect(actions.getByRole("button", { name: "Start task" })).toBeEnabled();
+    await actions.getByRole("button", { name: "Back to suggestion" }).click();
+    await expect(actions.getByRole("button", { name: "Start task" })).toHaveCount(0);
+    await expect(actions.getByRole("button", { name: "Try this" })).toBeEnabled();
+    await expect(actions.getByRole("button", { name: "Give me another" })).toBeEnabled();
+    await expect(page.locator(".timeline-item--assistant").getByText(cleaned).last()).toBeVisible();
+    expect(server.requests).toHaveLength(3);
+  } finally {
+    held.open();
     await app.close();
     await server.close();
   }

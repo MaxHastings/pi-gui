@@ -203,7 +203,7 @@ export interface SyncWorkspaceResult {
 }
 
 export interface SendMessageOptions {
-  readonly readOnly?: boolean;
+  readonly toolMode?: "read-only" | "none";
   /** Sends as literal text and tags the persisted user message. */
   readonly messageTag?: string;
   readonly freshContextId?: string;
@@ -220,8 +220,8 @@ const DISCOVERY_TOOLS_EXTENSION = "pi-gui-discovery-tools";
 const DISCOVERY_READER = "workspace_read";
 const DISCOVERY_GREP = "workspace_grep";
 
-const READ_ONLY_BUSY =
-  "Wait for the read-only suggestion to finish or stop it before sending another message.";
+const RESTRICTED_RUN_BUSY =
+  "Wait for the suggestion or task cleanup to finish, or stop it before sending another message.";
 
 interface ManagedSessionRecord {
   ref: SessionRef;
@@ -1120,9 +1120,9 @@ export class SessionSupervisor {
   /** Synchronous until the session counts as busy (promptStarting, or a command running). */
   private async sendReadyMessage(record: ManagedSessionRecord, input: SendInput): Promise<void> {
     const session = this.requireSession(record);
-    if (this.readOnlySessions.has(session)) throw new Error(READ_ONLY_BUSY);
+    if (this.restrictedSessions.has(session)) throw new Error(RESTRICTED_RUN_BUSY);
     if (
-      (input.readOnly || input.messageTag || input.freshContextId) &&
+      (input.toolMode || input.messageTag || input.freshContextId) &&
       (isRecordBusy(record) || record.queuedMessages.length > 0 || record.queueStepsPending > 0)
     ) {
       throw new Error("Wait for this thread’s current and queued work to finish.");
@@ -1143,11 +1143,11 @@ export class SessionSupervisor {
     // A command can wait on the person (a sign-in dialog), so a reload waits for it. Counted
     // from here so a pending reload cannot start during the awaits before pi runs it.
     if (isExtensionCommand) record.extensionCommandsRunning += 1;
-    if (input.readOnly) this.readOnlySessions.add(session);
+    if (input.toolMode) this.restrictedSessions.add(session);
     try {
       await this.sendCheckedMessage(record, session, input, isExtensionCommand);
     } finally {
-      if (input.readOnly) this.readOnlySessions.delete(session);
+      if (input.toolMode) this.restrictedSessions.delete(session);
       if (isExtensionCommand) {
         record.extensionCommandsRunning -= 1;
         this.whenIdle(record);
@@ -1307,8 +1307,12 @@ export class SessionSupervisor {
               }
             }
           };
-          if (input.readOnly) {
-            await this.promptReadOnly(session, record.workspace.path, prompt);
+          if (input.toolMode) {
+            await this.promptWithRestrictedTools(
+              session,
+              input.toolMode === "read-only" ? record.workspace.path : undefined,
+              prompt,
+            );
           } else {
             await prompt();
           }
@@ -1383,11 +1387,11 @@ export class SessionSupervisor {
     }
   }
 
-  private readonly readOnlySessions = new WeakSet<AgentSession>();
+  private readonly restrictedSessions = new WeakSet<AgentSession>();
 
-  private async promptReadOnly(
+  private async promptWithRestrictedTools(
     session: AgentSession,
-    workspacePath: string,
+    workspacePath: string | undefined,
     prompt: (normalTools: string[]) => Promise<void>,
   ): Promise<void> {
     const previousTools = session.getActiveToolNames();
@@ -1395,7 +1399,7 @@ export class SessionSupervisor {
     const registered = new Map(
       session.getAllTools().map((tool) => [tool.name, tool.sourceInfo.path]),
     );
-    const allowedTools = READ_ONLY_TOOLS.flatMap((name) => {
+    const discoveryTools = READ_ONLY_TOOLS.flatMap((name) => {
       if (registered.get(name) === `builtin:${name}`) return [name];
       const fallback =
         name === "read" ? DISCOVERY_READER : name === "grep" ? DISCOVERY_GREP : undefined;
@@ -1403,11 +1407,14 @@ export class SessionSupervisor {
         ? [fallback]
         : [];
     });
-    const root = await realpath(workspacePath);
+    const root = workspacePath === undefined ? undefined : await realpath(workspacePath);
     try {
-      session.setActiveToolsByName(allowedTools);
+      session.setActiveToolsByName(root === undefined ? [] : discoveryTools);
       session.agent.beforeToolCall = async (context, signal) => {
-        if (!allowedTools.includes(context.toolCall.name)) {
+        if (root === undefined || workspacePath === undefined) {
+          return { block: true, reason: "Task cleanup runs without tools." };
+        }
+        if (!discoveryTools.includes(context.toolCall.name)) {
           return { block: true, reason: "Recommendations use read-only workspace tools." };
         }
         const args = context.args;
@@ -1437,9 +1444,9 @@ export class SessionSupervisor {
     }
   }
 
-  private restoreReadOnlyRunTools(session: AgentSession): void {
+  private restoreRestrictedRunTools(session: AgentSession): void {
     // Pi restores the tool loadout recorded with the newest turn. When that turn
-    // was a temporary read-only run, recover the selection that preceded it.
+    // temporarily restricted tools, recover the selection that preceded it.
     const { sessionManager } = session;
     const boundary = sessionManager
       .getBranch()
@@ -1467,8 +1474,8 @@ export class SessionSupervisor {
     const record = await this.ensureRecord(sessionRef);
     this.requireSession(record);
     await this.changeQueue(record, (session) => {
-      if (messages.length > 0 && this.readOnlySessions.has(session))
-        throw new Error(READ_ONLY_BUSY);
+      if (messages.length > 0 && this.restrictedSessions.has(session))
+        throw new Error(RESTRICTED_RUN_BUSY);
       // The app's list can still hold messages pi has delivered; they must not go back to pi.
       forgetDeliveredQueuedMessages(record, session);
       record.queuedMessages = messages
@@ -1841,7 +1848,7 @@ export class SessionSupervisor {
       };
     }
 
-    this.restoreReadOnlyRunTools(session);
+    this.restoreRestrictedRunTools(session);
     record.updatedAt = nowIso();
     await this.syncRecordAfterSessionMutation(record, { emitUpdate: true });
     return {
@@ -2250,7 +2257,7 @@ export class SessionSupervisor {
       this.records.set(nextKey, record);
     }
 
-    this.restoreReadOnlyRunTools(session);
+    this.restoreRestrictedRunTools(session);
     record.session = session;
     // The old session's agent_settled will not reach this record any more.
     record.runAwaitingSettle = session.isStreaming;

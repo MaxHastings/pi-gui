@@ -1,6 +1,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { expect, test, type Locator } from "@playwright/test";
+import { SUGGESTION_CLEANUP_PROMPT } from "../../contracts/suggestion-prompts";
 import {
   launchDesktop,
   makeGitWorkspace,
@@ -134,8 +135,17 @@ test("shows real Build and Maintain conversation turns and inline actions", asyn
     await page.screenshot({ path: testInfo.outputPath("live-maintain-turn.png") });
 
     await waitForTimelineLayout(page);
-    const startingAt = performance.now();
     await choices.getByRole("button", { name: "Try this", exact: true }).click();
+    await expect(users.last()).toContainText(SUGGESTION_CLEANUP_PROMPT);
+    const startTask = choices.getByRole("button", { name: "Start task", exact: true });
+    await expect(startTask).toBeEnabled({ timeout: 75_000 });
+    await expect(replies.last()).not.toBeEmpty();
+    expect(await readFile(file, "utf8")).toBe(before);
+    await expect(choices.getByRole("button", { name: "Back to suggestion" })).toBeEnabled();
+    await page.screenshot({ path: testInfo.outputPath("live-task-confirmation.png") });
+    await waitForTimelineLayout(page);
+    const startingAt = performance.now();
+    await startTask.click();
     await expect(users.last()).toContainText("Start by checking that it still makes sense.");
     metrics.startPrompt = Math.round(performance.now() - startingAt);
     await writeFile(testInfo.outputPath("latency-ms.json"), JSON.stringify(metrics, null, 2));

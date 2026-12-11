@@ -190,7 +190,7 @@ export interface ConversationOwner {
     options?: {
       readonly rollbackOptimisticMessageOnError?: boolean;
       readonly preserveComposer?: boolean;
-      readonly readOnly?: boolean;
+      readonly toolMode?: "read-only" | "none";
       readonly messageTag?: string;
       readonly freshContext?: boolean;
     },
@@ -809,7 +809,7 @@ async function sendMessageToSession(
   options: {
     readonly rollbackOptimisticMessageOnError?: boolean;
     readonly preserveComposer?: boolean;
-    readonly readOnly?: boolean;
+    readonly toolMode?: "read-only" | "none";
     readonly messageTag?: string;
     readonly freshContext?: boolean;
   } = {},
@@ -844,7 +844,7 @@ async function sendMessageToSession(
     .sendUserMessage(
       sessionRef,
       { text, attachments: toSessionAttachments(attachments) },
-      { readOnly: options.readOnly, messageTag: options.messageTag, freshContextId },
+      { toolMode: options.toolMode, messageTag: options.messageTag, freshContextId },
     )
     .catch((error: unknown) => {
       if (rollbackOptimisticMessageOnError) {

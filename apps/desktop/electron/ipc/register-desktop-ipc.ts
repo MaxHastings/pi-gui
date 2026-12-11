@@ -1433,7 +1433,7 @@ function expectSuggestionAction(raw: unknown): SuggestionAction {
   }
   const messageId = expectNonEmptyString(input.messageId, "messageId");
   if (messageId.length > 256) throw new Error("Invalid suggestion message.");
-  if (input.action === "another" || input.action === "start") {
+  if (input.action === "another" || input.action === "prepare" || input.action === "start") {
     return { action: input.action, messageId };
   }
   throw new Error("Invalid suggestion action.");

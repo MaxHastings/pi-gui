@@ -167,11 +167,12 @@ export const en = {
   "settings.prompts.saveFailed": "Couldn’t save prompts. Your edits are still here.",
   "settings.prompts.keepPriorContext": "Keep prior context",
   "settings.prompts.keepPriorContextDescription":
-    "Build, Maintain, and Try this use a fresh context in the same thread by default. Turn this on to continue using the current context.",
+    "Build, Maintain, and Start task use fresh context by default. Try this always uses fresh context to prepare the task.",
   "settings.prompts.preview": "Message preview",
   "settings.prompts.freshPreviewDescription":
     "This action starts a fresh context. Pi receives this message and the current session instructions.",
-  "settings.prompts.example.recommendation": "The preview uses an example recommendation.",
+  "settings.prompts.example.task":
+    "Try this prepares a task for you to review. This message is sent when you click Start task.",
   "settings.prompts.previewDescription":
     "This is the new user message. Pi also receives the active session’s available conversation context and instructions.",
   "settings.prompts.scenario": "Example selected context",
