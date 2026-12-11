@@ -1,57 +1,66 @@
-# pi-gui
+# Pi GUI · Max Hastings’s fork
 
-The desktop app for the [pi](https://github.com/earendil-works/pi) coding agent.
+This fork of [Matthew Lam’s pi-gui](https://github.com/minghinmatthewlam/pi-gui) helps you
+decide what to build or fix next. Give [Pi](https://github.com/earendil-works/pi) a project
+direction, ask it to inspect your code, then approve one task and review the resulting diff.
+You can also start with a task you already have in mind.
 
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
-[![Latest release](https://img.shields.io/github/v/release/minghinmatthewlam/pi-gui?include_prereleases&label=release)](https://github.com/minghinmatthewlam/pi-gui/releases)
-[![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey.svg)](#install)
+**To try this fork, [run it from source](#run-this-fork).** The downloads at pi-gui.com,
+the upstream GitHub releases and the upstream Homebrew cask install Matthew Lam’s version.
 
-Run agents in parallel threads, each in its own git worktree if you want one. Review every
-change, run the tests in a real terminal, and ship without leaving the window. pi-gui is a
-desktop shell around [`@earendil-works/pi-coding-agent`](https://www.npmjs.com/package/@earendil-works/pi-coding-agent),
-not a separate agent: sessions, models, auth and tools all run through pi itself, so anything
-you set up with the pi CLI carries over.
+## From a project idea to a reviewed change
 
-[![An agent in pi-gui fixing a bug, running the tests, then the change open in the review tab](./apps/website/public/media/hero.gif)](./apps/website/public/media/hero.mp4)
+Open a local project and optionally enter a **Project direction**. For example, “Make it
+easier to find old notes without knowing their exact titles.” The app saves this direction
+in your local profile and shares it across the project’s worktrees.
 
-<sub>A real run: the agent fixes a bug, adds a test and runs it, then the change opens for review. ([Watch in full quality](./apps/website/public/media/hero.mp4))</sub>
+| If you want to…           | Choose          | What happens                                            |
+| ------------------------- | --------------- | ------------------------------------------------------- |
+| Add a capability          | **Build**       | Pi inspects the project and recommends one improvement. |
+| Remove an obstacle        | **Maintain**    | Pi looks for a concrete problem worth fixing.           |
+| Specify the work yourself | **Create task** | You go straight to an editable draft.                   |
 
-## Features
+**Build and Maintain are read-only.** Choose **Give me another** to explore an alternative
+or **Try this** to turn the recommendation into a draft. You can also select a few words
+in a reply and choose **Create task** to focus on just that part.
 
-### Run agents side by side
+1. **Edit the draft.** For the notes example, you might narrow the task to “Match titles
+   regardless of capitalization and add a test. Leave full-text search alone.”
+2. **Start task** gives Pi its normal tools to carry out the approved work. You can steer
+   it while it runs or queue a follow-up.
+3. **Review** opens the diff captured for that turn. If the result needs work, **Request fix**
+   prepares another draft with the affected files and the original task when available.
+   You decide when to start the correction.
 
-Every task gets its own thread. Start it in your checkout or in a fresh git worktree, then
-start the next one while it works. The sidebar shows what is running, what finished and what
-needs you. Pin threads, group them by time or workspace, and archive the ones you are done with.
+The transcript stays visible, but Build, Maintain and Start task use fresh model context
+by default. Change this under **Settings → Prompts**. See the
+[desktop workflow guide](./apps/desktop/README.md#working-in-small-steps) for details.
 
-<img src="./apps/website/public/media/threads.webp" alt="pi-gui running an agent thread while two other threads work in the sidebar" width="720">
+## Run this fork
 
-### Review every change before it lands
+Use Node.js 22.19 or newer and [pnpm](https://pnpm.io) through Corepack.
 
-The Review tab shows exactly what the agent touched. Compare uncommitted work, a branch
-against its base, or a single turn, and stage or unstage it file by file.
+```bash
+git clone https://github.com/MaxHastings/pi-gui.git
+cd pi-gui
+corepack enable
+pnpm install
+pnpm dev
+```
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./apps/website/public/media/review-dark.webp">
-  <img src="./apps/website/public/media/review-light.webp" alt="The Review tab showing the diff an agent made to src/price.js" width="720">
-</picture>
+Open **Settings → Providers** to connect a model provider if you haven’t already configured
+one in Pi. Add a local project folder, then choose Build, Maintain or Create task.
+Ordinary chat is still available through **New thread**.
 
-### Terminal and files in the same window
+The fork changes the desktop workflow. Pi still handles sessions, credentials, models,
+skills and tools, so your Pi CLI setup carries over.
 
-The workbench beside the conversation holds a real terminal, a file explorer and editor,
-the review tab, your worktrees, and tabs from desktop extensions. Each task keeps its own layout.
+## Desktop features
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./apps/website/public/media/terminal-dark.webp">
-  <img src="./apps/website/public/media/terminal-light.webp" alt="The integrated terminal running the test suite next to the thread" width="720">
-</picture>
+You can run parallel threads in your checkout or separate Git worktrees, edit files,
+run tests in the integrated terminal and stage changes in Review.
 
-### Everything is a keystroke away
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./apps/website/public/media/palette-dark.webp">
-  <img src="./apps/website/public/media/palette-light.webp" alt="The command palette listing recent chats and actions" width="720">
-</picture>
+### Keyboard shortcuts
 
 | Shortcut (macOS; use Ctrl on Linux and Windows)    | Does                                  |
 | -------------------------------------------------- | ------------------------------------- |
@@ -65,7 +74,7 @@ the review tab, your worktrees, and tabs from desktop extensions. Each task keep
 | <kbd>Enter</kbd> while a run is going              | Queue a follow-up                     |
 | <kbd>⌘</kbd> <kbd>Enter</kbd> while a run is going | Steer the current run                 |
 
-### And the rest
+### More features
 
 - **Scheduled tasks.** Have pi rerun a prompt on a schedule, such as a weekly dependency
   check, while the app is open.
@@ -81,45 +90,6 @@ the review tab, your worktrees, and tabs from desktop extensions. Each task keep
 - **Notifications.** Get told when a background thread finishes, fails or needs you.
 - **Themes.** Light and dark, plus presets like Catppuccin, Tokyo Night, Nord, Dracula,
   Gruvbox and GitHub.
-
-## Install
-
-pi-gui runs on macOS (Apple Silicon), Linux (x64) and Windows (x64).
-
-Download the latest `.dmg` (macOS), `.AppImage` or `.deb` (Linux), or `.exe` (Windows) from the
-[Releases page](https://github.com/minghinmatthewlam/pi-gui/releases).
-
-- **macOS:** drag `pi-gui.app` into Applications. Releases are signed and notarized.
-- **Linux:** make the AppImage executable and run it, or install the `.deb`.
-- **Windows:** run the setup `.exe`, or use the portable `.exe`. Builds are not code-signed
-  yet, so SmartScreen may ask you to confirm.
-
-On macOS you can also use Homebrew:
-
-```bash
-brew tap minghinmatthewlam/tap
-brew trust minghinmatthewlam/tap
-brew install --cask pi-gui
-```
-
-Homebrew refuses to load casks from untrusted third-party taps, so the
-`brew trust` step is required on first install.
-
-Update with `brew upgrade --cask pi-gui`. A Homebrew upgrade may ask you to
-re-confirm macOS permissions or Dock placement. Other installs tell you when a new release is
-out and update from the Releases page.
-
-Building from source is for contributors; see [Development](#development).
-
-## Quickstart
-
-1. Install pi-gui and open it.
-2. Open **Settings → Providers** and connect a model provider (OAuth or API key).
-3. Add a workspace: a local project folder.
-4. Click **New thread**, choose **Local** or **Worktree**, and send your first prompt.
-
-pi-gui reads and writes pi's own session files and settings, so threads, credentials and
-skills are shared with the pi CLI.
 
 ## Architecture
 
@@ -141,15 +111,7 @@ See [docs/architecture.md](docs/architecture.md) for ownership and boundaries.
 
 ## Development
 
-Requires Node 22.19 or newer (CI runs Node 22) and [pnpm](https://pnpm.io) through `corepack`.
-`pnpm-lock.yaml` is the authoritative lockfile.
-
-```bash
-corepack enable
-pnpm install
-```
-
-Common commands, from the repo root:
+After [setup](#run-this-fork), run these commands from the repository root.
 
 ```bash
 pnpm dev            # run the desktop app with hot reload
@@ -159,7 +121,7 @@ pnpm typecheck      # type-check all workspaces
 pnpm lint           # correctness rules plus typed promise and unsafe-any checks
 pnpm format         # apply the shared formatter
 pnpm test           # each workspace's tests (desktop runs the core E2E lane)
-pnpm marketing:media  # re-record the README and website media from a real agent run
+pnpm marketing:media  # re-record the website media from a real agent run
 ```
 
 `pnpm check` is the shared local and CI baseline. It does not launch Electron or replace the
@@ -178,7 +140,7 @@ platform, and how the product media is recorded.
 ## Repository layout
 
 - `apps/desktop`: the Electron app (renderer, main and preload).
-- `apps/website`: [pi-gui.com](https://www.pi-gui.com).
+- `apps/website`: marketing site inherited from upstream.
 - `packages/pi-sdk-driver`: the adapter over `@earendil-works/pi-coding-agent`.
 - `packages/session-driver`: shared session driver types.
 - `packages/catalogs`: workspace and session catalog state.
