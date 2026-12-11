@@ -1,6 +1,7 @@
 import { CloseIcon } from "../../ui/icons";
 import {
   latestPlaytestResults,
+  resumablePassedPlaytest,
   savedSuggestionSteps,
   type PlaytestResult,
   type SavedSuggestionStep,
@@ -201,6 +202,8 @@ export function SuggestionsPane({
   >([]);
   const [selected, setSelected] = useState<CodeSuggestion>();
   const [savedPlaytest, setSavedPlaytest] = useState<PlaytestResult>();
+  const [passedPlaytest, setPassedPlaytest] = useState<PlaytestResult>();
+  const [continuePlaytestId, setContinuePlaytestId] = useState<string>();
   const [failedPlaytests, setFailedPlaytests] = useState<readonly PlaytestResult[]>([]);
   const [savedStep, setSavedStep] = useState<SavedSuggestionStep>();
   const [savedSteps, setSavedSteps] = useState<readonly SavedSuggestionStep[]>([]);
@@ -223,6 +226,13 @@ export function SuggestionsPane({
   function pick(idea: CodeSuggestion) {
     track({ type: "picked", suggestion: idea });
     setSelected(idea);
+  }
+
+  function planPlaytestIdea(idea: CodeSuggestion, id: string) {
+    setSavedStep(undefined);
+    setSavedPlaytest(undefined);
+    setContinuePlaytestId(id);
+    pick({ title: idea.title, description: idea.description });
   }
 
   function close() {
@@ -303,7 +313,9 @@ export function SuggestionsPane({
   const ideas =
     result?.state === "suggestion"
       ? result.suggestions.filter(
-          (idea) => !savedSteps.some(({ suggestion }) => suggestion.title === idea.title),
+          (idea) =>
+            idea.title !== passedPlaytest?.suggestion.title &&
+            !savedSteps.some(({ suggestion }) => suggestion.title === idea.title),
         )
       : [];
   const fromMessage = isMessageSuggestionSource(source);
@@ -318,6 +330,7 @@ export function SuggestionsPane({
           latestPlaytestResults(entries).filter(({ result }) => result === "still-broken"),
         );
         setSavedSteps(savedSuggestionSteps(entries));
+        setPassedPlaytest(resumablePassedPlaytest(entries));
       },
       () => {},
     );
@@ -342,6 +355,7 @@ export function SuggestionsPane({
         event: { type: "dismissed-step", id },
       });
       setSavedSteps((steps) => steps.filter((step) => step.id !== id));
+      setPassedPlaytest((result) => (result?.id === id ? undefined : result));
     } catch {
       setSavedStepError(true);
     }
@@ -427,16 +441,25 @@ export function SuggestionsPane({
           </>
         ) : selected ? (
           <SuggestionWorkflow
+            key={continuePlaytestId ?? "suggestion"}
             suggestion={selected}
             savedStep={savedStep}
             savedPlaytest={savedPlaytest}
+            onPlanBuild={(id) => planPlaytestIdea(selected, id)}
             onSaveStep={async (step) => {
-              const event = { ...step, type: "saved-step" as const, source, suggestion: selected };
+              const event = {
+                ...step,
+                type: "saved-step" as const,
+                source,
+                suggestion: selected,
+                continuePlaytestId,
+              };
               await api.recordSuggestionInteraction({ runId, sessionId, event });
               setSavedSteps((steps) => [event, ...steps.filter(({ id }) => id !== event.id)]);
             }}
             onPlaytest={async (event) => {
               await api.recordSuggestionInteraction({ runId, sessionId, event });
+              if (event.result === "works") setPassedPlaytest(event);
               setSavedSteps((steps) => steps.filter(({ id }) => id !== event.id));
               setFailedPlaytests((results) => {
                 const others = results.filter(({ id }) => id !== event.id);
@@ -445,15 +468,31 @@ export function SuggestionsPane({
             }}
             running={running}
             actionLabel={
-              isProjectSuggestionSource(actionSource) && actionSource.intent === "investigate"
+              !continuePlaytestId &&
+              !savedStep?.continuePlaytestId &&
+              isProjectSuggestionSource(actionSource) &&
+              actionSource.intent === "investigate"
                 ? "Investigate this issue"
                 : undefined
             }
             plan={(request, prefetch) =>
-              api.planCodeSuggestion({ ...request, source, sessionId, runId, prefetch })
+              api.planCodeSuggestion({
+                ...request,
+                source,
+                sessionId,
+                runId,
+                prefetch,
+                continuePlaytestId,
+              })
             }
             run={(request) => {
-              const input = { ...request, source: actionSource, sessionId, runId };
+              const input = {
+                ...request,
+                source: actionSource,
+                sessionId,
+                runId,
+                continuePlaytestId,
+              };
               if (selected.availability !== "parallel") return api.buildCodeSuggestion(input);
               return api.runSuggestionSeparately(input).then((thread) => {
                 setSeparateThread(thread);
@@ -467,6 +506,7 @@ export function SuggestionsPane({
               track({ type: "back" });
               setSavedPlaytest(undefined);
               setSavedStep(undefined);
+              setContinuePlaytestId(undefined);
               setSelected(undefined);
             }}
             onMakeSmaller={() => track({ type: "smaller" })}
@@ -511,6 +551,33 @@ export function SuggestionsPane({
                         : "What should you be able to do next?"
                       : "Suggestions"}
             </h1>
+            {passedPlaytest &&
+              !savedSteps.some(
+                ({ continuePlaytestId }) => continuePlaytestId === passedPlaytest.id,
+              ) && (
+                <div className="suggestions-pane__card">
+                  <button
+                    className="suggestions-pane__choice"
+                    type="button"
+                    onClick={() => planPlaytestIdea(passedPlaytest.suggestion, passedPlaytest.id)}
+                  >
+                    <span className="suggestions-pane__idea">
+                      <span className="suggestions-pane__choice-scope">Plan a build</span>
+                      <strong>{passedPlaytest.suggestion.title}</strong>
+                      <span>{passedPlaytest.suggestion.description}</span>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="suggestions-pane__refine"
+                    onClick={() => {
+                      dismissStep(passedPlaytest.id).catch(() => {});
+                    }}
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              )}
             {failedPlaytests.map((playtest) => (
               <div className="suggestions-pane__card" key={playtest.id}>
                 <button

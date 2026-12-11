@@ -1187,6 +1187,9 @@ export class DesktopAppStore {
       context,
       suggestion: request.suggestion,
       choices: request.choices,
+      ...(request.continuePlaytestId
+        ? { requestedAction: "build the missing part of the selected idea" }
+        : {}),
       ...(request.smallerThan ? { smallerThan: request.smallerThan } : {}),
     });
     const prefetchKey = JSON.stringify([sessionKey(target), workspace.path, model, payload]);
@@ -1202,9 +1205,11 @@ export class DesktopAppStore {
           payload,
           model,
           signal,
-          isProjectSuggestionSource(request.source) && request.source.intent === "investigate"
-            ? `${SUGGESTION_PLANNING_PROMPT} Help confirm the selected symptom before committing to a fix. If evidence is missing, offer a short question or a diagnostic first step.`
-            : SUGGESTION_PLANNING_PROMPT,
+          request.continuePlaytestId
+            ? `${SUGGESTION_PLANNING_PROMPT} The developer explicitly chose to plan a build for the selected idea. Use the recorded playtest as evidence only for the behavior that was checked. Scope a missing part of the selected idea, or explain if the checkout already provides the whole outcome.`
+            : isProjectSuggestionSource(request.source) && request.source.intent === "investigate"
+              ? `${SUGGESTION_PLANNING_PROMPT} Help confirm the selected symptom before committing to a fix. If evidence is missing, offer a short question or a diagnostic first step.`
+              : SUGGESTION_PLANNING_PROMPT,
         );
         if (signal.aborted) return unavailable;
         if (response === null)
@@ -1380,7 +1385,7 @@ export class DesktopAppStore {
             "Trace the failing path in the current checkout and make a focused correction supported by the evidence. If an earlier check could not exercise the behavior, change the verification method. If verification requires real input, report what still needs the developer’s confirmation. If you need a missing observation before changing code, ask for that specific observation.",
           ]
         : [
-            projectMode && context.intent === "investigate"
+            projectMode && context.intent === "investigate" && !request.continuePlaytestId
               ? "Investigate the agreed issue only. Confirm the symptom and its cause before changing behavior."
               : "Implement the agreed next step only.",
             ...goal,
@@ -1416,6 +1421,9 @@ export class DesktopAppStore {
               route: playtest ? "repair" : "build",
               text,
               ...(saved ? { savedStepId: saved.id } : {}),
+              ...(request.continuePlaytestId
+                ? { continuedPlaytestId: request.continuePlaytestId }
+                : {}),
             }).then(
               () => resolve(null),
               () => resolve(null),

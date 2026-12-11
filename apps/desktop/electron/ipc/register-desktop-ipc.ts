@@ -1596,6 +1596,7 @@ function expectSuggestionInteraction(raw: unknown) {
         type: value.type,
         id: expectSuggestionRunId(value.id),
         action: value.action,
+        continuePlaytestId: plan.continuePlaytestId,
         source: plan.source,
         suggestion: plan.suggestion,
         choices: plan.choices,
@@ -1674,6 +1675,9 @@ function expectSuggestionPlanRequest(raw: unknown): CodeSuggestionPlanRequest {
     source: expectSuggestionSource(input.source),
     suggestion: expectSuggestionIdea(input.suggestion),
     choices: (input.choices as unknown[]).map(expectSuggestionChoice),
+    ...(input.continuePlaytestId === undefined
+      ? {}
+      : { continuePlaytestId: expectSuggestionRunId(input.continuePlaytestId) }),
     ...(input.smallerThan === undefined
       ? {}
       : { smallerThan: expectSuggestionBuildStep(input.smallerThan) }),

@@ -40,6 +40,7 @@ export function SuggestionWorkflow({
   savedPlaytest,
   onSaveStep,
   onPlaytest,
+  onPlanBuild,
   running,
   actionLabel = "Build this step",
   plan,
@@ -57,6 +58,7 @@ export function SuggestionWorkflow({
     input: Omit<SavedSuggestionStep, "type" | "source" | "suggestion">,
   ) => Promise<void>;
   readonly onPlaytest: (result: PlaytestResult) => Promise<void>;
+  readonly onPlanBuild: (id: string) => void;
   readonly running: boolean;
   readonly actionLabel?: string;
   readonly plan: (request: PlanRequest, prefetch?: true) => Promise<CodeSuggestionPlanResult>;
@@ -78,6 +80,7 @@ export function SuggestionWorkflow({
   );
   const [stepId] = useState(() => savedStep?.id ?? savedPlaytest?.id ?? crypto.randomUUID());
   const [failedPlaytest, setFailedPlaytest] = useState(Boolean(savedPlaytest));
+  const [playtestPassed, setPlaytestPassed] = useState(false);
   const [starting, setStarting] = useState(false);
   const [buildError, setBuildError] = useState<string>();
   const active = useRef(false);
@@ -156,7 +159,7 @@ export function SuggestionWorkflow({
         heading.current?.focus();
       }
     }
-  }, [editing, result]);
+  }, [editing, playtestPassed, result]);
 
   async function act(step: SuggestionBuildStep, playtest?: PlaytestResult["result"]) {
     if (busy.current) return;
@@ -176,7 +179,7 @@ export function SuggestionWorkflow({
         }
         if (!active.current) return;
         if (playtest === "works") {
-          onBuildStarted();
+          setPlaytestPassed(true);
           return;
         }
         setFailedPlaytest(true);
@@ -251,6 +254,23 @@ export function SuggestionWorkflow({
       }}
     >
       <p className="suggestions-pane__idea-title">{suggestion.title}</p>
+      {playtestPassed && result?.state === "ready" ? (
+        <>
+          <h2 ref={heading} tabIndex={-1}>
+            Playtest passed
+          </h2>
+          <p>{result.step.outcome}</p>
+          <div className="suggestions-pane__actions">
+            <button
+              type="button"
+              className="button button--primary"
+              onClick={() => onPlanBuild(stepId)}
+            >
+              Plan a build for this idea
+            </button>
+          </div>
+        </>
+      ) : null}
       {question ? (
         <>
           <h2 ref={heading} tabIndex={-1}>
@@ -273,7 +293,7 @@ export function SuggestionWorkflow({
           </div>
         </>
       ) : null}
-      {!question && result?.state === "ready" ? (
+      {!question && !playtestPassed && result?.state === "ready" ? (
         <>
           <h2 ref={heading} tabIndex={-1}>
             {result.step.outcome}
@@ -313,16 +333,26 @@ export function SuggestionWorkflow({
                       : actionLabel}
             </button>
             {availability === "try-now" ? (
-              <button
-                type="button"
-                className="button button--secondary"
-                disabled={starting || (failedPlaytest && running)}
-                onClick={() => {
-                  act(result.step, "still-broken").catch(showActionError);
-                }}
-              >
-                {failedPlaytest ? "Fix this" : running ? "Still broken" : "Still broken · Fix it"}
-              </button>
+              <>
+                <button
+                  type="button"
+                  className="button button--secondary"
+                  disabled={starting || (failedPlaytest && running)}
+                  onClick={() => {
+                    act(result.step, "still-broken").catch(showActionError);
+                  }}
+                >
+                  {failedPlaytest ? "Fix this" : running ? "Still broken" : "Still broken · Fix it"}
+                </button>
+                <button
+                  type="button"
+                  className="button button--secondary"
+                  disabled={starting}
+                  onClick={() => onPlanBuild(stepId)}
+                >
+                  Plan a build for this idea
+                </button>
+              </>
             ) : !savedStep ? (
               <button
                 type="button"

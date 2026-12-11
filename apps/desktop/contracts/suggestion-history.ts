@@ -24,6 +24,7 @@ export interface SavedSuggestionStep {
   readonly suggestion: CodeSuggestion;
   readonly choices: readonly SuggestionChoice[];
   readonly step: SuggestionBuildStep;
+  readonly continuePlaytestId?: string;
 }
 
 export type SuggestionInteraction =
@@ -59,6 +60,7 @@ export type SuggestionHistoryEvent =
       readonly route: "build" | "draft" | "queue" | "separate" | "repair";
       readonly text: string;
       readonly savedStepId?: string;
+      readonly continuedPlaytestId?: string;
     }
   | { readonly type: "queue-cancelled" | "queue-failed"; readonly messageId: string }
   | { readonly type: "draft-cleared" }
@@ -79,12 +81,26 @@ export function latestPlaytestResults(entries: readonly SuggestionHistoryEntry[]
   return [...results.values()].reverse();
 }
 
+export function resumablePassedPlaytest(entries: readonly SuggestionHistoryEntry[]) {
+  const passed = latestPlaytestResults(entries).find(({ result }) => result === "works");
+  if (
+    passed &&
+    !entries.some(
+      (entry) =>
+        (entry.type === "sent" && entry.continuedPlaytestId === passed.id) ||
+        (entry.type === "dismissed-step" && entry.id === passed.id),
+    )
+  )
+    return passed;
+}
+
 export function savedSuggestionSteps(entries: readonly SuggestionHistoryEntry[]) {
   const saved = new Map<string, SavedSuggestionStep>();
   for (const entry of entries) {
     if (entry.type === "saved-step") saved.set(entry.id, entry);
     if (entry.type === "dismissed-step" || entry.type === "playtest") saved.delete(entry.id);
     if (entry.type === "sent" && entry.savedStepId) saved.delete(entry.savedStepId);
+    if (entry.type === "sent" && entry.continuedPlaytestId) saved.delete(entry.continuedPlaytestId);
   }
   return [...saved.values()].reverse();
 }

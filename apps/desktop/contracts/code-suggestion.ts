@@ -134,6 +134,7 @@ export interface CodeSuggestionPlanRequest {
   readonly suggestion: CodeSuggestion;
   readonly choices: readonly SuggestionChoice[];
   readonly smallerThan?: SuggestionBuildStep;
+  readonly continuePlaytestId?: string;
 }
 
 export interface ParallelSuggestionBasis {

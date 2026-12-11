@@ -228,7 +228,9 @@ test("prefetches the next step and each visible branch without recording unseen 
     finishPlan();
     await pane.getByRole("button", { name: answers[0]!, exact: true }).click();
     await pane.getByRole("button", { name: "Works", exact: true }).click();
+    await expect(pane.getByRole("heading", { name: "Playtest passed" })).toBeVisible();
     await expect(page.getByTestId("timeline-working")).toBeVisible();
+    await pane.getByRole("button", { name: "Close suggestions" }).click();
 
     await page.getByRole("button", { name: "Next step", exact: true }).click();
     await pane.getByRole("button", { name: /Search by camera/ }).click();
@@ -359,14 +361,19 @@ test("prefetches the next step and each visible branch without recording unseen 
   }
 });
 
-test("keeps a failed manual check actionable while another run is active", async () => {
-  const title = "Check keyboard focus";
+test("records a playtest result while preserving the original build idea", async () => {
+  const title = "Outline the focused photo";
   const step = {
     outcome: "Closing the photo preview restores keyboard focus.",
     work: "Open a preview from the photo grid, then press Escape.",
     verify: "The photo that opened the preview has keyboard focus.",
   };
   const repairReply = "Restored focus to the originating photo.";
+  const buildStep = {
+    outcome: "A visible outline identifies the focused photo.",
+    work: "Add a focus outline to the focused photo card.",
+    verify: "Tab through the grid and check which card has the outline.",
+  };
   const activePrompt = "Work on album sorting.";
   let finishWork = () => {};
   const workFinished = new Promise<void>((resolve) => {
@@ -383,7 +390,12 @@ test("keeps a failed manual check actionable while another run is active", async
       };
     }
     if (content.startsWith('{"context":'))
-      return { text: JSON.stringify({ state: "ready", step }) };
+      return {
+        text: JSON.stringify({
+          state: "ready",
+          step: content.includes('"requestedAction"') ? buildStep : step,
+        }),
+      };
     return { text: "The photo grid is ready." };
   });
   const profile = await makeUserDataDir();
@@ -436,7 +448,7 @@ test("keeps a failed manual check actionable while another run is active", async
     await expect(page.getByTestId("timeline-working")).toBeVisible();
     await composer.fill("Keep this draft.");
     await nextStep.click();
-    await pane.getByRole("button", { name: /Resume playtest.*Check keyboard focus/ }).click();
+    await pane.getByRole("button", { name: /Resume playtest.*Outline the focused photo/ }).click();
     await pane.getByRole("button", { name: "Still broken", exact: true }).click();
     await expect(pane.getByRole("status")).toContainText("Failure saved");
     await expect(pane.getByRole("button", { name: "Fix this" })).toBeDisabled();
@@ -447,7 +459,7 @@ test("keeps a failed manual check actionable while another run is active", async
     await expect(page.getByTestId("timeline-working")).toBeHidden();
     await nextStep.click();
     const savedCheck = pane.getByRole("button", {
-      name: /Playtest still broken.*Check keyboard focus/,
+      name: /Playtest still broken.*Outline the focused photo/,
     });
     await savedCheck.click();
     await expect(pane.getByRole("heading", { name: step.outcome })).toBeVisible();
@@ -467,7 +479,9 @@ test("keeps a failed manual check actionable while another run is active", async
     await nextStep.click();
     await savedCheck.click();
     await pane.getByRole("button", { name: "Works", exact: true }).click();
-    await expect(pane).toBeHidden();
+    await expect(pane.getByRole("heading", { name: "Playtest passed" })).toBeVisible();
+    await expect(pane.getByRole("button", { name: "Plan a build for this idea" })).toBeVisible();
+    await pane.getByRole("button", { name: "Close suggestions" }).click();
     await nextStep.click();
     await expect(savedCheck).toHaveCount(0);
     await expect
@@ -483,6 +497,27 @@ test("keeps a failed manual check actionable while another run is active", async
       )
       .toBe(true);
     expect(repairRequests()).toHaveLength(1);
+    const originalIdea = pane.getByRole("button", {
+      name: /Plan a build.*Outline the focused photo/,
+    });
+    await originalIdea.click();
+    await expect(pane.getByRole("heading", { name: buildStep.outcome })).toBeVisible();
+    await pane.getByRole("button", { name: "Build this step" }).click();
+    await expect(pane).toBeHidden();
+    await expect
+      .poll(() =>
+        server.requests.some(({ messages }) => {
+          const text = messages.at(-1)?.content;
+          return (
+            typeof text === "string" &&
+            text.startsWith("Implement the agreed next step only.") &&
+            text.includes(buildStep.outcome)
+          );
+        }),
+      )
+      .toBe(true);
+    await nextStep.click();
+    await expect(originalIdea).toHaveCount(0);
   } finally {
     finishWork();
     try {
