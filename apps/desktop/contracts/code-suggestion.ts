@@ -74,8 +74,6 @@ export interface CodeSuggestionContext {
   readonly truncated?: true;
 }
 
-export const MAX_PROJECT_GOAL_LENGTH = 400;
-
 export interface SuggestionProjectGoal {
   readonly text: string;
   readonly revision: string;

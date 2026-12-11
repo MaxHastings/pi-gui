@@ -1,9 +1,5 @@
 import { useEffect, useId, useState } from "react";
-import {
-  MAX_PROJECT_GOAL_LENGTH,
-  WORKFLOW_ACTIONS,
-  type SuggestionProjectGoal,
-} from "../../../contracts/code-suggestion";
+import { WORKFLOW_ACTIONS, type SuggestionProjectGoal } from "../../../contracts/code-suggestion";
 import type { StartThreadInput } from "../../../contracts/desktop-state";
 import type { PiDesktopApi } from "../../../contracts/ipc";
 import { SparkIcon } from "../../ui/icons";
@@ -85,7 +81,6 @@ export function NewThreadDirection({
         onChange={(event) => setDraft(event.currentTarget.value)}
         placeholder="What do you want to make possible in this project?"
         disabled={!direction || busy}
-        maxLength={MAX_PROJECT_GOAL_LENGTH}
       />
       <p className="new-thread__direction-storage" id={`${inputId}-storage`}>
         Saved in Pi GUI for this project and its worktrees.

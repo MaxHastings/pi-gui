@@ -3,10 +3,7 @@ import { mkdir, readFile, realpath } from "node:fs/promises";
 import { join } from "node:path";
 import { isMissingFileError } from "@pi-gui/catalogs/node";
 import { writeFileAtomic } from "@pi-gui/catalogs/node/atomic-write";
-import {
-  MAX_PROJECT_GOAL_LENGTH,
-  type SuggestionProjectGoal,
-} from "../../../contracts/code-suggestion";
+import type { SuggestionProjectGoal } from "../../../contracts/code-suggestion";
 
 const pendingSaves = new Set<string>();
 
@@ -31,8 +28,7 @@ async function readGoal(filePath: string): Promise<SuggestionProjectGoal> {
       typeof parsed !== "object" ||
       parsed === null ||
       !("text" in parsed) ||
-      typeof parsed.text !== "string" ||
-      parsed.text.length > MAX_PROJECT_GOAL_LENGTH
+      typeof parsed.text !== "string"
     )
       throw new Error("Saved project direction is invalid.");
     text = parsed.text;
@@ -51,7 +47,6 @@ export async function saveSuggestionProjectGoal(
   revision: string,
 ): Promise<SuggestionProjectGoal> {
   const goal = text.replace(/\s+/g, " ").trim();
-  if (goal.length > MAX_PROJECT_GOAL_LENGTH) throw new Error("Enter a short project direction.");
   const filePath = await goalPath(dataDir, workspacePath);
   if (pendingSaves.has(filePath)) throw new Error("A project direction save is in progress.");
   pendingSaves.add(filePath);

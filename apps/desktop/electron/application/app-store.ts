@@ -8,7 +8,6 @@ import {
 } from "../../contracts/suggestion-prompts";
 import {
   CREATED_TASK_TAG,
-  MAX_PROJECT_GOAL_LENGTH,
   MAX_TASK_DRAFT_LENGTH,
   type PrepareTaskDraftInput,
   type ProjectTaskSource,
@@ -996,9 +995,6 @@ export class DesktopAppStore {
     ).trim();
     if (signal.aborted) throw new Error("Refining the project direction timed out.");
     if (!refined) throw new Error("The model returned no revised direction.");
-    if (refined.length > MAX_PROJECT_GOAL_LENGTH) {
-      throw new Error(`The revised direction exceeded ${MAX_PROJECT_GOAL_LENGTH} characters.`);
-    }
     return refined;
   }
 

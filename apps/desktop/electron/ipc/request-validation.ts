@@ -1,4 +1,4 @@
-import { MAX_PROJECT_GOAL_LENGTH, MAX_TASK_DRAFT_LENGTH } from "../../contracts/code-suggestion";
+import { MAX_TASK_DRAFT_LENGTH } from "../../contracts/code-suggestion";
 import {
   parseExtensionAction,
   type ExtensionFlagValues,
@@ -251,7 +251,6 @@ export function expectStartThreadInput(value: unknown): StartThreadInput {
     const revision = expectString(direction.revision, "direction.revision");
     if (
       (input.intent !== "next-step" && input.intent !== "maintain") ||
-      text.length > MAX_PROJECT_GOAL_LENGTH ||
       !/^[0-9a-f]{64}$/.test(revision) ||
       record.prompt !== undefined ||
       record.attachments !== undefined

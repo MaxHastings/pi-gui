@@ -162,10 +162,15 @@ test("project direction refinement uses the saved prompt and stays a draft until
     "Clarify this project direction in no more than a few sentences. Preserve its intent.";
   const customInstruction = "Rewrite my direction as a single clear sentence.";
   const refined = "Reopen the last edited file when the editor starts.";
+  const longDraft = "remember where i left off in each workspace. ".repeat(12).trim();
+  const longDirection =
+    "Make it easy to resume editing by recording each workspace’s active file, selection, and open tabs. "
+      .repeat(6)
+      .trim();
   const finishFirst = deferred();
   let refinementCount = 0;
   const { server, launch } = await setup((request) => {
-    if (requestText(request) === "oversized draft") return { text: "x".repeat(401) };
+    if (requestText(request) === longDraft) return { text: longDirection };
     refinementCount += 1;
     return { text: refined, finishAfter: refinementCount === 1 ? finishFirst.promise : undefined };
   });
@@ -220,26 +225,30 @@ test("project direction refinement uses the saved prompt and stays a draft until
     page = await app.firstWindow();
     await createNamedThread(page, "Check saved refinement");
     await page.getByRole("button", { name: "Set project direction" }).click();
-    await editor().fill("oversized draft");
+    await editor().fill(longDraft);
+    await expect(editor()).toHaveValue(longDraft);
     await refine().click();
-    await expect(dialog().getByRole("alert")).toHaveText(
-      "The revised direction exceeded 400 characters.",
-    );
-    await expect(editor()).toHaveValue("oversized draft");
-    await editor().fill(rough);
-    await refine().click();
-    await expect(editor()).toHaveValue(refined);
+    await expect(editor()).toHaveValue(longDirection);
     expect(server.requests.at(-1)?.messages).toEqual([
       { role: "system", content: customInstruction },
-      { role: "user", content: rough },
+      { role: "user", content: longDraft },
     ]);
     await expect(page.getByRole("button", { name: "Set project direction" })).toBeVisible();
     await saveGoal().click();
     await expect(dialog()).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Edit project direction" })).toContainText(
-      refined,
+      longDirection,
     );
     await expect(page.locator(".timeline-item--user, .timeline-item--assistant")).toHaveCount(0);
+    await app.close();
+    app = await launch();
+    page = await app.firstWindow();
+    await openNewThreadSurface(page);
+    await expect(page.getByLabel("Project direction", { exact: true })).toHaveValue(longDirection);
+    await page.getByRole("button", { name: "Build", exact: true }).click();
+    await expect
+      .poll(() => requestText(server.requests.at(-1)!))
+      .toBe(`${DEFAULT_SUGGESTION_PROMPTS["next-step"]}\n\nProject direction: ${longDirection}`);
   } finally {
     finishFirst.open();
     await app.close();

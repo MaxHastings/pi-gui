@@ -1,9 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import {
-  MAX_PROJECT_GOAL_LENGTH,
-  type SuggestionProjectGoal,
-} from "../../../contracts/code-suggestion";
+import type { SuggestionProjectGoal } from "../../../contracts/code-suggestion";
 import type { PiDesktopApi } from "../../../contracts/ipc";
 import { ChevronDownIcon, PencilIcon, SparkIcon } from "../../ui/icons";
 import { trapDialogFocus } from "../../ui/dialog-focus";
@@ -251,7 +248,6 @@ function ProjectGoalDialog({
           aria-label="Project direction"
           className="extension-dialog__editor project-goal-dialog__input"
           placeholder="What should this project become?"
-          maxLength={MAX_PROJECT_GOAL_LENGTH}
           value={draft}
           disabled={busy}
           readOnly={refining}

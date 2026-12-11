@@ -19,7 +19,6 @@ import {
   type CustomProviderProbeResult,
 } from "../../contracts/ipc";
 import {
-  MAX_PROJECT_GOAL_LENGTH,
   type CodeSuggestionRequest,
   type DiscoveryIntent,
   type MessageSuggestionSource,
@@ -1203,7 +1202,7 @@ function registerWorkspaceFileIpc(
       const input = expectRecord(raw, "suggestion project goal");
       const text = expectString(input.text, "text");
       const revision = expectString(input.revision, "revision");
-      if (text.length > MAX_PROJECT_GOAL_LENGTH || !/^[0-9a-f]{64}$/.test(revision)) {
+      if (!/^[0-9a-f]{64}$/.test(revision)) {
         throw new Error("Invalid project goal.");
       }
       return {
@@ -1224,7 +1223,6 @@ function registerWorkspaceFileIpc(
     (raw) => {
       const input = expectRecord(raw, "project direction draft");
       const text = expectNonEmptyString(input.text, "text");
-      if (text.length > MAX_PROJECT_GOAL_LENGTH) throw new Error("Invalid project direction.");
       return { workspaceId: expectNonEmptyString(input.workspaceId, "workspaceId"), text };
     },
     ({ workspaceId, text }, { contents }) => {
