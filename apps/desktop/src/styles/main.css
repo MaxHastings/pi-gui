@@ -437,11 +437,6 @@
   flex: 0 0 auto;
 }
 
-.file-editor__suggestion-button svg {
-  width: 14px;
-  height: 14px;
-}
-
 .file-editor__copy {
   position: relative;
   display: inline-flex;
@@ -700,7 +695,7 @@
   background: var(--surface);
 }
 
-.file-explorer__context-menu {
+.workflow-action-menu {
   position: fixed;
   inset: auto;
   width: 148px;
@@ -713,9 +708,13 @@
   box-shadow: var(--elevation-popover);
 }
 
-.file-explorer__context-menu > button {
+.workflow-action-menu > button {
   width: 100%;
   justify-content: flex-start;
+}
+
+.workflow-action-menu > button + button {
+  margin-top: 4px;
 }
 
 .file-explorer__toolbar {

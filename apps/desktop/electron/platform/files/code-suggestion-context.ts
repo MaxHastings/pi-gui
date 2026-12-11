@@ -26,6 +26,7 @@ export async function buildCodeSuggestionContext(
   workspacePath: string,
   request: CodeSuggestionRequest,
   projectGoal = "",
+  includeRelatedSource = true,
 ): Promise<CodeSuggestionContext | null> {
   const preview = await readWorkspaceFile(workspacePath, request.path);
   const lines = preview.content.split("\n");
@@ -40,7 +41,7 @@ export async function buildCodeSuggestionContext(
     : excerpt(lines, request, start, end, MAX_EXCERPT_CHARS);
   const anchor = selection ? selection.anchor : surrounding;
   const relatedSource =
-    !fullFile && symbol
+    includeRelatedSource && !fullFile && symbol
       ? await findRelatedSource(workspacePath, request.path, lines, symbol, start, end)
       : undefined;
   return {

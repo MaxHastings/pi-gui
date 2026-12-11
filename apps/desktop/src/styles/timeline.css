@@ -1144,8 +1144,8 @@
   inset-inline-end: 100%;
   display: grid;
   place-items: center;
-  width: 18px;
-  height: 22px;
+  width: 26px;
+  height: 30px;
   padding: 0;
   border: 0;
   border-radius: var(--radius-sm);

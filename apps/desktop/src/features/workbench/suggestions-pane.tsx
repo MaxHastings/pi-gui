@@ -100,6 +100,7 @@ export function useSuggestionsPane(
     | { readonly kind: "history"; readonly threadKey: string }
   >();
   const directionCache = useRef(new Map<string, DirectionSnapshot>());
+  const maintenanceByThread = useRef(new Map<string, ProjectSuggestionSource>());
   const [unfinishedPlans, setUnfinishedPlans] = useState<
     ReadonlyMap<string, readonly UnfinishedPlan[]>
   >(() => new Map());
@@ -146,6 +147,9 @@ export function useSuggestionsPane(
   const open = useCallback(
     (source: SuggestionSource) => {
       directionCache.current.clear();
+      if (isProjectSuggestionSource(source) && source.intent === "maintain") {
+        maintenanceByThread.current.set(threadKey, source);
+      }
       setEntry({ kind: "suggestion", runId: crypto.randomUUID(), threadKey, source });
     },
     [threadKey],
@@ -160,12 +164,13 @@ export function useSuggestionsPane(
       next: ProjectSuggestionSource,
       snapshot: DirectionSnapshot,
     ) => {
+      if (next.intent === "maintain") maintenanceByThread.current.set(threadKey, next);
       directionCache.current.set(
-        JSON.stringify([previous.intent, previous.focus, previous.location]),
+        JSON.stringify([previous.intent, previous.focus, previous.location, previous.passage]),
         snapshot,
       );
       const direction = directionCache.current.get(
-        JSON.stringify([next.intent, next.focus, next.location]),
+        JSON.stringify([next.intent, next.focus, next.location, next.passage]),
       );
       setEntry({
         kind: "suggestion",
@@ -199,7 +204,8 @@ export function useSuggestionsPane(
     },
     workflow: {
       openBuild: () => open({ kind: "project", intent: "next-step" }),
-      openMaintain: () => open({ kind: "project", intent: "maintain" }),
+      openMaintain: () =>
+        open(maintenanceByThread.current.get(threadKey) ?? { kind: "project", intent: "maintain" }),
       recommendation:
         prefetchKey && prefetchedWorkflow?.key === prefetchKey
           ? prefetchedWorkflow.recommendation
@@ -370,15 +376,23 @@ export function SuggestionsPane({
     onClose();
   }
 
-  function changeDirection(intent: ProjectSuggestionSource["intent"], focus?: string) {
-    if (!isProjectSuggestionSource(source) || (source.intent === intent && source.focus === focus))
+  function changeDirection(
+    intent: ProjectSuggestionSource["intent"],
+    focus?: string,
+    clearTarget = false,
+  ) {
+    if (
+      !isProjectSuggestionSource(source) ||
+      (!clearTarget && source.intent === intent && source.focus === focus)
+    )
       return;
     onProjectDirection(
       source,
       {
         kind: "project",
         intent,
-        ...(source.location ? { location: source.location } : {}),
+        ...(!clearTarget && source.location ? { location: source.location } : {}),
+        ...(!clearTarget && source.passage ? { passage: source.passage } : {}),
         ...(focus ? { focus } : {}),
       },
       {
@@ -489,8 +503,9 @@ export function SuggestionsPane({
   const fromMessage = isMessageSuggestionSource(source);
   const fromProject = isProjectSuggestionSource(source);
   const location = fromProject ? source.location : undefined;
+  const messagePassage = fromProject ? source.passage : undefined;
   useEffect(() => {
-    if (!fromProject || location) return;
+    if (!fromProject || location || messagePassage) return;
     let active = true;
     api.suggestionHistory().then(
       (entries) => {
@@ -506,7 +521,7 @@ export function SuggestionsPane({
     return () => {
       active = false;
     };
-  }, [api, location, fromProject, sessionId]);
+  }, [api, location, messagePassage, fromProject, sessionId]);
   const investigating = fromProject && source.intent === "investigate";
   const cleaning = fromProject && source.intent === "cleanup";
   const maintaining = fromProject && source.intent === "maintain";
@@ -544,7 +559,10 @@ export function SuggestionsPane({
   const continuing = fromProject && source.intent === "continue";
   const pivoting = fromProject && source.intent === "pivot";
   const context = result?.context;
-  const ownMessage = context && "passage" in context && context.role === "user";
+  const passageContext =
+    context &&
+    ("files" in context ? context.referencePassage : "passage" in context ? context : undefined);
+  const ownMessage = passageContext?.role === "user";
   const messageLabel = ownMessage ? "Your message" : "Agent reply";
 
   async function dismissStep(id: string) {
@@ -590,7 +608,23 @@ export function SuggestionsPane({
           >
             <CloseIcon />
           </button>
-          {fromProject ? null : fromMessage ? (
+          {location ? (
+            <span className="suggestions-pane__source" title={location.path}>
+              {location.path}
+              {location.kind === "code"
+                ? `:${location.line}`
+                : location.kind === "directory"
+                  ? "/"
+                  : ""}
+            </span>
+          ) : fromProject ? (
+            messagePassage ? (
+              <span className="suggestions-pane__source">
+                {messageLabel}
+                {messagePassage.preview ? ` · ${messagePassage.preview}` : ""}
+              </span>
+            ) : null
+          ) : fromMessage ? (
             <span className="suggestions-pane__source">{messageLabel}</span>
           ) : (
             <button
@@ -735,20 +769,25 @@ export function SuggestionsPane({
             onAddToDraft={
               onAddToDraft &&
               ((choices, plan, stepId) => {
-                const origin = fromProject
-                  ? isProjectSuggestionSource(actionSource) && actionSource.intent === "investigate"
-                    ? SUGGESTION_DRAFT_INTRO.investigate
-                    : isProjectSuggestionSource(actionSource) && actionSource.intent === "cleanup"
-                      ? SUGGESTION_DRAFT_INTRO.cleanup
-                      : SUGGESTION_DRAFT_INTRO.project
-                  : fromMessage
-                    ? `${SUGGESTION_DRAFT_INTRO.message}${ownMessage ? "my earlier message" : "the selected agent reply"}.`
-                    : `${SUGGESTION_DRAFT_INTRO.file}${source.path}:${source.line}.`;
+                const origin = passageContext
+                  ? `${SUGGESTION_DRAFT_INTRO.message}${ownMessage ? "my earlier message" : "the selected agent reply"}.`
+                  : location?.kind === "code" && !maintaining
+                    ? `${SUGGESTION_DRAFT_INTRO.file}${location.path}:${location.line}.`
+                    : fromProject
+                      ? isProjectSuggestionSource(actionSource) &&
+                        actionSource.intent === "investigate"
+                        ? SUGGESTION_DRAFT_INTRO.investigate
+                        : isProjectSuggestionSource(actionSource) &&
+                            actionSource.intent === "cleanup"
+                          ? SUGGESTION_DRAFT_INTRO.cleanup
+                          : SUGGESTION_DRAFT_INTRO.project
+                      : fromMessage
+                        ? `${SUGGESTION_DRAFT_INTRO.message}${ownMessage ? "my earlier message" : "the selected agent reply"}.`
+                        : `${SUGGESTION_DRAFT_INTRO.file}${source.path}:${source.line}.`;
                 const intro = `${origin}\n\n${selected.title}\n${selected.description}`;
-                const passage =
-                  context && "passage" in context
-                    ? [`Reference passage (context only): ${JSON.stringify(context.passage)}`]
-                    : [];
+                const passage = passageContext
+                  ? [`Reference passage (context only): ${JSON.stringify(passageContext.passage)}`]
+                  : [];
                 const details = formatSuggestionStep(
                   choices,
                   plan?.state === "ready" ? plan.step : undefined,
@@ -786,16 +825,6 @@ export function SuggestionsPane({
                             : "What should you be able to do next?"
                           : "Suggestions"}
             </h1>
-            {location && (
-              <p className="suggestions-pane__hint" title={location.path}>
-                {location.path}
-                {location.kind === "code"
-                  ? `:${location.line}`
-                  : location.kind === "directory"
-                    ? "/"
-                    : ""}
-              </p>
-            )}
             {fromProject && !maintaining && (
               <div
                 className="suggestions-pane__actions suggestions-pane__directions"
@@ -820,6 +849,15 @@ export function SuggestionsPane({
                   </button>
                 )}
               </div>
+            )}
+            {maintaining && (location || messagePassage) && (
+              <button
+                className="button button--secondary"
+                type="button"
+                onClick={() => changeDirection("maintain", source.focus, true)}
+              >
+                Maintain whole project
+              </button>
             )}
             {canFocus && (
               <div className="suggestions-pane__focus">
@@ -885,7 +923,12 @@ export function SuggestionsPane({
                 </button>
               </div>
             ) : null}
-            {(!result || loading) && <p role="status">Getting suggestions…</p>}
+            {(!result || loading) && (
+              <p role="status">
+                Getting {maintaining ? "Maintain" : "Build"} suggestions
+                {focus ? ` for ${focus}` : ""}…
+              </p>
+            )}
             {!loading && result?.state === "none" && (
               <p role="status">
                 {seen.current.length
@@ -1156,10 +1199,19 @@ export function SuggestionsPane({
                         <pre>{context.directoryFiles.join("\n")}</pre>
                       </>
                     ) : null}
+                    {context.referencePassage && (
+                      <>
+                        <p>Selected passage</p>
+                        <pre>{context.referencePassage.passage}</pre>
+                      </>
+                    )}
                     {context.selectedCode && (
                       <>
                         <p>Selected code</p>
                         <pre>{context.selectedCode.anchor.text}</pre>
+                        {context.selectedCode.surroundingSource && (
+                          <pre>{context.selectedCode.surroundingSource.text}</pre>
+                        )}
                       </>
                     )}
                     {context.files.map(({ path, excerpt, source }) => (

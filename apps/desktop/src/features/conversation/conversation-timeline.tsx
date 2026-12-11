@@ -2,7 +2,7 @@ import {
   PLAYTEST_REPAIR_INTRO,
   CLEANUP_BUILD_INTRO,
   suggestionDraftTitle,
-  type MessageSuggestionSource,
+  type ProjectSuggestionSource,
 } from "../../../contracts/code-suggestion";
 import { MessageSuggestionActionContext } from "./message-suggestion-action";
 import {
@@ -47,7 +47,7 @@ interface ConversationTimelineProps {
   readonly transcript: readonly TimelineTranscriptItem[];
   /** A run with nothing in the transcript yet still shows its Working line, not the empty state. */
   readonly running: boolean;
-  readonly onSuggest?: (source: MessageSuggestionSource) => void;
+  readonly onSuggest?: (source: ProjectSuggestionSource) => void;
   readonly isTranscriptLoading: boolean;
   readonly transcriptFailed?: { readonly retrying: boolean } | null;
   readonly onRetryTranscript?: () => void;

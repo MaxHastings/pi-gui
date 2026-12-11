@@ -25,6 +25,7 @@ import {
   type CodeSuggestionPlanRequest,
   type CodeSuggestionRequest,
   type SuggestionBuildStep,
+  type MessageSuggestionSource,
   type ProjectSuggestionSource,
   type SuggestionSource,
   type CodeSuggestionResult,
@@ -1479,8 +1480,15 @@ function expectSuggestionSource(raw: unknown): SuggestionSource {
       input.location === undefined
         ? undefined
         : expectRecord(input.location, "suggestion location");
-    if (!locationInput)
-      return { kind: "project", intent: input.intent, ...(focus ? { focus } : {}) };
+    const passage =
+      input.passage === undefined ? undefined : expectMessageSuggestionSource(input.passage);
+    const project: ProjectSuggestionSource = {
+      kind: "project",
+      intent: input.intent,
+      ...(focus ? { focus } : {}),
+    };
+    if (!locationInput) return { ...project, ...(passage ? { passage } : {}) };
+    if (passage) throw new Error("Choose one suggestion source.");
     const { kind } = locationInput;
     if (kind !== "code" && kind !== "file" && kind !== "directory") {
       throw new Error("Invalid suggestion location.");
@@ -1497,9 +1505,14 @@ function expectSuggestionSource(raw: unknown): SuggestionSource {
             path,
             workspaceId: expectNonEmptyString(locationInput.workspaceId, "workspaceId"),
           };
-    return { kind: "project", intent: input.intent, ...(focus ? { focus } : {}), location };
+    return { ...project, location };
   }
   if (input.kind !== "message") return expectCodeSuggestionSource(input);
+  return expectMessageSuggestionSource(input);
+}
+
+function expectMessageSuggestionSource(raw: unknown): MessageSuggestionSource {
+  const input = expectRecord(raw, "message suggestion source");
   const messageId = expectNonEmptyString(input.messageId, "messageId");
   const { start, end } = input;
   if (

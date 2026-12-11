@@ -4,6 +4,8 @@ import remarkGfm from "remark-gfm";
 import {
   MessageSuggestionActionContext,
   messageSuggestionComponents,
+  PassageWorkflowActions,
+  passagePreview,
 } from "./message-suggestion-action";
 import {
   remarkWorkspaceFileLines,
@@ -81,10 +83,15 @@ export const MessageMarkdown = memo(function MessageMarkdown({
     return openSuggestions && suggestionMessageId
       ? {
           ...base,
-          ...messageSuggestionComponents(suggestionMessageId, openSuggestions, suggestionOffset),
+          ...messageSuggestionComponents(
+            suggestionMessageId,
+            openSuggestions,
+            suggestionOffset,
+            text,
+          ),
         }
       : base;
-  }, [onOpenWorkspaceFileLine, openSuggestions, suggestionMessageId, suggestionOffset]);
+  }, [onOpenWorkspaceFileLine, openSuggestions, suggestionMessageId, suggestionOffset, text]);
   const remarkPlugins = useMemo(
     () =>
       onOpenWorkspaceFileLine
@@ -92,11 +99,31 @@ export const MessageMarkdown = memo(function MessageMarkdown({
         : REMARK_PLUGINS,
     [onOpenWorkspaceFileLine, workspacePath],
   );
-  return (
-    <div className="message__content" data-annotation-root={annotationRoot ? "" : undefined}>
-      <ReactMarkdown components={components} remarkPlugins={remarkPlugins}>
-        {text}
-      </ReactMarkdown>
+  const annotationProps = { "data-annotation-root": annotationRoot ? "" : undefined };
+  const content = (
+    <ReactMarkdown components={components} remarkPlugins={remarkPlugins}>
+      {text}
+    </ReactMarkdown>
+  );
+  return openSuggestions && suggestionMessageId && text.trim() ? (
+    <PassageWorkflowActions
+      tag="div"
+      className="message__content"
+      props={annotationProps}
+      open={openSuggestions}
+      passage={{
+        kind: "message",
+        messageId: suggestionMessageId,
+        start: suggestionOffset,
+        end: suggestionOffset + text.length,
+        preview: passagePreview(text),
+      }}
+    >
+      {content}
+    </PassageWorkflowActions>
+  ) : (
+    <div className="message__content" {...annotationProps}>
+      {content}
     </div>
   );
 });

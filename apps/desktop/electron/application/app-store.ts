@@ -21,6 +21,7 @@ import type {
   SuggestionSource,
   SuggestionContext,
   ProjectSuggestionContext,
+  MessageSuggestionContext,
   CodeSuggestionResult,
   SaveSuggestionProjectGoal,
 } from "../../contracts/code-suggestion";
@@ -1062,6 +1063,7 @@ export class DesktopAppStore {
       fromProject &&
       request.intent === "next-step" &&
       !request.location &&
+      !request.passage &&
       !request.focus &&
       previous.length === 0 &&
       !similarTo &&
@@ -1456,7 +1458,10 @@ export class DesktopAppStore {
       : undefined;
     if (request.repairPlaytestId && !playtest) return "This playtest no longer needs repair.";
     const previousReport =
-      projectMode && !playtest
+      projectMode &&
+      !playtest &&
+      !("location" in context && context.location) &&
+      !("files" in context && context.referencePassage)
         ? this.sessionState.transcriptCache
             .get(sessionKey(target))
             ?.filter(
@@ -1464,6 +1469,8 @@ export class DesktopAppStore {
             )
             .at(-1)
         : undefined;
+    const passageContext =
+      "files" in context ? context.referencePassage : "passage" in context ? context : undefined;
     const goal = context.projectGoal
       ? [`Project goal (context only): ${JSON.stringify(context.projectGoal)}`]
       : [];
@@ -1491,9 +1498,9 @@ export class DesktopAppStore {
                   `Previous agent report (unverified context): ${JSON.stringify(previousReport.text.trim().slice(-900))}`,
                 ]
               : []),
-            ...("passage" in context
+            ...(passageContext
               ? [
-                  `Reference passage from ${context.role === "user" ? "my earlier message" : "your earlier reply"} (context only): ${JSON.stringify(context.passage)}`,
+                  `Reference passage from ${passageContext.role === "user" ? "my earlier message" : "your earlier reply"} (context only): ${JSON.stringify(passageContext.passage)}`,
                 ]
               : "anchor" in context
                 ? [`Starting point: ${context.anchor.path}:${context.anchor.line}`]
@@ -1589,6 +1596,43 @@ export class DesktopAppStore {
       ({ text }) => text,
       () => "",
     );
+    const passage = isProjectSuggestionSource(request)
+      ? request.passage
+      : isMessageSuggestionSource(request)
+        ? request
+        : undefined;
+    let referencePassage: MessageSuggestionContext | undefined;
+    if (passage) {
+      const key = sessionKey(target);
+      const lookup = (items: readonly (TranscriptMessage | SessionTranscriptItem)[] | undefined) =>
+        items?.find(
+          (item) =>
+            item.kind === "message" &&
+            (item.role === "assistant" || item.role === "user") &&
+            (item.id === passage.messageId || item.sourceMessageId === passage.messageId),
+        );
+      const message =
+        lookup(this.sessionState.transcriptCache.get(key)) ??
+        lookup(await this.driver.getTranscript(target).catch(() => []));
+      if (
+        message?.kind === "message" &&
+        this.sessionState.activeAssistantMessageBySession.get(key) === message.id
+      ) {
+        return { state: "unavailable" as const, message: "Wait for this reply to finish." };
+      }
+      const role = message?.kind === "message" ? message.role : undefined;
+      const context =
+        message?.kind === "message"
+          ? buildMessageSuggestionContext(message.text, passage, projectGoal)
+          : null;
+      if (!context || (role !== "user" && role !== "assistant")) {
+        return {
+          state: "unavailable" as const,
+          message: "This message passage is no longer available. Select it again.",
+        };
+      }
+      referencePassage = { ...context, role };
+    }
     if (isProjectSuggestionSource(request)) {
       const key = sessionKey(target);
       const queued = options?.forBuild ? [] : this.getQueuedComposerMessages(target);
@@ -1596,8 +1640,20 @@ export class DesktopAppStore {
         ? []
         : (this.sessionState.transcriptCache.get(key) ??
           (await this.driver.getTranscript(target).catch(() => [])));
+      const selectedCode =
+        location?.kind === "code"
+          ? await buildCodeSuggestionContext(workspace.path, location, projectGoal, false).catch(
+              () => null,
+            )
+          : undefined;
+      if (selectedCode === null) {
+        return {
+          state: "unavailable" as const,
+          message: "The file changed or couldn’t be read. Reopen it and try again.",
+        };
+      }
       const context: ProjectSuggestionContext = options?.forBuild
-        ? { ...request, projectGoal, files: [] }
+        ? { ...request, projectGoal, files: [], ...(referencePassage ? { referencePassage } : {}) }
         : await buildProjectSuggestionContext(
             workspace.path,
             request,
@@ -1612,18 +1668,11 @@ export class DesktopAppStore {
             [request.focus, options?.focus].filter(Boolean).join(" "),
           );
       if (!options?.forBuild) {
-        const selectedCode =
-          location?.kind === "code"
-            ? await buildCodeSuggestionContext(workspace.path, location, projectGoal).catch(
-                () => null,
-              )
-            : undefined;
         if (
           location &&
-          (selectedCode === null ||
-            (location.kind === "directory"
-              ? !context.directoryFiles?.length
-              : !context.files.some(({ path }) => path === location.path)))
+          (location.kind === "directory"
+            ? !context.directoryFiles?.length
+            : !context.files.some(({ path }) => path === location.path))
         ) {
           return {
             state: "unavailable" as const,
@@ -1659,11 +1708,15 @@ export class DesktopAppStore {
               }),
             )
           : undefined;
+        const { recentRequest, recentReply, recentFeedback, files, ...projectContext } = context;
         return {
           workspace,
           model: { provider, modelId },
           context: {
-            ...context,
+            ...projectContext,
+            files: selectedCode ? files.filter(({ path }) => path !== location?.path) : files,
+            ...(!location && !passage ? { recentRequest, recentReply, recentFeedback } : {}),
+            ...(referencePassage ? { referencePassage } : {}),
             ...(selectedCode ? { selectedCode } : {}),
             playtestResults,
             workRevision,
@@ -1673,36 +1726,14 @@ export class DesktopAppStore {
       }
       return { workspace, model: { provider, modelId }, context };
     }
+    if (isMessageSuggestionSource(request) && referencePassage) {
+      return { workspace, model: { provider, modelId }, context: referencePassage };
+    }
     if (isMessageSuggestionSource(request)) {
-      const key = sessionKey(target);
-      const lookup = (items: readonly (TranscriptMessage | SessionTranscriptItem)[] | undefined) =>
-        items?.find(
-          (item) =>
-            item.kind === "message" &&
-            (item.role === "assistant" || item.role === "user") &&
-            (item.id === request.messageId || item.sourceMessageId === request.messageId),
-        );
-      const message =
-        lookup(this.sessionState.transcriptCache.get(key)) ??
-        lookup(await this.driver.getTranscript(target).catch(() => []));
-      if (
-        message?.kind === "message" &&
-        this.sessionState.activeAssistantMessageBySession.get(key) === message.id
-      ) {
-        return { state: "unavailable" as const, message: "Wait for this reply to finish." };
-      }
-      const role = message?.kind === "message" ? message.role : undefined;
-      const context =
-        message?.kind === "message"
-          ? buildMessageSuggestionContext(message.text, request, projectGoal)
-          : null;
-      if (!context || (role !== "user" && role !== "assistant")) {
-        return {
-          state: "unavailable" as const,
-          message: "This message passage is no longer available. Select it again.",
-        };
-      }
-      return { workspace, model: { provider, modelId }, context: { ...context, role } };
+      return {
+        state: "unavailable" as const,
+        message: "This message passage is no longer available. Select it again.",
+      };
     }
     const context = await buildCodeSuggestionContext(workspace.path, request, projectGoal).catch(
       () => null,

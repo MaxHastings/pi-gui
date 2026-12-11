@@ -17,6 +17,7 @@ export interface MessageSuggestionSource {
   readonly start: number;
   readonly end: number;
   readonly includeFollowing?: true;
+  readonly preview?: string;
 }
 
 export const MAINTENANCE_TOPICS = ["Structure", "Reliability", "Performance"] as const;
@@ -26,13 +27,18 @@ export const MAX_SUGGESTION_FOCUS_LENGTH = 80;
 export type SuggestionLocation =
   | (CodeSuggestionRequest & { readonly kind: "code" })
   | { readonly kind: "file" | "directory"; readonly workspaceId: string; readonly path: string };
-export type FileSuggestionIntent = "next-step" | "maintain";
+export const WORKFLOW_ACTIONS = [
+  { intent: "next-step", label: "Build" },
+  { intent: "maintain", label: "Maintain" },
+] as const;
+export type WorkflowIntent = (typeof WORKFLOW_ACTIONS)[number]["intent"];
 
 export interface ProjectSuggestionSource {
   readonly kind: "project";
   readonly intent: "next-step" | "continue" | "pivot" | "investigate" | "cleanup" | "maintain";
   readonly focus?: string;
   readonly location?: SuggestionLocation;
+  readonly passage?: MessageSuggestionSource;
 }
 
 export type SuggestionSource =
@@ -60,6 +66,7 @@ export interface MessageSuggestionContext {
 
 export interface ProjectSuggestionContext extends ProjectSuggestionSource {
   readonly selectedCode?: CodeSuggestionContext;
+  readonly referencePassage?: MessageSuggestionContext;
   readonly directoryFiles?: readonly string[];
   readonly projectGoal?: string;
   readonly recentRequest?: string;

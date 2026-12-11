@@ -15,6 +15,7 @@ import {
   FolderIcon,
   RefreshIcon,
 } from "../../ui/icons";
+import { WORKFLOW_ACTIONS, type WorkflowIntent } from "../../../contracts/code-suggestion";
 import { ancestorDirectoryPaths } from "./file-workbench-state";
 import { buildFileTree, filterWorkspaceFiles, type FileTreeNode } from "./file-tree";
 
@@ -29,7 +30,7 @@ interface FileExplorerProps {
   readonly error: string | null;
   readonly selectedPath: string | null;
   readonly onSelect: (path: string) => void;
-  readonly onMaintain: (path: string, kind: FileTreeNode["kind"]) => void;
+  readonly onSuggest: (path: string, kind: FileTreeNode["kind"], intent: WorkflowIntent) => void;
   readonly onRefresh: () => void;
 }
 
@@ -41,7 +42,7 @@ export function FileExplorer({
   selectedPath,
   onSelect,
   onRefresh,
-  onMaintain,
+  onSuggest,
 }: FileExplorerProps) {
   const [filter, setFilter] = useState("");
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
@@ -60,7 +61,7 @@ export function FileExplorer({
     event.preventDefault();
     const row = event.currentTarget.getBoundingClientRect();
     menu.style.left = `${Math.max(4, Math.min(event.clientX || row.left, window.innerWidth - 152))}px`;
-    menu.style.top = `${Math.max(4, Math.min(event.clientY || row.bottom, window.innerHeight - 50))}px`;
+    menu.style.top = `${Math.max(4, Math.min(event.clientY || row.bottom, window.innerHeight - 90))}px`;
     setMenuTarget({ path, kind });
     if (!menu.matches(":popover-open")) menu.showPopover();
     menu.querySelector("button")?.focus();
@@ -173,17 +174,20 @@ export function FileExplorer({
           ))}
         </div>
       )}
-      <div className="file-explorer__context-menu" popover="auto" ref={menuRef}>
-        <button
-          type="button"
-          className="button button--secondary"
-          onClick={() => {
-            menuRef.current?.hidePopover();
-            if (menuTarget) onMaintain(menuTarget.path, menuTarget.kind);
-          }}
-        >
-          Maintain
-        </button>
+      <div className="workflow-action-menu" popover="auto" ref={menuRef}>
+        {WORKFLOW_ACTIONS.map(({ intent, label }) => (
+          <button
+            key={intent}
+            type="button"
+            className="button button--secondary"
+            onClick={() => {
+              menuRef.current?.hidePopover();
+              if (menuTarget) onSuggest(menuTarget.path, menuTarget.kind, intent);
+            }}
+          >
+            {label}
+          </button>
+        ))}
       </div>
     </section>
   );

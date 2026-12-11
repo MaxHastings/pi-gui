@@ -136,10 +136,10 @@ export function FileWorkbench({
         files={files}
         loading={loading}
         selectedPath={tabs.active}
-        onMaintain={(path, kind) =>
+        onSuggest={(path, kind, intent) =>
           onSuggest({
             kind: "project",
-            intent: "maintain",
+            intent,
             location: { kind, path, workspaceId: workspace.id },
           })
         }

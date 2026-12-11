@@ -1,6 +1,6 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import {
   createNamedThread,
   launchDesktop,
@@ -12,6 +12,12 @@ import {
   waitForTimelineLayout,
 } from "../helpers/electron-app";
 import { startScriptedOpenAiServer } from "../helpers/scripted-openai-server";
+
+function passageChoice(page: Page, label = "Build") {
+  return page
+    .locator("[data-message-workflow-menu]")
+    .getByRole("button", { name: label, exact: true });
+}
 
 test("uses the main pane to suggest and plan while keeping the source visible", async ({}, info) => {
   const small = {
@@ -201,7 +207,12 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     ) {
       return { text: "Checking the selected step.", finishAfter: finishSuggestionDraftAfter };
     }
-    if (typeof content === "string" && content.startsWith('{"kind":"project"')) {
+    if (
+      typeof content === "string" &&
+      content.startsWith('{"kind":"project"') &&
+      !content.includes('"selectedCode"') &&
+      !content.includes('"referencePassage"')
+    ) {
       if (content.includes('"focus":"Structure"')) {
         return { text: JSON.stringify([structureIdea]) };
       }
@@ -246,7 +257,11 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
         ),
       };
     }
-    if (typeof content === "string" && content.startsWith('{"kind":"message"')) {
+    if (
+      typeof content === "string" &&
+      (content.startsWith('{"kind":"message"') ||
+        (content.startsWith('{"kind":"project"') && content.includes('"referencePassage"')))
+    ) {
       return {
         text: JSON.stringify(
           content.includes("previousSuggestions") ? [cameraIdea, alternativeMessage] : [cameraIdea],
@@ -254,7 +269,11 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
       };
     }
     if (typeof content === "string" && content.startsWith('{"context":')) {
-      if (content.includes('"kind":"project"')) {
+      if (
+        content.includes('"kind":"project"') &&
+        !content.includes('"selectedCode"') &&
+        !content.includes('"referencePassage"')
+      ) {
         return {
           text: JSON.stringify(
             content.includes('"smallerThan"')
@@ -282,7 +301,10 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
           ),
         };
       }
-      if (content.includes('"path":"chunk.rs"') || content.includes(otherAnswer)) {
+      if (
+        content.includes('"selectedCode":{"anchor":{"path":"chunk.rs"') ||
+        content.includes(otherAnswer)
+      ) {
         return { text: JSON.stringify({ state: "blocked", prerequisite }) };
       }
       if (content.includes(secondAnswer) || content.includes(small.title)) {
@@ -307,8 +329,8 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
         }),
       };
     }
-    if (typeof content !== "string" || !content.startsWith('{"anchor":')) return { text: "Test" };
-    if (content.includes('"path":"chunk.rs"')) {
+    if (typeof content !== "string" || !content.includes('"selectedCode"')) return { text: "Test" };
+    if (content.includes('"selectedCode":{"anchor":{"path":"chunk.rs"')) {
       return {
         text: JSON.stringify([
           content.includes("pub fn get(") && content.includes("pub fn set(")
@@ -317,7 +339,7 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
         ]),
       };
     }
-    if (content.includes('"path":"main.py"')) {
+    if (content.includes('"selectedCode":{"anchor":{"path":"main.py"')) {
       pythonResponses += 1;
       if (pythonResponses <= 3) return { text: pythonResponses <= 2 ? "invalid response" : "null" };
       return { text: JSON.stringify([small]) };
@@ -439,9 +461,8 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     await page.mouse.move(startX + (buttonX - startX) * progress, crossingY, { steps: 8 });
     await expect(line).toHaveAttribute("data-reference-hover", "");
     await page.mouse.move(buttonX, buttonY, { steps: 8 });
-    await expect(getSuggestion).toBeVisible();
-    await page.getByRole("button", { name: "Suggest from this file" }).click();
-    await expect(suggestions.getByRole("status")).toHaveText("Getting suggestions…");
+    await getSuggestion.click();
+    await expect(suggestions.getByRole("status")).toHaveText("Getting Build suggestions…");
     await expect(composer).toBeVisible();
     await expect(line).toBeInViewport();
     const suggestionsBounds = await suggestions.boundingBox();
@@ -465,11 +486,7 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     expect(request?.messages.at(-1)?.content).not.toContain("Keep this draft.");
     const instructions = request?.messages.find(({ role }) => role === "developer")?.content;
     expect(instructions).toContain("Return only a JSON array");
-    expect(instructions).toContain("Lead each title with what someone can see, do, or verify");
-    expect(instructions).toContain(
-      "Offer only an outcome the developer can try or verify in one focused step",
-    );
-    expect(instructions).toContain("a quick check or reversible adjustment");
+    expect(instructions).toContain("ground every idea in that file or directory");
     expect(request?.toolNames).toEqual([]);
     await expect(ideas.getByText("Recommended", { exact: true })).toHaveCount(1);
     await expect(ideas.locator(".suggestions-pane__choice").first()).toContainText("Recommended");
@@ -537,13 +554,15 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
 
     await hoverPython();
     await line.click({ position: { x: 26, y: 6 } });
-    await page.getByRole("button", { name: "Suggest from this file" }).click();
+    await page.getByRole("button", { name: "Build from this code" }).click();
     const retrySuggestions = suggestions.getByRole("button", { name: "Retry" });
     await expect(suggestions.getByRole("alert")).toContainText(
       "The model returned suggestions the app couldn’t read.",
     );
     await retrySuggestions.click();
-    await expect(suggestions.getByRole("status")).toHaveText("No suggestion for this code.");
+    await expect(suggestions.getByRole("status")).toHaveText(
+      "No next step was supported by the available project context.",
+    );
     await expect(ideas.locator(".suggestions-pane__choice")).toHaveCount(0);
     await retrySuggestions.click();
     await expect(ideas.locator(".suggestions-pane__choice")).toHaveCount(1);
@@ -574,20 +593,22 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     });
 
     const toolbar = page.getByTestId("file-editor").locator(".file-editor__actions");
-    await toolbar.getByRole("button", { name: "Suggest from this file" }).click();
+    await toolbar.getByRole("button", { name: "Build from this code" }).click();
     await expect(ideas.locator(".suggestions-pane__choice")).toHaveCount(1);
     const selectionRequest = server.requests.at(-1)?.messages.at(-1)?.content ?? "";
     expect(selectionRequest).toContain(JSON.stringify(`${pythonCode}\nmode`));
     await suggestions.getByText("Context used", { exact: true }).click();
     const context = suggestions.locator(".suggestions-pane__context");
-    await expect(context.locator("pre").first()).toHaveText(`${pythonCode}\nmode`);
-    await expect(context.locator("pre").last()).toContainText("private_flag");
+    await expect(context.getByText(`${pythonCode}\nmode`, { exact: true })).toBeVisible();
+    await expect(context.getByText(/private_flag/)).toBeVisible();
     await expect(context).toContainText(projectGoal);
     await backToThread.click();
 
     const thirdLine = preview.locator('[data-line="3"]');
     await thirdLine.click();
     await page.keyboard.press(process.platform === "darwin" ? "Meta+Shift+K" : "Control+Shift+K");
+    await expect(card.getByRole("button", { name: "Maintain", exact: true })).toBeVisible();
+    await card.getByRole("button", { name: "Build", exact: true }).click();
     await expect(ideas.locator(".suggestions-pane__choice")).toHaveCount(1);
     const shortcutRequest = server.requests.at(-1)?.messages.at(-1)?.content ?? "";
     expect(shortcutRequest).toContain('"anchor":{"path":"main.py","line":3');
@@ -597,7 +618,7 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     await tree.getByRole("button", { name: "chunk.rs", exact: true }).click();
     const chunkLine = preview.locator('[data-line="3"]');
     await chunkLine.click();
-    await toolbar.getByRole("button", { name: "Suggest from this file" }).click();
+    await toolbar.getByRole("button", { name: "Build from this code" }).click();
     await ideas.getByRole("button", { name: new RegExp(chunkIdea.title) }).click();
     await expect(
       workflow.getByRole("heading", { name: "This step needs a prerequisite" }),
@@ -610,7 +631,7 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     await tree.getByRole("button", { name: "queries.sql", exact: true }).click();
     await line.hover({ position: { x: 26, y: 6 } });
     await line.click({ position: { x: 26, y: 6 } });
-    await page.getByRole("button", { name: "Suggest from this file" }).click();
+    await page.getByRole("button", { name: "Build from this code" }).click();
     await expect(ideas.locator(".suggestions-pane__choice")).toHaveCount(3);
     await page.keyboard.press("3");
     await expect(workflow.getByRole("heading", { name: firstQuestion })).toBeFocused();
@@ -676,7 +697,7 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     expect(keptDraft).toContain(firstAnswer);
     expect(keptDraft).toContain(secondAnswer);
 
-    await toolbar.getByRole("button", { name: "Suggest from this file" }).click();
+    await toolbar.getByRole("button", { name: "Build from this code" }).click();
     await ideas.getByRole("button", { name: new RegExp(big.title) }).click();
     await workflow.getByRole("button", { name: firstAnswer }).click();
     await workflow.getByRole("button", { name: secondAnswer }).click();
@@ -730,8 +751,9 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     await olderPassage.hover();
     await olderPassage
       .locator("xpath=ancestor-or-self::*[contains(@class, 'message-suggestion-passage')][1]")
-      .getByRole("button", { name: "Suggest from this passage" })
+      .getByRole("button", { name: "Build or Maintain this passage" })
       .click();
+    await passageChoice(page).click();
     await expect(ideas.getByRole("button", { name: new RegExp(cameraIdea.title) })).toBeVisible();
     await backToThread.click();
     await expect(composer).toHaveValue(keptDraft);
@@ -761,7 +783,7 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
         messages.some(({ role, content }) => role === "tool" && content.includes(uncommittedText)),
       ),
     ).toBe(true);
-    expect(buildContent).toContain("Starting point: queries.sql:1");
+    expect(buildContent).toContain('Starting point: "queries.sql" at lines 1–1');
     expect(buildContent).toContain(secondAnswer);
     expect(buildContent).toContain(step.verify);
     expect(buildContent).not.toContain("Keep this draft.");
@@ -780,7 +802,7 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     const reply = page.locator(".timeline-item--assistant").filter({ hasText: historyReply });
     const cameraRow = reply.getByRole("listitem").filter({ hasText: "Camera tuning" });
     const cameraText = cameraRow.getByText("Camera tuning", { exact: true });
-    const cameraAction = cameraRow.getByRole("button", { name: "Suggest from this passage" });
+    const cameraAction = cameraRow.getByRole("button", { name: "Build or Maintain this passage" });
     await waitForTimelineLayout(page);
     await expect(cameraAction).toHaveCSS("opacity", "0");
     const requestCount = server.requests.length;
@@ -810,7 +832,9 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     await waitForTimelineLayout(page);
     await cameraText.click();
     await expect(suggestions).toHaveCount(0);
-    await cameraAction.click();
+    await cameraText.click({ button: "right" });
+    await expect(passageChoice(page, "Maintain")).toBeVisible();
+    await passageChoice(page).click();
     await expect(suggestions).toContainText("Agent reply");
     await expect(ideas.getByRole("button", { name: new RegExp(cameraIdea.title) })).toBeVisible();
     const cameraSuggestionRequest = server.requests.at(-1);
@@ -822,7 +846,9 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     expect(cameraRequest).not.toContain("Lighting");
     expect(cameraRequest).not.toContain(historyReply);
     await suggestions.getByText("Context used", { exact: true }).click();
-    await expect(suggestions.locator("pre")).toContainText(cameraPassage);
+    await expect(suggestions.locator("pre").filter({ hasText: "Camera tuning" })).toContainText(
+      cameraPassage,
+    );
     await ideas.getByRole("button", { name: new RegExp(cameraIdea.title) }).click();
     await expect(workflow.getByRole("heading", { name: cameraQuestion })).toBeVisible();
     await workflow.getByRole("button", { name: cameraAnswer }).click();
@@ -840,7 +866,8 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     await expect(page.getByTestId("timeline-working")).toHaveCount(0);
 
     const heading = reply.getByRole("heading", { name: cameraHeading });
-    await heading.getByRole("button", { name: "Suggest from this passage" }).press("Enter");
+    await heading.getByRole("button", { name: "Build or Maintain this passage" }).press("Enter");
+    await passageChoice(page).click();
     await expect(ideas.getByRole("button", { name: new RegExp(cameraIdea.title) })).toBeVisible();
     const headingRequest = server.requests.at(-1)?.messages.at(-1)?.content;
     expect(headingRequest).toContain(headingParagraph);
@@ -854,8 +881,9 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     await ownMessage.hover();
     await ownMessage
       .locator("xpath=ancestor-or-self::*[contains(@class, 'message-suggestion-passage')][1]")
-      .getByRole("button", { name: "Suggest from this passage" })
+      .getByRole("button", { name: "Build or Maintain this passage" })
       .click();
+    await passageChoice(page).click();
     await expect(suggestions).toContainText("Your message");
     await expect(ideas.getByRole("button", { name: new RegExp(cameraIdea.title) })).toBeVisible();
     expect(server.requests.at(-1)?.messages.at(-1)?.content).toContain(historyPrompt);
@@ -976,7 +1004,7 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     expect(focusedRequest).toContain(projectGoal);
     await restarted.screenshot({ path: info.outputPath("more-like-this.png") });
     await projectPane.getByRole("button", { name: "Get more suggestions" }).click();
-    await expect(projectPane.getByRole("status")).toHaveText("Getting suggestions…");
+    await expect(projectPane.getByRole("status")).toHaveText("Getting Build suggestions…");
     await expect.poll(() => holdFirstFreshIdeas).toBe(false);
     await projectPane.getByRole("button", { name: "Previous suggestions" }).click();
     await expect(projectChoices.locator(".suggestions-pane__choice")).toHaveCount(3);
@@ -1016,14 +1044,17 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     await expect(projectChoices.locator(".suggestions-pane__choice")).toHaveCount(3);
     expect(server.requests).toHaveLength(requestCountBeforeReturn);
 
+    await restarted.getByTestId("timeline-pane").evaluate((pane) => pane.scrollTo(0, 0));
     const olderCamera = restarted
       .locator(".timeline-item--assistant")
       .getByText("Camera tuning", { exact: true });
     await waitForTimelineLayout(restarted);
     const olderCameraAction = olderCamera
       .locator("xpath=ancestor-or-self::*[contains(@class, 'message-suggestion-passage')][1]")
-      .getByRole("button", { name: "Suggest from this passage" });
+      .getByRole("button", { name: "Build or Maintain this passage" });
+    await expect(olderCamera).toBeVisible();
     await olderCameraAction.press("Enter");
+    await passageChoice(restarted).click();
     await expect(
       projectChoices.getByRole("button", { name: new RegExp(cameraIdea.title) }),
     ).toBeVisible();
@@ -1165,7 +1196,12 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
       messages.at(-1)?.content?.startsWith("Implement the agreed cleanup only."),
     );
     expect(cleanupBuild?.messages.at(-1)?.content).toContain(cleanupStep.work);
-    expect(cleanupBuild?.messages.at(-1)?.content).toContain("Keep existing behavior.");
+    expect(cleanupBuild?.messages.at(-1)?.content).toContain(
+      "Keep existing behavior and complete the agreed maintenance outcome.",
+    );
+    expect(cleanupBuild?.messages.at(-1)?.content).toContain(
+      "A coherent refactor may span several files.",
+    );
     expect(cleanupBuild?.messages.at(-1)?.content).not.toContain("put it in a focused module");
     expect(cleanupBuild?.messages.filter(({ role }) => role === "user")).toHaveLength(1);
     const activeCleanup = restarted.getByRole("button", {
@@ -1272,7 +1308,15 @@ test("scopes Maintain and Build to folders, files and selected code", async ({},
     const maintainFile = page
       .getByTestId("file-explorer")
       .getByRole("button", { name: "Maintain", exact: true });
-    await expect(maintainFile).toBeFocused();
+    const buildFile = page
+      .getByTestId("file-explorer")
+      .getByRole("button", { name: "Build", exact: true });
+    await expect(buildFile).toBeFocused();
+    await expect(maintainFile).toBeVisible();
+    await buildFile.click();
+    expect(await expectScopedIdeas("next-step")).toContain(`"directoryFiles":["${filepath}"]`);
+    await close();
+    await folder.click({ button: "right" });
     await maintainFile.click();
     expect(await expectScopedIdeas("maintain")).toContain(`"directoryFiles":["${filepath}"]`);
     await expect(pane.getByText(`${foldername}/`, { exact: true })).toBeVisible();
@@ -1285,11 +1329,16 @@ test("scopes Maintain and Build to folders, files and selected code", async ({},
     await expect(maintainFile).toBeHidden();
     expect(server.requests).toHaveLength(requestCount);
     await file.click({ button: "right" });
+    await expect(buildFile).toBeVisible();
     await maintainFile.click();
     await expect(pane.getByRole("heading", { name: "What needs attention?" })).toBeVisible();
     await expect(pane.getByText(filepath, { exact: true })).toBeVisible();
     await expectScopedIdeas("maintain");
     await pane.getByRole("button", { name: "Structure", exact: true }).click();
+    expect(await expectScopedIdeas("maintain")).toContain('"focus":"Structure"');
+    await close();
+    await page.getByRole("button", { name: "Maintain", exact: true }).click();
+    await expect(pane.getByText(filepath, { exact: true })).toBeVisible();
     expect(await expectScopedIdeas("maintain")).toContain('"focus":"Structure"');
     await close();
 

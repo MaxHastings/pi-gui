@@ -7,9 +7,10 @@ import {
   type RustReference,
   type RustReferenceResult,
 } from "../../../contracts/rust-references";
-import type {
-  CodeSuggestionRequest,
-  FileSuggestionIntent,
+import {
+  WORKFLOW_ACTIONS,
+  type CodeSuggestionRequest,
+  type WorkflowIntent,
 } from "../../../contracts/code-suggestion";
 import { HighlightedLine } from "../../ui/highlighted-line";
 import { extensionToLanguage } from "../../ui/syntax-highlight";
@@ -180,11 +181,17 @@ export function useCodeHover(path: string, content: string, findReferences: Find
   function onSelection() {
     const source = sourceRef.current;
     const selected = source && readSelectedCode(source, lines);
-    const editor = source?.closest(".file-editor__body");
     const row = selected && source?.querySelector<HTMLElement>(`[data-line="${selected.line}"]`);
-    if (!selected || !editor || !row) return;
+    if (!selected || !row) return;
+    showActions(selected, row);
+  }
+
+  function showActions(symbol: CodeHoverTarget, row: HTMLElement) {
+    const source = sourceRef.current;
+    const editor = source?.closest(".file-editor__body");
+    if (!editor) return;
     cancelLeave();
-    const next = placeCodeCard(source, editor, row, selected);
+    const next = placeCodeCard(source, editor, row, symbol);
     if (next) {
       setHover(next);
       setResponse({ target: next });
@@ -206,6 +213,7 @@ export function useCodeHover(path: string, content: string, findReferences: Find
     cancelLeave,
     onPointerMove,
     onSelection,
+    showActions,
     onFocus,
   };
 }
@@ -274,7 +282,7 @@ export function CodeHoverCard({
   readonly lines: readonly string[];
   readonly onSuggest: (
     source: Omit<CodeSuggestionRequest, "workspaceId">,
-    intent: FileSuggestionIntent,
+    intent: WorkflowIntent,
   ) => void;
 }) {
   const popup = hover.popup;
@@ -329,12 +337,7 @@ export function CodeHoverCard({
         </code>
       </header>
       <div className="file-reference-card__actions">
-        {(
-          [
-            ["next-step", "Build"],
-            ["maintain", "Maintain"],
-          ] as const
-        ).map(([intent, label]) => (
+        {WORKFLOW_ACTIONS.map(({ intent, label }) => (
           <button
             key={intent}
             type="button"

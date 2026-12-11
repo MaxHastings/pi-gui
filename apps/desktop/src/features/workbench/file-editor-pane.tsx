@@ -1,6 +1,7 @@
-import type {
-  CodeSuggestionRequest,
-  FileSuggestionIntent,
+import {
+  WORKFLOW_ACTIONS,
+  type CodeSuggestionRequest,
+  type WorkflowIntent,
 } from "../../../contracts/code-suggestion";
 import {
   useCallback,
@@ -14,14 +15,13 @@ import {
 } from "react";
 import type { WorkspaceRecord, WorktreeRecord } from "../../../contracts/desktop-state";
 import {
-  formatShortcut,
   platformShortcutModifier,
   type PiDesktopApi,
   type WorkspaceFilePreview,
 } from "../../../contracts/ipc";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { CheckIcon, CloseIcon, CopyIcon, SparkIcon, WorktreeIcon } from "../../ui/icons";
+import { CheckIcon, CloseIcon, CopyIcon, WorktreeIcon } from "../../ui/icons";
 import { useCopyText } from "../../ui/use-copy-text";
 import type { FindRustReferences, RustReference } from "../../../contracts/rust-references";
 import { CodeHoverCard, suggestionSource, useCodeHover, type CodeHoverTarget } from "./code-hover";
@@ -46,7 +46,7 @@ interface FileEditorPaneProps {
   readonly onRevealDirectory: (path: string) => void;
   readonly onSuggest: (
     source: Omit<CodeSuggestionRequest, "workspaceId">,
-    intent?: FileSuggestionIntent,
+    intent: WorkflowIntent,
   ) => void;
   readonly onOpenReference: (reference: RustReference) => void;
 }
@@ -140,7 +140,7 @@ export function FileEditorPane({
   }, [activePath, api, workspace.id]);
 
   const showSource = !markdown || sourceMode;
-  const requestSuggestion = useRef<() => void>(null);
+  const requestSuggestion = useRef<(intent?: WorkflowIntent) => void>(null);
   const canSuggest = Boolean(
     showSource &&
     activePath &&
@@ -150,7 +150,6 @@ export function FileEditorPane({
     !viewerLoading &&
     !viewerError,
   );
-  const suggestionShortcut = formatShortcut(api.platform, "K", { shift: true });
 
   return (
     <section
@@ -230,22 +229,23 @@ export function FileEditorPane({
                 View source
               </button>
             ) : null}
-            {showSource ? (
-              <button
-                className="icon-button file-editor__suggestion-button"
-                type="button"
-                aria-label="Suggest from this file"
-                aria-keyshortcuts={api.platform === "darwin" ? "Meta+Shift+K" : "Control+Shift+K"}
-                title={`Suggest from this file (${suggestionShortcut})`}
-                disabled={!canSuggest}
-                onMouseDown={(event) => {
-                  if (event.button === 0) event.preventDefault();
-                }}
-                onClick={() => requestSuggestion.current?.()}
-              >
-                <SparkIcon />
-              </button>
-            ) : null}
+            {showSource &&
+              WORKFLOW_ACTIONS.map(({ intent, label }) => (
+                <button
+                  key={intent}
+                  className="file-workbench__mode"
+                  type="button"
+                  aria-label={`${label} from this code`}
+                  title={`${label} from this code`}
+                  disabled={!canSuggest}
+                  onMouseDown={(event) => {
+                    if (event.button === 0) event.preventDefault();
+                  }}
+                  onClick={() => requestSuggestion.current?.(intent)}
+                >
+                  {label}
+                </button>
+              ))}
             <FileCopyButton
               key={activePath}
               preview={
@@ -373,10 +373,10 @@ function renderEditorBody({
   readonly preview: WorkspaceFilePreview | null;
   readonly showSource: boolean;
   readonly findReferences: FindRustReferences;
-  readonly requestSuggestion: Ref<() => void>;
+  readonly requestSuggestion: Ref<(intent?: WorkflowIntent) => void>;
   readonly onSuggest: (
     source: Omit<CodeSuggestionRequest, "workspaceId">,
-    intent?: FileSuggestionIntent,
+    intent: WorkflowIntent,
   ) => void;
   readonly onOpenReference: (reference: RustReference) => void;
   readonly showFilePreviewMenu: (
@@ -454,10 +454,10 @@ function SourceView({
   readonly content: string;
   readonly lineMark: FileLineMark | null;
   readonly findReferences: FindRustReferences;
-  readonly requestSuggestion: Ref<() => void>;
+  readonly requestSuggestion: Ref<(intent?: WorkflowIntent) => void>;
   readonly onSuggest: (
     source: Omit<CodeSuggestionRequest, "workspaceId">,
-    intent?: FileSuggestionIntent,
+    intent: WorkflowIntent,
   ) => void;
   readonly onOpenReference: (reference: RustReference) => void;
   readonly showFilePreviewMenu: (
@@ -514,7 +514,7 @@ function SourceView({
   const firstMarkedRef = useRef<HTMLDivElement | null>(null);
   const activeLine = useRef<number | undefined>(undefined);
 
-  useImperativeHandle(requestSuggestion, () => () => {
+  useImperativeHandle(requestSuggestion, () => (intent) => {
     const source = hover.sourceRef.current;
     if (!source) return;
 
@@ -532,8 +532,16 @@ function SourceView({
         line: currentLine,
         endLine: currentLine,
       };
-    hover.dismiss();
-    onSuggest(suggestionSource(path, lines, target));
+    if (intent) {
+      hover.dismiss();
+      onSuggest(suggestionSource(path, lines, target), intent);
+      return;
+    }
+    const row = source.querySelector<HTMLElement>(`[data-line="${currentLine}"]`);
+    if (row) {
+      hover.showActions(target, row);
+      window.requestAnimationFrame(() => hover.cardRef.current?.querySelector("button")?.focus());
+    }
   });
   useEffect(() => {
     const line = firstMarkedRef.current;
