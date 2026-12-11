@@ -11,6 +11,7 @@ import {
 import { useTranslation, type MessageKey } from "../../i18n";
 
 const ACTION_LABELS: Record<SuggestionPromptAction, MessageKey> = {
+  "refine-direction": "settings.prompts.refineDirection",
   "next-step": "settings.prompts.build",
   maintain: "settings.prompts.maintain",
   another: "settings.prompts.another",
@@ -73,17 +74,19 @@ export function SettingsPromptsSection({
     SUGGESTION_PROMPT_ACTIONS.some((key) => draft[key].trim() !== prompts[key]);
   const startsFresh = action === "prepare" || (action !== "another" && !draft.keepPriorContext);
   const preview =
-    action === "prepare"
-      ? assembleSuggestionCleanupMessage(EXAMPLE_TASK, draft.prepare)
-      : assembleSuggestionMessage(
-          draft[action],
-          isDiscovery && withDirection ? "Make it easy to reopen a working file." : "",
-          isDiscovery
-            ? EXAMPLES[scenario]?.context
-            : action === "start"
-              ? [{ kind: "task", text: EXAMPLE_TASK }]
-              : undefined,
-        );
+    action === "refine-direction"
+      ? `${draft[action].trim()}\n\n${t("settings.prompts.example.directionDraft")}`
+      : action === "prepare"
+        ? assembleSuggestionCleanupMessage(EXAMPLE_TASK, draft.prepare)
+        : assembleSuggestionMessage(
+            draft[action],
+            isDiscovery && withDirection ? "Make it easy to reopen a working file." : "",
+            isDiscovery
+              ? EXAMPLES[scenario]?.context
+              : action === "start"
+                ? [{ kind: "task", text: EXAMPLE_TASK }]
+                : undefined,
+          );
 
   const update = (text: string) => {
     setEdits((current) => ({ ...current, [action]: text }));
@@ -184,9 +187,11 @@ export function SettingsPromptsSection({
           <h2 className="settings-row__title">{t("settings.prompts.preview")}</h2>
           <p className="settings-row__description">
             {t(
-              startsFresh
-                ? "settings.prompts.freshPreviewDescription"
-                : "settings.prompts.previewDescription",
+              action === "refine-direction"
+                ? "settings.prompts.refineDirectionPreview"
+                : startsFresh
+                  ? "settings.prompts.freshPreviewDescription"
+                  : "settings.prompts.previewDescription",
             )}
           </p>
           {action === "prepare" && (

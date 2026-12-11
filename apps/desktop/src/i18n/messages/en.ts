@@ -152,7 +152,12 @@ export const en = {
   "settings.nav.providers": "Providers",
   "settings.nav.models": "Models",
   "settings.nav.prompts": "Prompts",
-  "settings.section.prompts.description": "Customize suggestion, cleanup, and task prompts.",
+  "settings.section.prompts.description":
+    "Customize project direction, suggestion, and task prompts.",
+  "settings.prompts.refineDirection": "Refine project direction",
+  "settings.prompts.refineDirectionPreview":
+    "The model receives this instruction and the draft from the project direction dialog. The preview uses an example draft.",
+  "settings.prompts.example.directionDraft": "make it easier to get back to the file i was editing",
   "settings.prompts.build": "Build",
   "settings.prompts.maintain": "Maintain",
   "settings.prompts.another": "Give me another",

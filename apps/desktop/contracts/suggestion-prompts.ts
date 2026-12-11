@@ -1,4 +1,6 @@
 export const DEFAULT_SUGGESTION_PROMPTS = {
+  "refine-direction":
+    "Clarify this project direction in no more than a few sentences. Preserve its intent.",
   "next-step":
     "Given the current project direction and recent work, find one useful capability to add next.",
   maintain:
@@ -17,6 +19,7 @@ export const DEFAULT_SUGGESTION_PROMPT_SETTINGS: SuggestionPromptSettings = {
   keepPriorContext: false,
 };
 export const SUGGESTION_PROMPT_ACTIONS = [
+  "refine-direction",
   "next-step",
   "maintain",
   "another",
@@ -47,6 +50,9 @@ export function parseSuggestionPrompts(value: unknown): SuggestionPromptSettings
     return text.trim();
   };
   return {
+    "refine-direction": Object.hasOwn(record, "refine-direction")
+      ? read("refine-direction")
+      : DEFAULT_SUGGESTION_PROMPTS["refine-direction"],
     "next-step": read("next-step"),
     maintain: read("maintain"),
     another: read("another"),

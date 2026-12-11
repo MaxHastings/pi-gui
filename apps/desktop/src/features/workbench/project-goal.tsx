@@ -5,7 +5,7 @@ import {
   type SuggestionProjectGoal,
 } from "../../../contracts/code-suggestion";
 import type { PiDesktopApi } from "../../../contracts/ipc";
-import { ChevronDownIcon, PencilIcon } from "../../ui/icons";
+import { ChevronDownIcon, PencilIcon, SparkIcon } from "../../ui/icons";
 import { trapDialogFocus } from "../../ui/dialog-focus";
 
 export const suggestionGoalChanges = new EventTarget();
@@ -90,6 +90,7 @@ function useSuggestionProjectGoal(api: PiDesktopApi, workspaceId: string) {
         canSave={Boolean(goal) && draft.trim() !== goal?.text}
         onChange={setDraft}
         onClose={() => setEditorOpen(false)}
+        onRefine={(text) => api.refineSuggestionProjectGoal({ workspaceId, text })}
         onSave={save}
       />
     ) : null,
@@ -151,6 +152,7 @@ function ProjectGoalDialog({
   canSave,
   onChange,
   onClose,
+  onRefine,
   onSave,
 }: {
   readonly draft: string;
@@ -159,16 +161,61 @@ function ProjectGoalDialog({
   readonly canSave: boolean;
   readonly onChange: (text: string) => void;
   readonly onClose: () => void;
+  readonly onRefine: (text: string) => Promise<string>;
   readonly onSave: () => void;
 }) {
   const titleId = useId();
   const descriptionId = useId();
   const dialog = useRef<HTMLFormElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
+  const pendingRefinement = useRef<Promise<string> | undefined>(undefined);
+  const [refining, setRefining] = useState(false);
+  const [previousDraft, setPreviousDraft] = useState<string>();
+  const [refinementError, setRefinementError] = useState("");
 
   useEffect(() => {
     if (!busy) input.current?.focus();
   }, [busy]);
+
+  useEffect(
+    () => () => {
+      pendingRefinement.current = undefined;
+    },
+    [],
+  );
+
+  function refine() {
+    if (busy || pendingRefinement.current || !draft.trim()) return;
+    setRefining(true);
+    setRefinementError("");
+    const request = Promise.resolve().then(() => onRefine(draft));
+    pendingRefinement.current = request;
+    request
+      .then((revised) => {
+        if (pendingRefinement.current !== request || revised === draft) return;
+        setPreviousDraft(draft);
+        onChange(revised);
+      })
+      .catch((failure: unknown) => {
+        if (pendingRefinement.current !== request) return;
+        setRefinementError(
+          failure instanceof Error
+            ? failure.message.replace(/^Error invoking remote method '[^']+': Error: /, "")
+            : "Couldn’t refine the project direction.",
+        );
+      })
+      .finally(() => {
+        if (pendingRefinement.current !== request) return;
+        pendingRefinement.current = undefined;
+        setRefining(false);
+        input.current?.focus();
+      });
+  }
+
+  function close() {
+    pendingRefinement.current = undefined;
+    onClose();
+  }
 
   return createPortal(
     <div className="extension-dialog-backdrop">
@@ -181,51 +228,84 @@ function ProjectGoalDialog({
         ref={dialog}
         onSubmit={(event) => {
           event.preventDefault();
-          if (canSave && !busy) onSave();
+          if (canSave && !busy && !refining) onSave();
         }}
         onKeyDown={(event) => {
           if (event.key === "Escape" && !busy) {
             event.preventDefault();
             event.stopPropagation();
-            onClose();
+            close();
           }
           if (event.key === "Tab") trapDialogFocus(event, dialog.current);
         }}
       >
-        <h2 className="extension-dialog__title" id={titleId}>
-          Project direction
-        </h2>
-        <p className="extension-dialog__body" id={descriptionId}>
-          Build and Maintain use this direction. Keep it to one or two sentences. Pi GUI saves it
-          for this project and its worktrees.
-        </p>
+        <header className="project-goal-dialog__header">
+          <h2 className="extension-dialog__title" id={titleId}>
+            Project direction
+          </h2>
+          <p className="extension-dialog__body" id={descriptionId}>
+            Guides Build and Maintain across this project and its worktrees.
+          </p>
+        </header>
         <textarea
           aria-label="Project direction"
-          className="settings-search project-goal-dialog__input"
+          className="extension-dialog__editor project-goal-dialog__input"
           placeholder="What should this project become?"
           maxLength={MAX_PROJECT_GOAL_LENGTH}
           value={draft}
           disabled={busy}
-          onChange={(event) => onChange(event.target.value)}
+          readOnly={refining}
+          onChange={(event) => {
+            setPreviousDraft(undefined);
+            setRefinementError("");
+            onChange(event.target.value);
+          }}
           ref={input}
         />
-        {error ? (
+        {refinementError || error ? (
           <p className="settings-warning" role="alert">
-            {error}
+            {refinementError || error}
           </p>
         ) : null}
         <div className="extension-dialog__actions">
-          <button
-            className="button button--secondary"
-            type="button"
-            disabled={busy}
-            onClick={onClose}
-          >
-            Cancel
-          </button>
-          <button className="button" type="submit" disabled={busy || !canSave}>
-            Save goal
-          </button>
+          <div className="project-goal-dialog__controls project-goal-dialog__refinement">
+            <button
+              className="button button--ghost"
+              type="button"
+              disabled={busy || refining || !draft.trim()}
+              onClick={refine}
+            >
+              <SparkIcon />
+              {refining ? "Refining…" : "Refine direction"}
+            </button>
+            {previousDraft !== undefined && (
+              <button
+                className="button"
+                type="button"
+                disabled={busy || refining}
+                onClick={() => {
+                  onChange(previousDraft);
+                  setPreviousDraft(undefined);
+                  setRefinementError("");
+                  input.current?.focus();
+                }}
+              >
+                Undo
+              </button>
+            )}
+          </div>
+          <div className="project-goal-dialog__controls project-goal-dialog__save">
+            <button className="button" type="button" disabled={busy} onClick={close}>
+              Cancel
+            </button>
+            <button
+              className="button button--primary"
+              type="submit"
+              disabled={busy || refining || !canSave}
+            >
+              Save goal
+            </button>
+          </div>
         </div>
       </form>
     </div>,

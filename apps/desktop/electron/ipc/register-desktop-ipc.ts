@@ -108,6 +108,7 @@ type WorkspaceOwner = Pick<
   | "sendSuggestion"
   | "getSuggestionProjectGoal"
   | "saveSuggestionProjectGoal"
+  | "refineSuggestionProjectGoal"
 >;
 
 type ConversationOwner = Pick<
@@ -1209,6 +1210,20 @@ function registerWorkspaceFileIpc(
         goalWorkspaceForSender(contents, input.workspaceId),
         input,
       );
+    },
+  );
+  mainFrameHandler(windows)(
+    desktopIpc.refineSuggestionProjectGoal,
+    (raw) => {
+      const input = expectRecord(raw, "project direction draft");
+      const text = expectNonEmptyString(input.text, "text");
+      if (text.length > MAX_PROJECT_GOAL_LENGTH) throw new Error("Invalid project direction.");
+      return { workspaceId: expectNonEmptyString(input.workspaceId, "workspaceId"), text };
+    },
+    ({ workspaceId, text }, { contents }) => {
+      const target = windows.targetForSender(contents);
+      if (!target) throw new Error("Open a project to refine its direction.");
+      return workspace.refineSuggestionProjectGoal(target, workspaceId, text);
     },
   );
   mainFrameHandler(windows)(

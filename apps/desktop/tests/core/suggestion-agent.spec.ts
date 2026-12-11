@@ -81,6 +81,97 @@ function expectFreshRequest(request: ScriptedChatRequest, text: string) {
   ]);
 }
 
+test("project direction refinement uses the saved prompt and stays a draft until saved", async ({}, info) => {
+  const rough = "make reopen show the most recent file";
+  const defaultInstruction =
+    "Clarify this project direction in no more than a few sentences. Preserve its intent.";
+  const customInstruction = "Rewrite my direction as a single clear sentence.";
+  const refined = "Reopen the last edited file when the editor starts.";
+  const finishFirst = deferred();
+  let refinementCount = 0;
+  const { server, launch } = await setup((request) => {
+    if (requestText(request) === "oversized draft") return { text: "x".repeat(401) };
+    refinementCount += 1;
+    return { text: refined, finishAfter: refinementCount === 1 ? finishFirst.promise : undefined };
+  });
+  let app = await launch();
+  try {
+    let page = await app.firstWindow();
+    await createNamedThread(page, "Refine direction");
+    const dialog = () => page.getByRole("dialog", { name: "Project direction" });
+    const editor = () => dialog().getByRole("textbox", { name: "Project direction" });
+    const saveGoal = () => dialog().getByRole("button", { name: "Save goal" });
+    const refine = () => dialog().getByRole("button", { name: "Refine direction" });
+    await page.getByRole("button", { name: "Set project direction" }).click();
+    await expect(refine()).toBeDisabled();
+    await editor().fill(rough);
+    await refine().click();
+    await expect(dialog().getByRole("button", { name: "Refining…" })).toBeDisabled();
+    await expect(saveGoal()).toBeDisabled();
+    await expect(editor()).toHaveValue(rough);
+    await expect.poll(() => server.requests.length).toBe(1);
+    expect(server.requests[0]?.messages).toEqual([
+      { role: "system", content: defaultInstruction },
+      { role: "user", content: rough },
+    ]);
+    expect(server.requests[0]?.toolNames).toEqual([]);
+    finishFirst.open();
+    await expect(editor()).toHaveValue(refined);
+    await page.screenshot({ path: info.outputPath("refined-direction-draft.png") });
+    await dialog().getByRole("button", { name: "Undo" }).click();
+    await expect(editor()).toHaveValue(rough);
+    await dialog().getByRole("button", { name: "Cancel" }).click();
+    await expect(page.getByRole("button", { name: "Set project direction" })).toBeVisible();
+
+    await openPrompts(page);
+    await page
+      .getByLabel("Action", { exact: true })
+      .selectOption({ label: "Refine project direction" });
+    const promptEditor = page.getByRole("textbox", { name: "Refine project direction prompt" });
+    await expect(promptEditor).toHaveValue(defaultInstruction);
+    await promptEditor.fill(customInstruction);
+    await page.getByRole("button", { name: "Reset to default" }).click();
+    await expect(promptEditor).toHaveValue(defaultInstruction);
+    await promptEditor.fill(customInstruction);
+    await expect(page.getByTestId("suggestion-message-preview")).toHaveText(
+      `${customInstruction} make it easier to get back to the file i was editing`,
+    );
+    const saveSettings = page.getByRole("button", { name: "Save prompts" });
+    await saveSettings.click();
+    await expect(saveSettings).toBeDisabled();
+    await app.close();
+
+    app = await launch();
+    page = await app.firstWindow();
+    await createNamedThread(page, "Check saved refinement");
+    await page.getByRole("button", { name: "Set project direction" }).click();
+    await editor().fill("oversized draft");
+    await refine().click();
+    await expect(dialog().getByRole("alert")).toHaveText(
+      "The revised direction exceeded 400 characters.",
+    );
+    await expect(editor()).toHaveValue("oversized draft");
+    await editor().fill(rough);
+    await refine().click();
+    await expect(editor()).toHaveValue(refined);
+    expect(server.requests.at(-1)?.messages).toEqual([
+      { role: "system", content: customInstruction },
+      { role: "user", content: rough },
+    ]);
+    await expect(page.getByRole("button", { name: "Set project direction" })).toBeVisible();
+    await saveGoal().click();
+    await expect(dialog()).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Edit project direction" })).toContainText(
+      refined,
+    );
+    await expect(page.locator(".timeline-item--user, .timeline-item--assistant")).toHaveCount(0);
+  } finally {
+    finishFirst.open();
+    await app.close();
+    await server.close();
+  }
+});
+
 test("Build and Maintain use visible, read-only conversation turns and send inline follow-ups", async ({}, testInfo) => {
   const finishBuild = deferred();
   const finishCleanup = deferred();

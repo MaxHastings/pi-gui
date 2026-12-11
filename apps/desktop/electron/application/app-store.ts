@@ -4,7 +4,10 @@ import {
   parseSuggestionPrompts,
   type SuggestionContext,
 } from "../../contracts/suggestion-prompts";
-import type { SaveSuggestionProjectGoal } from "../../contracts/code-suggestion";
+import {
+  MAX_PROJECT_GOAL_LENGTH,
+  type SaveSuggestionProjectGoal,
+} from "../../contracts/code-suggestion";
 import {
   readSuggestionProjectGoal,
   saveSuggestionProjectGoal,
@@ -957,6 +960,40 @@ export class DesktopAppStore {
       input.text,
       input.revision,
     );
+  }
+
+  async refineSuggestionProjectGoal(
+    target: SessionRef,
+    workspaceId: string,
+    text: string,
+  ): Promise<string> {
+    this.suggestionProjectPath(target.workspaceId, workspaceId);
+    const workspace = this.workspaceRefFromState(target.workspaceId);
+    const thread = this.findSessionRecord(target);
+    if (!workspace || !thread) throw new Error("Open a project thread to refine its direction.");
+
+    let { provider, modelId } = thread.config ?? {};
+    if (!provider || !modelId) {
+      const defaults = await this.loadEffectiveModelSettingsForWorkspace(target.workspaceId);
+      provider = defaults?.defaultProvider;
+      modelId = defaults?.defaultModelId;
+    }
+    if (!provider || !modelId) throw new Error("Choose a model to refine the project direction.");
+    const signal = AbortSignal.timeout(45_000);
+    const refined = (
+      await this.driver.runtimeSupervisor.completeText(workspace, {
+        text,
+        systemPrompt: this.state.suggestionPrompts["refine-direction"],
+        model: { provider, modelId },
+        signal,
+      })
+    ).trim();
+    if (signal.aborted) throw new Error("Refining the project direction timed out.");
+    if (!refined) throw new Error("The model returned no revised direction.");
+    if (refined.length > MAX_PROJECT_GOAL_LENGTH) {
+      throw new Error(`The revised direction exceeded ${MAX_PROJECT_GOAL_LENGTH} characters.`);
+    }
+    return refined;
   }
 
   private suggestionProjectPath(viewWorkspaceId: string, workspaceId: string): string {

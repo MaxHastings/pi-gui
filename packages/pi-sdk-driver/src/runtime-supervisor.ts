@@ -28,7 +28,7 @@ import type {
   RuntimeSourceInfo,
   RuntimeSnapshot,
 } from "@pi-gui/session-driver/runtime-types";
-import type { WorkspaceRef } from "@pi-gui/session-driver";
+import type { SessionModelSelection, WorkspaceRef } from "@pi-gui/session-driver";
 import { createRuntimeDependencies } from "./runtime-deps.js";
 import {
   createSettingsManagerWithoutNpmPackages,
@@ -146,6 +146,31 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
   async getRuntimeSnapshot(workspace: WorkspaceRef): Promise<RuntimeSnapshot> {
     const context = await this.ensureContext(workspace);
     return this.buildSnapshot(context);
+  }
+
+  async completeText(
+    workspace: WorkspaceRef,
+    options: {
+      readonly model: SessionModelSelection;
+      readonly systemPrompt: string;
+      readonly text: string;
+      readonly signal: AbortSignal;
+    },
+  ): Promise<string> {
+    const { modelRuntime } = await this.ensureContext(workspace);
+    const model = modelRuntime.getModel(options.model.provider, options.model.modelId);
+    if (!model) throw new Error("The selected model is unavailable.");
+    const reply = await modelRuntime.completeSimple(
+      model,
+      {
+        systemPrompt: options.systemPrompt,
+        messages: [{ role: "user", content: options.text, timestamp: Date.now() }],
+      },
+      { signal: options.signal },
+    );
+    return reply.stopReason === "stop"
+      ? reply.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n\n")
+      : "";
   }
 
   async refreshRuntime(workspace: WorkspaceRef): Promise<RuntimeSnapshot> {
