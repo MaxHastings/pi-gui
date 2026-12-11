@@ -18,6 +18,7 @@ export async function buildProjectSuggestionContext(
   isRunning = false,
   queued: readonly string[] = [],
   lastRunOutcome?: SessionRunOutcome,
+  focus?: string,
 ): Promise<ProjectSuggestionContext> {
   const userRequests = messages.filter((message) => message.role === "user" && message.text.trim());
   const requestIndex = isRunning ? activeRequestIndex(messages) : -1;
@@ -52,14 +53,14 @@ export async function buildProjectSuggestionContext(
         ),
     )
     .at(-1);
-  const evidence = await readProjectCheckoutEvidence(workspacePath);
+  const evidence = await readProjectCheckoutEvidence(workspacePath, focus);
   return {
     ...source,
     ...(projectGoal ? { projectGoal } : {}),
-    ...(recentRequest ? { recentRequest: excerpt(recentRequest.text, 700) } : {}),
-    ...(recentReply ? { recentReply: excerpt(recentReply.text, 1_400) } : {}),
+    ...(recentRequest ? { recentRequest: excerpt(recentRequest.text, 450) } : {}),
+    ...(recentReply ? { recentReply: excerpt(recentReply.text, 800) } : {}),
     ...(recentFeedback && recentFeedback !== recentRequest && recentFeedback !== inProgressRequest
-      ? { recentFeedback: excerpt(recentFeedback.text, 500) }
+      ? { recentFeedback: excerpt(recentFeedback.text, 350) }
       : {}),
     ...(!isRunning && lastRunOutcome ? { lastRunOutcome } : {}),
     ...(inProgressRequest ? { inProgressRequest: excerpt(inProgressRequest.text, 700) } : {}),

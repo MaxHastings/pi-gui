@@ -73,6 +73,7 @@ test("working checkout evidence includes staged and unstaged content, untracked 
   await writeFile(album, sourceLines.join("\n"));
   await unlink(join(src, "removed.ts"));
   await writeFile(join(src, "preview.ts"), "export const preview = 'opens selected photo';");
+  await writeFile(join(src, "samples.ts"), "export const samples = 'sample photos';");
   await writeFile(join(src, "ignored.ts"), "export const ignored = true;");
 
   const context = await buildProjectSuggestionContext(
@@ -133,13 +134,26 @@ test("working checkout evidence includes staged and unstaged content, untracked 
         source: "working-tree",
         excerpt: expect.stringContaining("opens selected photo"),
       },
-      {
-        path: "README.md",
-        source: "documentation",
-        excerpt: expect.stringContaining("placeholder"),
-      },
     ]),
   );
+  expect(context.files.some(({ path }) => path === "README.md")).toBe(false);
+  expect(context.files.some(({ path }) => path === "src/samples.ts")).toBe(false);
+  const focused = await buildProjectSuggestionContext(
+    workspace,
+    { kind: "project", intent: "next-step" },
+    "Build a photo library.",
+    [],
+    undefined,
+    false,
+    [],
+    undefined,
+    "Use src/samples.ts to open a sample photo.",
+  );
+  expect(focused.files).toContainEqual({
+    path: "src/samples.ts",
+    source: "working-tree",
+    excerpt: "export const samples = 'sample photos';",
+  });
   expect(JSON.stringify(context)).not.toContain("staged placeholder");
   expect(JSON.stringify(context)).not.toContain("ignored.ts");
 });

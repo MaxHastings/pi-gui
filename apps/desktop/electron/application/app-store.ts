@@ -1150,7 +1150,9 @@ export class DesktopAppStore {
         message: "Return to the original thread to continue this suggestion.",
       };
     }
-    const input = await this.prepareCodeSuggestion(target, request.source);
+    const input = await this.prepareCodeSuggestion(target, request.source, {
+      focus: `${request.suggestion.title} ${request.suggestion.description}`,
+    });
     const result =
       input.state === "unavailable"
         ? input
@@ -1471,7 +1473,7 @@ export class DesktopAppStore {
   private async prepareCodeSuggestion(
     target: SessionRef,
     request: SuggestionSource,
-    options?: { readonly forBuild: boolean },
+    options?: { readonly forBuild?: true; readonly focus?: string },
   ) {
     const workspaceId = "workspaceId" in request ? request.workspaceId : target.workspaceId;
     const workspace = this.workspaceRefFromState(workspaceId);
@@ -1523,6 +1525,7 @@ export class DesktopAppStore {
             session.status === "running",
             queued.map(({ text }) => text).filter(Boolean),
             this.sessionState.lastRunOutcomeBySession.get(key),
+            options?.focus,
           );
       if (!options?.forBuild) {
         const workRevision = createHash("sha256")

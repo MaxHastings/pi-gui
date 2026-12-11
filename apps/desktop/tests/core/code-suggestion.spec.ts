@@ -893,7 +893,8 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     await projectPane.getByText("Context used", { exact: true }).click();
     await expect(projectPane).toContainText("Recent request");
     await expect(projectPane).toContainText(draftText);
-    await expect(projectPane).toContainText("README.md");
+    await expect(projectPane).toContainText("main.py");
+    await expect(projectPane).not.toContainText("README.md");
     await restarted.screenshot({ path: info.outputPath("project-next-step.png") });
 
     const projectDraft = restarted.getByTestId("composer");

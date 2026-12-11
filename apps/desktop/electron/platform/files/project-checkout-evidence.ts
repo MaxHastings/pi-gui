@@ -66,8 +66,13 @@ async function projectGitText(cwd: string, args: readonly string[]): Promise<str
   );
 }
 
-async function workingTreeExcerpt(workspacePath: string, path: string, content: string) {
-  if (content.trim().length <= 1400) return content.trim();
+async function workingTreeExcerpt(
+  workspacePath: string,
+  path: string,
+  content: string,
+  limit: number,
+) {
+  if (content.trim().length <= limit) return content.trim();
   const diff = await projectGitText(workspacePath, [
     "--literal-pathspecs",
     "diff",
@@ -91,26 +96,31 @@ async function workingTreeExcerpt(workspacePath: string, path: string, content: 
     );
     if (focused.length === 4) break;
   }
-  if (!focused.length) return sourceExcerpt(content, 1400);
-  return `${sourceExcerpt(content, 1000)}\n…\n${projectTextExcerpt(focused.join("\n…\n"), 390)}`;
+  if (!focused.length) return sourceExcerpt(content, limit);
+  const diffBudget = Math.floor(limit * 0.4);
+  return `${sourceExcerpt(content, limit - diffBudget - 3)}\n…\n${projectTextExcerpt(focused.join("\n…\n"), diffBudget)}`;
 }
 
 type CheckoutEvidence = Pick<ProjectSuggestionContext, "files" | "changedFiles" | "checkoutHead">;
 const checkoutReads = new Map<string, Promise<CheckoutEvidence>>();
 
-export function readProjectCheckoutEvidence(workspacePath: string): Promise<CheckoutEvidence> {
-  const existing = checkoutReads.get(workspacePath);
+export function readProjectCheckoutEvidence(
+  workspacePath: string,
+  focus = "",
+): Promise<CheckoutEvidence> {
+  const key = JSON.stringify([workspacePath, focus]);
+  const existing = checkoutReads.get(key);
   if (existing) return existing;
-  const read = scanCheckout(workspacePath);
-  checkoutReads.set(workspacePath, read);
+  const read = scanCheckout(workspacePath, focus);
+  checkoutReads.set(key, read);
   const clear = () => {
-    checkoutReads.delete(workspacePath);
+    checkoutReads.delete(key);
   };
   read.then(clear, clear);
   return read;
 }
 
-async function scanCheckout(workspacePath: string): Promise<CheckoutEvidence> {
+async function scanCheckout(workspacePath: string, focus: string): Promise<CheckoutEvidence> {
   const [status, prefix, trackedEntries, latestCommit, head] = await Promise.all([
     projectGitText(workspacePath, [
       "status",
@@ -181,41 +191,63 @@ async function scanCheckout(workspacePath: string): Promise<CheckoutEvidence> {
     )
     .map(({ path }) => path);
   const changedPaths = [
-    ...new Set([
-      ...rankedChanges.filter(nextToEntry).slice(0, 2),
-      ...newPaths.slice(0, 2),
-      ...rankedChanges,
-    ]),
-  ].slice(0, 4);
+    ...new Set([...rankedChanges.filter(nextToEntry), ...newPaths, ...rankedChanges]),
+  ].slice(0, 2);
+  const recentPaths = (latestCommit ?? "")
+    .split("\0")
+    .map(relative)
+    .filter(
+      (path) =>
+        SOURCE_FILE.test(path) &&
+        !changedFiles.some((changed) => changed.path === path && changed.status === "deleted"),
+    );
+  const focusedPath =
+    focus &&
+    [...currentPaths, ...entryCandidates, ...recentPaths].find(
+      (path) => focus.includes(path) || focus.includes(posix.basename(path)),
+    );
   const paths = new Map<string, EvidenceFile["source"]>();
   for (const path of entryPaths)
     paths.set(path, currentPaths.includes(path) ? "working-tree" : "entry-point");
   for (const path of changedPaths) paths.set(path, "working-tree");
-  for (const path of (latestCommit ?? "")
-    .split("\0")
-    .map(relative)
-    .filter((path) => SOURCE_FILE.test(path))
-    .slice(0, 2)) {
-    if (!paths.has(path))
-      paths.set(path, currentPaths.includes(path) ? "working-tree" : "recent-commit");
+  if (!changedPaths.length) {
+    const path = recentPaths.find((candidate) => !paths.has(candidate));
+    if (path) paths.set(path, "recent-commit");
   }
-  paths.set("README.md", "documentation");
-  const files = await Promise.all(
-    [...paths].map(async ([path, source]) => {
-      const preview = await readWorkspaceFile(workspacePath, path).catch(() => undefined);
-      if (!preview || preview.binary || !preview.content.trim()) return undefined;
-      const excerpt =
-        source === "documentation"
-          ? projectTextExcerpt(preview.content, 650)
-          : source === "working-tree"
-            ? await workingTreeExcerpt(workspacePath, path, preview.content)
-            : sourceExcerpt(preview.content, 800);
-      return { path, excerpt, source };
-    }),
-  );
+  if (focusedPath && !paths.has(focusedPath)) {
+    paths.set(focusedPath, currentPaths.includes(focusedPath) ? "working-tree" : "recent-commit");
+  }
+  const files = (
+    await Promise.all(
+      [...paths].map(async ([path, source]) => {
+        const preview = await readWorkspaceFile(workspacePath, path).catch(() => undefined);
+        if (!preview || preview.binary || !preview.content.trim()) return undefined;
+        const excerpt =
+          source === "working-tree"
+            ? await workingTreeExcerpt(
+                workspacePath,
+                path,
+                preview.content,
+                path === focusedPath ? 1400 : 850,
+              )
+            : sourceExcerpt(preview.content, path === focusedPath ? 1200 : 650);
+        return { path, excerpt, source };
+      }),
+    )
+  ).filter((file) => file !== undefined);
+  if (!files.length) {
+    const readme = await readWorkspaceFile(workspacePath, "README.md").catch(() => undefined);
+    if (readme && !readme.binary && readme.content.trim()) {
+      files.push({
+        path: readme.path,
+        excerpt: projectTextExcerpt(readme.content, 500),
+        source: "documentation",
+      });
+    }
+  }
   return {
     ...(head?.trim() ? { checkoutHead: head.trim() } : {}),
     ...(changedFiles.length ? { changedFiles: changedFiles.slice(0, 12) } : {}),
-    files: files.filter((file) => file !== undefined).slice(0, 9),
+    files,
   };
 }
