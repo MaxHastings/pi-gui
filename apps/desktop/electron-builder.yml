@@ -24,7 +24,7 @@ files:
       - "**/*"
 
 extraResources:
-  - from: resources/icon.png
+  - from: resources/pi-max.png
     to: icon.png
 
 asar: true
@@ -37,6 +37,7 @@ asarUnpack:
 artifactName: ${productName}-${version}-${arch}.${ext}
 
 mac:
+  icon: resources/pi-max.icns
   category: public.app-category.developer-tools
   hardenedRuntime: true
   entitlements: resources/entitlements.mac.plist
@@ -49,7 +50,7 @@ mac:
       arch: arm64
   darkModeSupport: true
   extendInfo:
-    NSMicrophoneUsageDescription: pi-gui listens when you start dictation to turn your speech into a draft on this Mac.
+    NSMicrophoneUsageDescription: Pi-Max listens when you start dictation to turn your speech into a draft on this Mac.
   extraFiles:
     - from: build/native/pi-gui-notification-status-helper
       to: MacOS/pi-gui-notification-status-helper
@@ -125,5 +126,5 @@ dmg:
 
 publish:
   provider: github
-  owner: minghinmatthewlam
+  owner: MaxHastings
   repo: pi-gui

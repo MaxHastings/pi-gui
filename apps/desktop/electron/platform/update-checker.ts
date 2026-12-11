@@ -1,9 +1,7 @@
 import { app, net, Notification, shell } from "electron";
 
-// /releases/latest skips drafts and prereleases, so stable installs are only
-// told about stable releases.
-const RELEASES_URL = "https://api.github.com/repos/minghinmatthewlam/pi-gui/releases/latest";
-const RELEASES_PAGE = "https://github.com/minghinmatthewlam/pi-gui/releases";
+const RELEASES_API = "https://api.github.com/repos/MaxHastings/pi-gui/releases";
+const RELEASES_PAGE = "https://github.com/MaxHastings/pi-gui/releases";
 
 const CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000; // 4 hours
 const INITIAL_DELAY_MS = 15_000; // 15 seconds after launch
@@ -20,6 +18,7 @@ export type UpdateCheckResult =
   | { status: "error"; message: string };
 
 export type GitHubRelease = {
+  draft?: boolean;
   tag_name?: string;
   html_url?: string;
 };
@@ -37,7 +36,7 @@ export function showUpdateNotification(
     return;
   }
   const notification = new Notification({
-    title: "pi-gui Release Available",
+    title: "Pi-Max Release Available",
     body: `Version ${latestVersion} is available (you have ${currentVersion}). Click to view the release.`,
   });
   notification.on("click", () => {
@@ -54,11 +53,13 @@ export function showUpdateNotification(
  * deduped notification, the manual menu path shows a dialog).
  */
 export async function checkForUpdate(): Promise<UpdateCheckResult> {
+  const current = app.getVersion();
+  const preview = current.includes("-preview.");
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
   let res: Response;
   try {
-    res = await net.fetch(RELEASES_URL, {
+    res = await net.fetch(preview ? RELEASES_API : RELEASES_API + "/latest", {
       headers: { Accept: "application/vnd.github.v3+json" },
       signal: controller.signal,
     });
@@ -75,7 +76,7 @@ export async function checkForUpdate(): Promise<UpdateCheckResult> {
   }
 
   if (res.status === 404) {
-    return { status: "error", message: "No stable pi-gui release has been published yet." };
+    return { status: "error", message: "No Pi-Max release has been published yet." };
   }
   if (!res.ok) {
     return {
@@ -84,9 +85,10 @@ export async function checkForUpdate(): Promise<UpdateCheckResult> {
     };
   }
 
-  let release: GitHubRelease;
+  let release: GitHubRelease | undefined;
   try {
-    release = (await res.json()) as GitHubRelease;
+    const data = (await res.json()) as GitHubRelease | GitHubRelease[];
+    release = Array.isArray(data) ? newestPreviewRelease(data) : data;
   } catch {
     return { status: "error", message: "GitHub Releases returned an unreadable response." };
   }
@@ -98,8 +100,7 @@ export async function checkForUpdate(): Promise<UpdateCheckResult> {
     };
   }
 
-  const latest = release.tag_name.replace(/^v/, "");
-  const current = app.getVersion();
+  const latest = releaseVersion(release);
 
   // Only an actually newer published version counts as an update — a proper
   // semver compare avoids misfiring on prereleases or newer-local dev builds.
@@ -154,6 +155,22 @@ export function initUpdateChecker(): () => void {
     clearTimeout(timeout);
     clearInterval(interval);
   };
+}
+
+function releaseVersion(release: GitHubRelease): string {
+  return release.tag_name?.replace(/^(?:pi-max-)?v/, "") ?? "";
+}
+
+// GitHub's latest endpoint omits prereleases. Preview installs also see newer stable builds.
+export function newestPreviewRelease(releases: GitHubRelease[]): GitHubRelease | undefined {
+  return releases
+    .filter(
+      (release) =>
+        !release?.draft &&
+        typeof release?.tag_name === "string" &&
+        /^(?:pi-max-)?v\d+\.\d+\.\d+(?:-preview\.\d+)?$/.test(release.tag_name),
+    )
+    .sort((a, b) => compareSemver(releaseVersion(b), releaseVersion(a)))[0];
 }
 
 export function releaseUrlFor(release: GitHubRelease): string {

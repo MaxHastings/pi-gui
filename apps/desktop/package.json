@@ -4,8 +4,8 @@
   "version": "1.0.1",
   "author": "Matthew Lam",
   "license": "MIT",
-  "description": "Codex-style desktop shell for pi",
-  "homepage": "https://github.com/minghinmatthewlam/pi-gui",
+  "description": "Pi-Max desktop workspace for Pi",
+  "homepage": "https://github.com/MaxHastings/pi-gui",
   "main": "out/main/main.js",
   "scripts": {
     "build:deps": "pnpm --dir ../.. --filter @pi-gui/session-driver --filter @pi-gui/pi-sdk-driver --filter @pi-gui/extension-ui --filter @pi-gui/catalogs run build",
@@ -14,6 +14,7 @@
     "build": "pnpm run build:deps && pnpm run build:notification-helper && electron-vite build",
     "preview": "pnpm run build:deps && pnpm run build:notification-helper && electron-vite preview",
     "start": "pnpm run preview",
+    "package:preview": "bash scripts/package-preview.sh",
     "package": "pnpm run build && electron-builder --mac --publish never",
     "release:local:mac": "bash scripts/install-local-mac-release.sh",
     "package:dir": "pnpm run build && electron-builder --mac --dir --publish never",
