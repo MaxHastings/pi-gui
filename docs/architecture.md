@@ -152,3 +152,22 @@ contracts. `context-rail` covers turn timing markers. The viewport spec records 
 timing is diagnostic, not a shared-runner CI threshold. The real-provider verification recipe
 also checks reading during active streaming and retains `scroll-frames.json`. Row anchors
 preserve offsets; they do not preserve the exact word after reflow within a large message.
+
+## Conversation proposals
+
+Build and Maintain share the same main-process proposal owner and conversation timeline.
+The file, code, and passage actions capture their source in the selected thread. Main-frame
+requests carry the full thread target. The owner commits the initial activity before starting
+read-only discovery and routes cancellation by proposal ID. A late response can update only
+the discovery attempt that is still active.
+
+Proposal records live in separate per-thread files under `proposals/` in application data.
+They retain the plan, selected source, answers, and the evidence needed to revalidate a start.
+An interrupted discovery or start is visible after restart, and a linked run whose outcome
+could not be recorded is marked interrupted. Retry is explicit. Start waits for an idle
+thread, rechecks the context and repository observations, and sends through the ordinary
+Pi conversation in the current checkout. The owner records Pi's run ID and links the native
+user-message entry after it is persisted. A secondary worktree action is offered for
+proposals discovered from a clean Git checkout. It starts a separate thread at the captured
+commit and checks that the new checkout still supports the proposal. Run outcome updates
+must match the linked thread and run ID.

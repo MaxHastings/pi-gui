@@ -93,7 +93,7 @@ test("working checkout evidence includes staged and unstaged content, untracked 
         kind: "message",
         role: "user",
         createdAt: new Date(1).toISOString(),
-        text: "Implement the agreed next step only. Run the quality checks.",
+        text: "Implement this approved proposal.\n\nRun the quality checks.",
       },
       {
         id: "partial",
@@ -138,22 +138,6 @@ test("working checkout evidence includes staged and unstaged content, untracked 
   );
   expect(context.files.some(({ path }) => path === "README.md")).toBe(false);
   expect(context.files.some(({ path }) => path === "src/samples.ts")).toBe(false);
-  const focused = await buildProjectSuggestionContext(
-    workspace,
-    { kind: "project", intent: "next-step" },
-    "Build a photo library.",
-    [],
-    undefined,
-    false,
-    [],
-    undefined,
-    "Use src/samples.ts to open a sample photo.",
-  );
-  expect(focused.files).toContainEqual({
-    path: "src/samples.ts",
-    source: "working-tree",
-    excerpt: "export const samples = 'sample photos';",
-  });
   expect(JSON.stringify(context)).not.toContain("staged placeholder");
   expect(JSON.stringify(context)).not.toContain("ignored.ts");
 });

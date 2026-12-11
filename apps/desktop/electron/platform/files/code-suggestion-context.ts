@@ -1,17 +1,10 @@
-import {
-  SUGGESTION_AVAILABILITIES,
-  parseSuggestionBuildStep,
-  readSuggestionText,
-  type CodeLocation,
-  type SuggestionCard,
-  type ProjectWorkflowRecommendation,
-  type CodeSuggestionContext,
-  type CodeSuggestionExcerpt,
-  type CodeSuggestionRequest,
-  type CodeSuggestionPlanResult,
-  type SuggestionChoice,
-  type MessageSuggestionContext,
-  type MessageSuggestionSource,
+import type {
+  CodeLocation,
+  CodeSuggestionContext,
+  CodeSuggestionExcerpt,
+  CodeSuggestionRequest,
+  MessageSuggestionContext,
+  MessageSuggestionSource,
 } from "../../../contracts/code-suggestion";
 import { dirname, extname } from "node:path/posix";
 import { listWorkspaceFiles, readWorkspaceFile } from "./app-store-files";
@@ -27,7 +20,6 @@ export async function buildCodeSuggestionContext(
   workspacePath: string,
   request: CodeSuggestionRequest,
   projectGoal = "",
-  includeRelatedSource = true,
 ): Promise<CodeSuggestionContext | null> {
   const preview = await readWorkspaceFile(workspacePath, request.path);
   const lines = preview.content.split("\n");
@@ -42,7 +34,7 @@ export async function buildCodeSuggestionContext(
     : excerpt(lines, request, start, end, MAX_EXCERPT_CHARS);
   const anchor = selection ? selection.anchor : surrounding;
   const relatedSource =
-    includeRelatedSource && !fullFile && symbol
+    !fullFile && symbol
       ? await findRelatedSource(workspacePath, request.path, lines, symbol, start, end)
       : undefined;
   return {
@@ -209,174 +201,4 @@ export function buildMessageSuggestionContext(
     ...(passage.length > budget || source.end - source.start > budget ? { truncated: true } : {}),
     ...(projectGoal ? { projectGoal } : {}),
   };
-}
-
-function parseModelJson(text: string): unknown {
-  const raw = text.trim();
-  try {
-    return JSON.parse(raw) as unknown;
-  } catch (error) {
-    const fenced = /^\x60{3}(?:json)?\s*([\s\S]*?)\s*\x60{3}$/i.exec(raw);
-    const blocks = [
-      ...raw.matchAll(/^\s*\x60{3}(?:json)?[ \t]*\r?\n([\s\S]*?)^\s*\x60{3}[ \t]*$/gim),
-    ];
-    if (blocks.length === 1) return JSON.parse(blocks[0]![1]!) as unknown;
-    if (fenced?.[1] && blocks.length === 0) return JSON.parse(fenced[1]) as unknown;
-    throw error;
-  }
-}
-
-export function parseSuggestionResponse(
-  text: string,
-  includeWorkflowRecommendation: boolean,
-  options: SuggestionParseOptions,
-) {
-  const value = parseModelJson(text);
-  if (value && typeof value === "object" && "suggestions" in value) {
-    const { suggestions, recommendation } = value as Record<string, unknown>;
-    const { action, reason } =
-      recommendation && typeof recommendation === "object"
-        ? (recommendation as Record<string, unknown>)
-        : {};
-    const cleanReason = readSuggestionText(reason);
-    const workflowRecommendation: ProjectWorkflowRecommendation | undefined =
-      includeWorkflowRecommendation &&
-      (action === "build" || action === "fix" || action === "clean") &&
-      cleanReason
-        ? { action, reason: cleanReason }
-        : undefined;
-    return { suggestions: decodeSuggestionCards(suggestions, options), workflowRecommendation };
-  }
-  return { suggestions: decodeSuggestionCards(value, options) };
-}
-
-type SuggestionParseOptions = {
-  readonly includeAvailability?: boolean;
-  readonly allowManualChecks?: boolean;
-  readonly excludedTitles?: readonly string[];
-  readonly maintenance?: boolean;
-};
-
-function decodeSuggestionCards(
-  value: unknown,
-  options: SuggestionParseOptions,
-): readonly SuggestionCard[] {
-  if (value === null || (Array.isArray(value) && value.length === 0)) return [];
-  const entries: readonly unknown[] | undefined = Array.isArray(value)
-    ? value
-    : value && typeof value === "object" && "title" in value
-      ? [value]
-      : undefined;
-  if (!entries) {
-    throw new Error("The model returned invalid suggestions.");
-  }
-
-  const suggestions: SuggestionCard[] = [];
-  let validEntry = false;
-  const titles = new Set(options.excludedTitles?.map((title) => title.trim().toLowerCase()));
-  for (const entry of entries) {
-    if (!entry || typeof entry !== "object") continue;
-    const {
-      title,
-      description,
-      availability: rawAvailability,
-      plan: rawPlan,
-      maintenance: rawMaintenance,
-    } = entry as Record<string, unknown>;
-    if (rawAvailability === "try-now" && options.allowManualChecks === false) continue;
-    const maintenance =
-      options.maintenance && (rawMaintenance === "repair" || rawMaintenance === "prevent")
-        ? rawMaintenance
-        : undefined;
-    if (options.maintenance && !maintenance) continue;
-    const cleanTitle = readSuggestionText(title);
-    const cleanDescription = readSuggestionText(description);
-    if (!cleanTitle || !cleanDescription) continue;
-    validEntry = true;
-    if (titles.has(cleanTitle.toLowerCase())) continue;
-    titles.add(cleanTitle.toLowerCase());
-    const availability = (
-      rawAvailability === "try-now" ? options.allowManualChecks : options.includeAvailability
-    )
-      ? SUGGESTION_AVAILABILITIES.find((candidate) => candidate === rawAvailability)
-      : undefined;
-    const plan =
-      decodeSuggestionPlan(rawPlan, []) ??
-      decodeSuggestionPlan({ state: "ready", step: entry }, []);
-    suggestions.push({
-      title: cleanTitle,
-      description: cleanDescription,
-      ...(availability ? { availability } : {}),
-      ...(maintenance ? { maintenance } : {}),
-      ...(plan ? { plan } : {}),
-    });
-    if (suggestions.length === 3) break;
-  }
-  if (!validEntry) {
-    throw new Error("The model returned invalid suggestions.");
-  }
-  return suggestions;
-}
-
-export function parseSuggestionPlan(
-  response: string,
-  choices: readonly SuggestionChoice[],
-): Exclude<CodeSuggestionPlanResult, { state: "unavailable" }> {
-  const parsed = parseModelJson(response);
-  const plan = decodeSuggestionPlan(
-    Array.isArray(parsed) && parsed.length === 1 ? parsed[0] : parsed,
-    choices,
-  );
-  if (!plan) throw new Error("The model returned an invalid next step.");
-  return plan;
-}
-
-function decodeSuggestionPlan(
-  value: unknown,
-  choices: readonly SuggestionChoice[],
-): SuggestionCard["plan"] {
-  if (value && typeof value === "object") {
-    if (!("state" in value)) {
-      const step = parseSuggestionBuildStep("step" in value ? value.step : value);
-      return step ? { state: "ready", step } : undefined;
-    }
-    if (value.state === "question" && "question" in value && "options" in value) {
-      const question = readSuggestionText(value.question);
-      const normalize = (text: string) =>
-        text
-          .trim()
-          .toLowerCase()
-          .replace(/\s+/g, " ")
-          .replace(/[?.!]$/, "");
-      const options = new Map<string, string>();
-      if (Array.isArray(value.options)) {
-        for (const raw of value.options as unknown[]) {
-          const option = readSuggestionText(raw);
-          const key = normalize(option);
-          if (key && !options.has(key)) options.set(key, option);
-          if (options.size === 3) break;
-        }
-      }
-      if (
-        question &&
-        options.size >= 2 &&
-        !choices.some((choice) => normalize(choice.question) === normalize(question))
-      ) {
-        return {
-          state: "question",
-          question,
-          options: [...options.values()],
-        };
-      }
-    }
-    if (value.state === "blocked" && "prerequisite" in value) {
-      const prerequisite = readSuggestionText(value.prerequisite);
-      if (prerequisite) return { state: "blocked", prerequisite };
-    }
-    if (value.state === "ready" && "step" in value) {
-      const step = parseSuggestionBuildStep(value.step);
-      if (step) return { state: "ready", step };
-    }
-  }
-  return undefined;
 }

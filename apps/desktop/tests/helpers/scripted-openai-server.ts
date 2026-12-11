@@ -16,7 +16,8 @@ export interface ScriptedChatRequest {
 /** One model reply: plain text, or a single tool call that pi runs before asking again. */
 export type ScriptedReply =
   | { readonly text: string; readonly finishAfter?: Promise<void> }
-  | { readonly tool: string; readonly args: Readonly<Record<string, unknown>> };
+  | { readonly tool: string; readonly args: Readonly<Record<string, unknown>> }
+  | { readonly error: string };
 
 export interface ScriptedOpenAiServer {
   readonly baseUrl: string;
@@ -29,7 +30,10 @@ export interface ScriptedOpenAiServer {
  * real pi agent loop runs real tools without a provider login.
  */
 export async function startScriptedOpenAiServer(
-  reply: (request: ScriptedChatRequest) => ScriptedReply | Promise<ScriptedReply>,
+  reply: (
+    request: ScriptedChatRequest,
+    signal: AbortSignal,
+  ) => ScriptedReply | Promise<ScriptedReply>,
 ): Promise<ScriptedOpenAiServer> {
   const requests: ScriptedChatRequest[] = [];
   let calls = 0;
@@ -61,10 +65,21 @@ export async function startScriptedOpenAiServer(
         ),
       };
       requests.push(scripted);
+      const controller = new AbortController();
+      response.once("close", () => {
+        if (!response.writableFinished) controller.abort();
+      });
       Promise.resolve()
-        .then(() => reply(scripted))
+        .then(() => reply(scripted, controller.signal))
         .then(async (next) => {
           if (response.destroyed) return;
+          if ("error" in next) {
+            response.writeHead(400, { "Content-Type": "application/json" });
+            response.end(
+              JSON.stringify({ error: { message: next.error, type: "invalid_request_error" } }),
+            );
+            return;
+          }
           response.writeHead(200, { "Content-Type": "text/event-stream" });
           const chunk = (delta: unknown, finishReason: string | null) =>
             response.write(

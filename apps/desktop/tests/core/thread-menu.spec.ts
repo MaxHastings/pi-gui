@@ -15,7 +15,7 @@ const proofDir = process.env.PI_APP_THREAD_MENU_PROOF_DIR;
 
 async function menuItemTitles(menu: Locator): Promise<string[]> {
   return menu
-    .locator(".workspace-menu__item > span:first-child")
+    .locator(".workspace-menu__item:not(.workspace-open-actions__item) > span:first-child")
     .evaluateAll((items) => items.map((item) => item.textContent ?? ""));
 }
 
@@ -203,7 +203,7 @@ test("header and right-click menus share thread actions, show shortcuts, and Shi
 
     await window.getByTestId("thread-header-menu").click();
     const headerMenu = window.locator(".chat-header__menu");
-    expect(await menuItemTitles(headerMenu)).toEqual([...rowItems, "Suggestion history"]);
+    expect(await menuItemTitles(headerMenu)).toEqual(rowItems);
     await captureProof(window, "08-header-menu.png");
     await window.keyboard.press("Escape");
     await expect(headerMenu).toHaveCount(0);

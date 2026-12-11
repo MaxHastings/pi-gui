@@ -1,9 +1,4 @@
 import type { SessionRunOutcome, SessionTranscriptMessage } from "@pi-gui/session-driver";
-import {
-  activeRequestIndex,
-  CLEANUP_BUILD_INTRO,
-  PLAYTEST_REPAIR_INTRO,
-} from "../../../contracts/code-suggestion";
 import type {
   ProjectSuggestionContext,
   ProjectSuggestionSource,
@@ -22,7 +17,6 @@ export async function buildProjectSuggestionContext(
   isRunning = false,
   queued: readonly string[] = [],
   lastRunOutcome?: SessionRunOutcome,
-  focus?: string,
 ): Promise<ProjectSuggestionContext> {
   const userRequests = messages.filter((message) => message.role === "user" && message.text.trim());
   const requestIndex = isRunning ? activeRequestIndex(messages) : -1;
@@ -51,23 +45,10 @@ export async function buildProjectSuggestionContext(
         !/^(?:yes|yep|yeah|no|ok(?:ay)?|sure|thanks|continue|go ahead|go for it|do it|please do)[.!]?$/i.test(
           text.trim(),
         ) &&
-        !text.trim().startsWith(PLAYTEST_REPAIR_INTRO) &&
-        !text.trim().startsWith(CLEANUP_BUILD_INTRO) &&
-        !/^(Implement the agreed next step only\.|Investigate the agreed issue only\.|Complete this independent task in this checkout only\.)/.test(
-          text.trim(),
-        ),
+        !text.startsWith("Implement this approved proposal."),
     )
     .at(-1);
-  const evidence = await readProjectCheckoutEvidence(
-    workspacePath,
-    focus,
-    source.location
-      ? (source.focus ?? "Structure")
-      : source.intent === "maintain"
-        ? source.focus
-        : undefined,
-    source.location,
-  );
+  const evidence = await readProjectCheckoutEvidence(workspacePath, source.location);
   return {
     ...source,
     ...(projectGoal ? { projectGoal } : {}),
@@ -88,4 +69,27 @@ export async function buildProjectSuggestionContext(
       : {}),
     ...evidence,
   };
+}
+
+function activeRequestIndex(
+  messages: readonly {
+    readonly kind: string;
+    readonly role?: string;
+    readonly text?: string;
+    readonly steering?: true;
+  }[],
+): number {
+  for (let index = messages.length - 1; index >= 0; index--) {
+    const message = messages[index];
+    const text = message?.text?.trim();
+    if (
+      message?.kind === "message" &&
+      message.role === "user" &&
+      !message.steering &&
+      text &&
+      !/^continue[.!]?$/i.test(text)
+    )
+      return index;
+  }
+  return -1;
 }

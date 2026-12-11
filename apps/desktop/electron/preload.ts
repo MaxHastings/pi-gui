@@ -596,36 +596,13 @@ contextBridge.exposeInMainWorld("piApp", {
       readonly state: DesktopAppState;
       readonly result: NavigateSessionTreeResult;
     }>,
-  suggestionHistory: () =>
-    ipcRenderer.invoke(desktopIpc.suggestionHistory) as ReturnType<
-      PiDesktopApi["suggestionHistory"]
+  listProposals: (target) =>
+    ipcRenderer.invoke(desktopIpc.listProposals, target) as ReturnType<
+      PiDesktopApi["listProposals"]
     >,
-  recordSuggestionInteraction: (
-    request: Parameters<PiDesktopApi["recordSuggestionInteraction"]>[0],
-  ) =>
-    ipcRenderer.invoke(desktopIpc.recordSuggestionInteraction, request) as ReturnType<
-      PiDesktopApi["recordSuggestionInteraction"]
-    >,
-  clearSuggestionDraft: (target: Parameters<PiDesktopApi["clearSuggestionDraft"]>[0]) =>
-    ipcRenderer.invoke(desktopIpc.clearSuggestionDraft, target) as ReturnType<
-      PiDesktopApi["clearSuggestionDraft"]
-    >,
-  getCodeSuggestion: (request: Parameters<PiDesktopApi["getCodeSuggestion"]>[0]) =>
-    ipcRenderer.invoke(desktopIpc.getCodeSuggestion, request) as ReturnType<
-      PiDesktopApi["getCodeSuggestion"]
-    >,
-  planCodeSuggestion: (request: Parameters<PiDesktopApi["planCodeSuggestion"]>[0]) =>
-    ipcRenderer.invoke(desktopIpc.planCodeSuggestion, request) as ReturnType<
-      PiDesktopApi["planCodeSuggestion"]
-    >,
-  buildCodeSuggestion: (request: Parameters<PiDesktopApi["buildCodeSuggestion"]>[0]) =>
-    ipcRenderer.invoke(desktopIpc.buildCodeSuggestion, request) as ReturnType<
-      PiDesktopApi["buildCodeSuggestion"]
-    >,
-  runSuggestionSeparately: (request) =>
-    ipcRenderer.invoke(desktopIpc.runSuggestionSeparately, request) as ReturnType<
-      PiDesktopApi["runSuggestionSeparately"]
-    >,
+  proposalAction: (target, action) =>
+    ipcRenderer.invoke(desktopIpc.proposalAction, { target, action }) as Promise<void>,
+  onProposalsChanged: (listener) => subscribeIpc(desktopIpc.proposalsChanged, listener),
   getSuggestionProjectGoal: (workspaceId: string) =>
     ipcRenderer.invoke(desktopIpc.getSuggestionProjectGoal, workspaceId) as ReturnType<
       PiDesktopApi["getSuggestionProjectGoal"]

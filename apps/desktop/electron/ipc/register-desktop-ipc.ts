@@ -1,4 +1,4 @@
-import type { SuggestionInteraction } from "../../contracts/suggestion-history";
+import type { ProposalAction } from "../../contracts/proposal";
 import { ipcMain, shell, type BrowserWindow, type IpcMainInvokeEvent } from "electron";
 import path from "node:path";
 import type { SessionRef } from "@pi-gui/session-driver";
@@ -19,18 +19,10 @@ import {
   type CustomProviderProbeResult,
 } from "../../contracts/ipc";
 import {
-  SUGGESTION_AVAILABILITIES,
   MAX_PROJECT_GOAL_LENGTH,
-  MAX_SUGGESTION_FOCUS_LENGTH,
-  parseSuggestionBuildStep,
-  readSuggestionText,
-  type CodeSuggestionPlanRequest,
   type CodeSuggestionRequest,
-  type SuggestionBuildStep,
   type MessageSuggestionSource,
   type ProjectSuggestionSource,
-  type SuggestionSource,
-  type CodeSuggestionResult,
 } from "../../contracts/code-suggestion";
 import type { DesktopAppStore } from "../application/app-store";
 import type { NotificationPermissionService } from "../platform/notification-permission";
@@ -113,13 +105,7 @@ type WorkspaceOwner = Pick<
   | "syncCurrentWorkspace"
   | "getWorkspacePath"
   | "getWorkspaceRecords"
-  | "getSuggestionHistory"
-  | "recordSuggestionHistory"
-  | "clearSuggestionDraft"
-  | "getCodeSuggestion"
-  | "planCodeSuggestion"
-  | "buildCodeSuggestion"
-  | "runSuggestionSeparately"
+  | "proposals"
   | "getSuggestionProjectGoal"
   | "saveSuggestionProjectGoal"
 >;
@@ -1208,142 +1194,42 @@ function registerWorkspaceFileIpc(
       return workspace.saveSuggestionProjectGoal(target, input);
     },
   );
-  const pendingSuggestions = new WeakMap<Electron.WebContents, AbortController>();
-  const completeSuggestion = async <T>(
-    contents: Electron.WebContents,
-    complete: (target: SessionRef, signal: AbortSignal) => Promise<T>,
-  ): Promise<T | Extract<CodeSuggestionResult, { state: "unavailable" }>> => {
-    const target = windows.targetForSender(contents);
-    if (!target) return { state: "unavailable", message: "Open a thread to get a suggestion." };
-    pendingSuggestions.get(contents)?.abort("replaced");
-    const controller = new AbortController();
-    const abort = () => controller.abort("closed-window");
-    const timeout = setTimeout(() => controller.abort("timeout"), 90_000);
-    pendingSuggestions.set(contents, controller);
-    contents.once("destroyed", abort);
-    contents.once("render-process-gone", abort);
-    try {
-      return await complete(target, controller.signal);
-    } finally {
-      clearTimeout(timeout);
-      contents.removeListener("destroyed", abort);
-      contents.removeListener("render-process-gone", abort);
-      if (pendingSuggestions.get(contents) === controller) pendingSuggestions.delete(contents);
+  const handleProposal = mainFrameHandler(windows);
+  const requireSelectedThread = (target: SessionRef, contents: Electron.WebContents) => {
+    const current = windows.targetForSender(contents);
+    if (target.workspaceId !== current?.workspaceId || target.sessionId !== current.sessionId) {
+      throw new Error("Return to the proposal’s thread first.");
     }
   };
-  const handleSuggestion = mainFrameHandler(windows);
-  handleSuggestion(
-    desktopIpc.suggestionHistory,
-    () => undefined,
-    (_, { contents }) => {
-      const target = windows.targetForSender(contents);
-      return target ? workspace.getSuggestionHistory(target) : [];
-    },
-  );
-  handleSuggestion(
-    desktopIpc.recordSuggestionInteraction,
-    expectSuggestionInteraction,
-    (input, { contents }) => {
-      if (input.event.type === "closed")
-        pendingSuggestions.get(contents)?.abort("closed-suggestions");
-      const target = windows.targetForSender(contents);
-      if (target?.sessionId !== input.sessionId) {
-        if (
-          input.event.type === "playtest" ||
-          input.event.type === "saved-step" ||
-          input.event.type === "dismissed-step"
-        )
-          throw new Error("Return to the original thread to save this step.");
-        return;
-      }
-      return workspace.recordSuggestionHistory(target, [input.runId], input.event);
-    },
-  );
-  handleSuggestion(desktopIpc.clearSuggestionDraft, expectSessionTarget, (target, { contents }) => {
-    const current = windows.targetForSender(contents);
-    if (current?.sessionId !== target.sessionId || current.workspaceId !== target.workspaceId)
-      return;
-    return workspace.clearSuggestionDraft(target);
+  handleProposal(desktopIpc.listProposals, expectSessionTarget, (target, { contents }) => {
+    requireSelectedThread(target, contents);
+    return workspace.proposals.list(target);
   });
-  handleSuggestion(
-    desktopIpc.getCodeSuggestion,
+  handleProposal(
+    desktopIpc.proposalAction,
     (raw) => {
-      const input = expectRecord(raw, "suggestion request");
-      if (
-        input.previous !== undefined &&
-        (!Array.isArray(input.previous) || input.previous.length > 12)
-      ) {
-        throw new Error("Invalid previous suggestions.");
-      }
+      const input = expectRecord(raw, "proposal request");
       return {
-        sessionId: expectNonEmptyString(input.sessionId, "sessionId"),
-        runId: expectSuggestionRunId(input.runId),
-        source: expectSuggestionSource(input.source),
-        previous: Array.isArray(input.previous) ? input.previous.map(expectSuggestionIdea) : [],
-        similarTo:
-          input.similarTo === undefined ? undefined : expectSuggestionIdea(input.similarTo),
+        target: expectSessionTarget(input.target),
+        action: expectProposalAction(input.action),
       };
     },
-    (input, { contents }) =>
-      completeSuggestion(contents, (target, signal) =>
-        target.sessionId === input.sessionId
-          ? workspace.getCodeSuggestion(
-              target,
-              input.source,
-              signal,
-              input.runId,
-              input.previous,
-              input.similarTo,
-            )
-          : Promise.resolve({
-              state: "unavailable" as const,
-              message: "Return to the original thread to get suggestions.",
-            }),
-      ),
+    ({ target, action }, { contents }) => {
+      requireSelectedThread(target, contents);
+      return workspace.proposals.act(target, action);
+    },
   );
-  const expectPlanRun = (raw: unknown) => ({
-    ...expectSuggestionPlanRequest(raw),
-    runId: expectSuggestionRunId(expectRecord(raw, "suggestion request").runId),
-  });
-  handleSuggestion(desktopIpc.planCodeSuggestion, expectPlanRun, (input, { contents }) =>
-    completeSuggestion(contents, (target, signal) =>
-      workspace.planCodeSuggestion(target, input, signal, input.runId),
-    ),
-  );
-  const expectBuild = (raw: unknown) => {
-    const input = expectRecord(raw, "suggestion build");
-    return {
-      ...expectPlanRun(raw),
-      step: expectSuggestionBuildStep(input.step),
-      repairPlaytestId:
-        input.repairPlaytestId === undefined
-          ? undefined
-          : expectSuggestionRunId(input.repairPlaytestId),
-      savedStepId:
-        input.savedStepId === undefined ? undefined : expectSuggestionRunId(input.savedStepId),
-      parallelBasis:
-        input.parallelBasis === undefined
-          ? undefined
-          : expectParallelSuggestionBasis(input.parallelBasis),
-    };
-  };
-  handleSuggestion(desktopIpc.runSuggestionSeparately, expectBuild, (input, { contents }) => {
-    const target = windows.targetForSender(contents);
-    if (!target || target.sessionId !== input.sessionId)
-      throw new Error("Return to the original thread to start this task.");
-    return workspace.runSuggestionSeparately(target, input, input.runId);
-  });
-  handleSuggestion(desktopIpc.buildCodeSuggestion, expectBuild, async (input, { contents }) => {
-    const target = windows.targetForSender(contents);
-    if (!target || target.sessionId !== input.sessionId)
-      return "Return to the original thread to build this step.";
-    const message = await workspace.buildCodeSuggestion(target, input, input.runId);
-    if (message)
-      await workspace.recordSuggestionHistory(target, [input.runId], {
-        type: "build-failed",
-        message,
-      });
-    return message;
+  workspace.proposals.subscribe((change) => {
+    for (const window of windows.allWindows()) {
+      if (window.isDestroyed() || window.webContents.isDestroyed()) continue;
+      const view = windows.viewForWindow(window);
+      if (
+        view.selectedWorkspaceId === change.target.workspaceId &&
+        view.selectedSessionId === change.target.sessionId
+      ) {
+        window.webContents.send(desktopIpc.proposalsChanged, change);
+      }
+    }
   });
   mainFrameHandler(windows)(
     desktopIpc.findRustReferences,
@@ -1438,57 +1324,35 @@ async function openOwnedFileInFinder(
   await shell.openPath(path.dirname(resolvedPath));
 }
 
-function expectSuggestionSource(raw: unknown): SuggestionSource {
-  const input = expectRecord(raw, "suggestion source");
-  if (input.kind === "project") {
-    if (
-      input.intent !== "next-step" &&
-      input.intent !== "investigate" &&
-      input.intent !== "continue" &&
-      input.intent !== "pivot" &&
-      input.intent !== "cleanup" &&
-      input.intent !== "maintain"
-    ) {
-      throw new Error("Invalid project suggestion intent.");
-    }
-    const focus =
-      input.focus === undefined ? undefined : expectNonEmptyString(input.focus, "focus").trim();
-    if (focus && (focus.length > MAX_SUGGESTION_FOCUS_LENGTH || /[\r\n]/.test(focus))) {
-      throw new Error("Invalid suggestion focus.");
-    }
-    const locationInput =
-      input.location === undefined
-        ? undefined
-        : expectRecord(input.location, "suggestion location");
-    const passage =
-      input.passage === undefined ? undefined : expectMessageSuggestionSource(input.passage);
-    const project: ProjectSuggestionSource = {
-      kind: "project",
-      intent: input.intent,
-      ...(focus ? { focus } : {}),
-    };
-    if (!locationInput) return { ...project, ...(passage ? { passage } : {}) };
-    if (passage) throw new Error("Choose one suggestion source.");
-    const { kind } = locationInput;
-    if (kind !== "code" && kind !== "file" && kind !== "directory") {
-      throw new Error("Invalid suggestion location.");
-    }
-    const path = expectNonEmptyString(locationInput.path, "path");
-    if (path.length > 4096 || path.includes("\0") || path.split("/").includes("..")) {
-      throw new Error("Invalid suggestion location.");
-    }
-    const location: ProjectSuggestionSource["location"] =
-      kind === "code"
-        ? { ...expectCodeSuggestionSource(locationInput), kind }
-        : {
-            kind,
-            path,
-            workspaceId: expectNonEmptyString(locationInput.workspaceId, "workspaceId"),
-          };
-    return { ...project, location };
+function expectProposalSource(raw: unknown): ProjectSuggestionSource {
+  const input = expectRecord(raw, "proposal source");
+  if (input.kind !== "project" || (input.intent !== "next-step" && input.intent !== "maintain")) {
+    throw new Error("Invalid proposal intent.");
   }
-  if (input.kind !== "message") return expectCodeSuggestionSource(input);
-  return expectMessageSuggestionSource(input);
+  const source = { kind: input.kind, intent: input.intent } as const;
+  if (input.location === undefined) {
+    return input.passage === undefined
+      ? source
+      : { ...source, passage: expectMessageSuggestionSource(input.passage) };
+  }
+  if (input.passage !== undefined) throw new Error("Choose one proposal source.");
+  const location = expectRecord(input.location, "proposal location");
+  const { kind } = location;
+  const path = expectNonEmptyString(location.path, "path");
+  if (path.length > 4096 || path.includes("\0") || path.split("/").includes("..")) {
+    throw new Error("Invalid proposal location.");
+  }
+  if (kind === "code")
+    return { ...source, location: { ...expectCodeSuggestionSource(location), kind } };
+  if (kind !== "file" && kind !== "directory") throw new Error("Invalid proposal location.");
+  return {
+    ...source,
+    location: {
+      kind,
+      path,
+      workspaceId: expectNonEmptyString(location.workspaceId, "workspaceId"),
+    },
+  };
 }
 
 function expectMessageSuggestionSource(raw: unknown): MessageSuggestionSource {
@@ -1565,167 +1429,25 @@ function expectCodeSuggestionSource(raw: unknown): CodeSuggestionRequest {
   };
 }
 
-function expectSuggestionText(raw: unknown, field: string): string {
-  const value = readSuggestionText(raw);
-  if (!value) throw new Error(`Invalid suggestion ${field}.`);
-  return value;
-}
-
-function expectSuggestionRunId(raw: unknown): string {
-  const id = expectNonEmptyString(raw, "suggestion run");
-  if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id))
-    throw new Error("Invalid suggestion run.");
-  return id;
-}
-
-function expectSuggestionIdea(raw: unknown) {
-  const idea = expectRecord(raw, "suggestion");
-  const availability = SUGGESTION_AVAILABILITIES.find(
-    (candidate) => candidate === idea.availability,
-  );
-  return {
-    ...(availability ? { availability } : {}),
-    title: expectSuggestionText(idea.title, "title"),
-    description: expectSuggestionText(idea.description, "description"),
-  };
-}
-
-function expectSuggestionChoice(raw: unknown) {
-  const choice = expectRecord(raw, "suggestion choice");
-  return {
-    question: expectSuggestionText(choice.question, "question"),
-    answer: expectSuggestionText(choice.answer, "answer"),
-  };
-}
-
-function expectSuggestionInteraction(raw: unknown) {
-  const input = expectRecord(raw, "suggestion interaction");
-  const value = expectRecord(input.event, "suggestion interaction event");
-  let event: SuggestionInteraction;
-  switch (value.type) {
-    case "saved-step": {
-      const plan = expectSuggestionPlanRequest({ ...value, sessionId: input.sessionId });
-      if (
-        (value.action === "playtest" && plan.suggestion.availability !== "try-now") ||
-        (value.action === "build" &&
-          plan.suggestion.availability &&
-          plan.suggestion.availability !== "after") ||
-        (value.action !== "playtest" && value.action !== "build")
-      ) {
-        throw new Error("Invalid saved step.");
-      }
-      event = {
-        type: value.type,
-        id: expectSuggestionRunId(value.id),
-        action: value.action,
-        continuePlaytestId: plan.continuePlaytestId,
-        source: plan.source,
-        suggestion: plan.suggestion,
-        choices: plan.choices,
-        step: expectSuggestionBuildStep(value.step),
-      };
-      break;
+function expectProposalAction(raw: unknown): ProposalAction {
+  const input = expectRecord(raw, "proposal action");
+  if (input.action === "discover")
+    return { action: input.action, source: expectProposalSource(input.source) };
+  const id = expectNonEmptyString(input.id, "proposal id");
+  if (!/^[0-9a-f-]{36}$/.test(id)) throw new Error("Invalid proposal id.");
+  switch (input.action) {
+    case "cancel":
+    case "retry":
+    case "another":
+    case "start":
+    case "start-worktree":
+      return { action: input.action, id };
+    case "answer": {
+      const answer = expectNonEmptyString(input.answer, "proposal answer");
+      if (answer.length > 150) throw new Error("Invalid proposal answer.");
+      return { action: "answer", id, answer };
     }
-    case "dismissed-step":
-      event = { type: value.type, id: expectSuggestionRunId(value.id) };
-      break;
-    case "playtest": {
-      const suggestion = expectSuggestionIdea(value.suggestion);
-      if (
-        value.result !== "works" &&
-        value.result !== "still-broken" &&
-        value.result !== "inconclusive"
-      ) {
-        throw new Error("Invalid playtest result.");
-      }
-      event = {
-        type: value.type,
-        id: expectSuggestionRunId(value.id),
-        suggestion,
-        step: expectSuggestionBuildStep(value.step),
-        result: value.result,
-      };
-      break;
-    }
-    case "picked":
-      event = { type: value.type, suggestion: expectSuggestionIdea(value.suggestion) };
-      break;
-    case "answered":
-      event = {
-        type: value.type,
-        choice: expectSuggestionChoice(value.choice),
-        previousAnswer:
-          value.previousAnswer === undefined
-            ? undefined
-            : expectSuggestionText(value.previousAnswer, "previous answer"),
-      };
-      break;
-    case "drafted": {
-      const text = expectNonEmptyString(value.text, "suggestion draft");
-      if (text.length > 60_000) throw new Error("Invalid suggestion draft.");
-      event = { type: value.type, text };
-      break;
-    }
-    case "more":
-      event = {
-        type: value.type,
-        similarTo:
-          value.similarTo === undefined ? undefined : expectSuggestionIdea(value.similarTo),
-      };
-      break;
-    case "larger":
-    case "smaller":
-    case "back":
-    case "closed":
-      event = { type: value.type };
-      break;
     default:
-      throw new Error("Invalid suggestion interaction.");
+      throw new Error("Invalid proposal action.");
   }
-  return {
-    runId: expectSuggestionRunId(input.runId),
-    sessionId: expectNonEmptyString(input.sessionId, "sessionId"),
-    event,
-  };
-}
-
-function expectSuggestionPlanRequest(raw: unknown): CodeSuggestionPlanRequest {
-  const input = expectRecord(raw, "suggestion plan");
-  if (!Array.isArray(input.choices) || input.choices.length > 60) {
-    throw new Error("Invalid suggestion plan.");
-  }
-  const source = expectSuggestionSource(input.source);
-  if (input.largerThan !== undefined && input.smallerThan !== undefined) {
-    throw new Error("Choose one scope adjustment.");
-  }
-  return {
-    sessionId: expectNonEmptyString(input.sessionId, "sessionId"),
-    source,
-    suggestion: expectSuggestionIdea(input.suggestion),
-    choices: (input.choices as unknown[]).map(expectSuggestionChoice),
-    ...(input.continuePlaytestId === undefined
-      ? {}
-      : { continuePlaytestId: expectSuggestionRunId(input.continuePlaytestId) }),
-    ...(input.smallerThan === undefined
-      ? {}
-      : { smallerThan: expectSuggestionBuildStep(input.smallerThan) }),
-    ...(input.largerThan === undefined
-      ? {}
-      : { largerThan: expectSuggestionBuildStep(input.largerThan) }),
-  };
-}
-
-function expectSuggestionBuildStep(raw: unknown): SuggestionBuildStep {
-  const step = parseSuggestionBuildStep(raw);
-  if (!step) throw new Error("Invalid suggestion step.");
-  return step;
-}
-
-function expectParallelSuggestionBasis(raw: unknown) {
-  const value = expectRecord(raw, "separate task basis");
-  const commit = expectNonEmptyString(value.commit, "checkout commit");
-  if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(commit)) {
-    throw new Error("Invalid separate task basis.");
-  }
-  return { commit };
 }

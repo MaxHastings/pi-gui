@@ -12,7 +12,7 @@ import type {
   WorkspaceRecord,
   WorktreeRecord,
 } from "../../../contracts/desktop-state";
-import type { SuggestionSource } from "../../../contracts/code-suggestion";
+import type { ProjectSuggestionSource } from "../../../contracts/code-suggestion";
 import type { PiDesktopApi } from "../../../contracts/ipc";
 import { FileEditorPane } from "./file-editor-pane";
 import { FileExplorer, type FileExplorerHandle } from "./file-explorer";
@@ -30,7 +30,7 @@ interface FileWorkbenchProps {
   readonly worktree: WorktreeRecord | undefined;
   readonly sessionStatus: SessionRecord["status"];
   readonly tabs: FileWorkbenchTabs;
-  readonly onSuggest: (source: SuggestionSource) => void;
+  readonly onSuggest: (source: ProjectSuggestionSource) => void;
   readonly onTabsChange: Dispatch<SetStateAction<FileWorkbenchTabs>>;
 }
 
@@ -123,9 +123,7 @@ export function FileWorkbench({
             openFileAtLine(current, source.path, source.line, source.endLine),
           );
           const file = { ...source, workspaceId: workspace.id };
-          onSuggest(
-            intent ? { kind: "project", intent, location: { ...file, kind: "code" } } : file,
-          );
+          onSuggest({ kind: "project", intent, location: { ...file, kind: "code" } });
         }}
         onActivate={(path) => onTabsChange((current) => activateFile(current, path))}
         onClose={(path) => onTabsChange((current) => closeFile(current, path))}

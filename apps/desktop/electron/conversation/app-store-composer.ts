@@ -1,4 +1,3 @@
-import type { SuggestionHistoryEvent } from "../../contracts/suggestion-history";
 import { randomUUID } from "node:crypto";
 import { sessionKey } from "@pi-gui/session-driver";
 import type { SessionConfig, SessionQueuedMessage, SessionRef } from "@pi-gui/session-driver";
@@ -64,14 +63,6 @@ type ConversationDriver = Pick<
 >;
 
 interface ConversationOwnerHost {
-  claimSuggestionDrafts(target: SessionRef): Promise<readonly string[]>;
-  releaseSuggestionDrafts(runIds: readonly string[]): void;
-  suggestionQueuedRuns(target: SessionRef, messageId: string): Promise<readonly string[]>;
-  recordSuggestionHistory(
-    target: SessionRef,
-    runIds: readonly string[],
-    event: SuggestionHistoryEvent,
-  ): Promise<void>;
   readonly driver: ConversationDriver;
   readonly conversationState: ConversationMutableState;
   runtimeForWorkspace(workspaceId: string): RuntimeSnapshot | undefined;
@@ -199,8 +190,8 @@ export interface ConversationOwner {
     options?: {
       readonly rollbackOptimisticMessageOnError?: boolean;
       readonly preserveComposer?: boolean;
-      readonly freshContext?: boolean;
-      readonly onStarted?: () => void;
+      readonly onStarted?: (runId: string) => void;
+      readonly onInputPersisted?: (runId: string, messageId: string) => void;
     },
   ): Promise<void>;
   deliverBackgroundInstruction(
@@ -411,8 +402,6 @@ async function removeQueuedComposerMessage(
   }
 
   await store.driver.replaceQueuedMessages(sessionRef, toSessionQueuedMessages(next));
-  const runs = await store.suggestionQueuedRuns(sessionRef, messageId);
-  await store.recordSuggestionHistory(sessionRef, runs, { type: "queue-cancelled", messageId });
   return store.refreshState({
     clearLastError: true,
     markSelectedSessionViewed: false,
@@ -523,14 +512,8 @@ async function submitComposerToSession(
   }
 
   const editingState = store.getQueuedComposerEditState(sessionRef);
-  const draftRuns =
-    runtimeSlashCommand || editingState ? [] : await store.claimSuggestionDrafts(sessionRef);
-  const queuedRuns = editingState
-    ? await store.suggestionQueuedRuns(sessionRef, editingState.messageId)
-    : draftRuns;
   const isRunning = store.sessionFromState(sessionRef)?.status === "running";
   let optimisticSteerMessage: SessionQueuedMessage | undefined;
-  let failedSuggestionQueue: { readonly id: string; readonly runs: readonly string[] } | undefined;
   try {
     if (resolvedRuntimeSlashCommand) {
       const learnedCompatibility = store.getLearnedRuntimeCommandCompatibility(
@@ -592,15 +575,7 @@ async function submitComposerToSession(
       store.recordUserMessageRecency(sessionRef);
       // Hand the message to the driver before any await: the session may settle meanwhile, and
       // the driver must see the queued send before an agent archive can (see archiveSessionIfIdle).
-      failedSuggestionQueue = !editingState ? { id: nextMessage.id, runs: queuedRuns } : undefined;
-      const record = store.recordSuggestionHistory(sessionRef, queuedRuns, {
-        type: "queued",
-        messageId: nextMessage.id,
-        text,
-      });
       await store.driver.replaceQueuedMessages(sessionRef, nextSessionQueuedMessages);
-      failedSuggestionQueue = undefined;
-      await record;
       await store.persistComposerAttachments(key, []);
       return store.refreshState({
         clearLastError: true,
@@ -614,27 +589,7 @@ async function submitComposerToSession(
       store.setComposerDraftForSession(sessionRef, "", "command");
       await sendExtensionCommand(store, sessionRef, text);
     } else {
-      await sendMessageToSession(
-        store,
-        sessionRef,
-        text,
-        attachments,
-        draftRuns.length
-          ? {
-              onStarted: () => {
-                void store
-                  .recordSuggestionHistory(sessionRef, draftRuns, {
-                    type: "sent",
-                    route: "draft",
-                    text,
-                  })
-                  .catch((error: unknown) => {
-                    console.warn("[suggestion history] Could not record sent draft", error);
-                  });
-              },
-            }
-          : undefined,
-      );
+      await sendMessageToSession(store, sessionRef, text, attachments);
     }
     const runtimeCommandOutcome = resolvedRuntimeSlashCommand
       ? store.finishRuntimeCommandExecution(sessionRef)
@@ -647,12 +602,6 @@ async function submitComposerToSession(
       markSelectedSessionViewed: false,
     });
   } catch (error) {
-    if (failedSuggestionQueue) {
-      await store.recordSuggestionHistory(sessionRef, failedSuggestionQueue.runs, {
-        type: "queue-failed",
-        messageId: failedSuggestionQueue.id,
-      });
-    }
     if (resolvedRuntimeSlashCommand) {
       store.finishRuntimeCommandExecution(sessionRef);
     }
@@ -676,8 +625,6 @@ async function submitComposerToSession(
       removeOptimisticQueuedUserMessage(store, sessionRef, optimisticSteerMessage.id);
     }
     return store.withSessionError(sessionRef, error);
-  } finally {
-    store.releaseSuggestionDrafts(draftRuns);
   }
 }
 
@@ -861,8 +808,8 @@ async function sendMessageToSession(
   options: {
     readonly rollbackOptimisticMessageOnError?: boolean;
     readonly preserveComposer?: boolean;
-    readonly freshContext?: boolean;
-    readonly onStarted?: () => void;
+    readonly onStarted?: (runId: string) => void;
+    readonly onInputPersisted?: (runId: string, messageId: string) => void;
   } = {},
 ): Promise<void> {
   const key = sessionKey(sessionRef);
@@ -896,12 +843,30 @@ async function sendMessageToSession(
       {
         text,
         attachments: toSessionAttachments(attachments),
-        ...(options.freshContext ? { freshContext: true } : {}),
       },
-      onStarted
-        ? () => {
-            started = true;
-            onStarted();
+      onStarted || options.onInputPersisted
+        ? {
+            onStarted: (runId) => {
+              started = true;
+              onStarted?.(runId);
+            },
+            ...(options.onInputPersisted
+              ? {
+                  onInputPersisted: (runId: string, messageId: string) => {
+                    const transcript = store.conversationState.transcriptCache.get(key) ?? [];
+                    store.conversationState.transcriptCache.set(
+                      key,
+                      transcript.map((item) =>
+                        item.kind === "message" && item.id === optimisticMessageId
+                          ? { ...item, sourceMessageId: messageId }
+                          : item,
+                      ),
+                    );
+                    store.publishSelectedTranscriptFor(sessionRef);
+                    options.onInputPersisted?.(runId, messageId);
+                  },
+                }
+              : {}),
           }
         : undefined,
     )

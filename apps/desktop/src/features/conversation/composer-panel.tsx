@@ -1,4 +1,3 @@
-import type { ProjectWorkflowRecommendation } from "../../../contracts/code-suggestion";
 import {
   type ClipboardEvent,
   type Dispatch,
@@ -83,7 +82,6 @@ interface ComposerPanelProps {
   readonly workflow: {
     readonly openBuild: () => void;
     readonly openMaintain: () => void;
-    readonly recommendation?: ProjectWorkflowRecommendation;
   };
   readonly onSubmit: () => void;
   readonly onSubmitDictation: (draft: string) => void;
@@ -172,37 +170,20 @@ export function ComposerPanel({
         <ExtensionNotices notices={extensionNotices} />
         {!selectedSession.archivedAt && (
           <div className="composer__guidance">
-            {(
-              [
-                { action: "build", label: "Build", open: workflow.openBuild },
-                { action: "maintain", label: "Maintain", open: workflow.openMaintain },
-              ] as const
-            ).map(({ action, label, open }) => {
-              const recommendation =
-                selectedSession.status === "running" ? undefined : workflow.recommendation;
-              const recommended =
-                recommendation &&
-                (recommendation.action === "build" ? "build" : "maintain") === action;
-              return (
-                <button
-                  key={action}
-                  type="button"
-                  className={`button button--${recommended ? "primary" : "secondary"} composer__workflow`}
-                  aria-label={label}
-                  aria-description={
-                    recommended ? `Recommended. ${recommendation.reason}` : undefined
-                  }
-                  title={recommended ? recommendation.reason : undefined}
-                  onClick={open}
-                >
-                  {action === "build" && <SparkIcon />}
-                  {label}
-                  {recommended && (
-                    <span className="composer__workflow-recommended">Recommended</span>
-                  )}
-                </button>
-              );
-            })}
+            {[
+              { label: "Build", open: workflow.openBuild },
+              { label: "Maintain", open: workflow.openMaintain },
+            ].map(({ label, open }) => (
+              <button
+                key={label}
+                type="button"
+                className="button button--secondary composer__workflow"
+                onClick={open}
+              >
+                {label === "Build" && <SparkIcon />}
+                {label}
+              </button>
+            ))}
           </div>
         )}
         <ComposerSurface

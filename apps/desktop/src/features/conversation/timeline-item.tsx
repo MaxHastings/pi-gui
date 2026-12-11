@@ -57,7 +57,7 @@ export function TimelineItem({
   annotationMarkers,
   onOpenAnnotation,
 }: {
-  readonly item: DisplayTimelineItem;
+  readonly item: Exclude<DisplayTimelineItem, { kind: "proposal" }>;
   readonly expandedToolCallIds?: ReadonlySet<string>;
   readonly onToggleToolCall?: (callId: string) => void;
   readonly onViewFileInDiff?: (path: string) => void;

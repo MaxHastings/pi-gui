@@ -5,7 +5,6 @@ import {
   MessageSuggestionActionContext,
   messageSuggestionComponents,
   PassageWorkflowActions,
-  passagePreview,
 } from "./message-suggestion-action";
 import {
   remarkWorkspaceFileLines,
@@ -116,7 +115,6 @@ export const MessageMarkdown = memo(function MessageMarkdown({
         messageId: suggestionMessageId,
         start: suggestionOffset,
         end: suggestionOffset + text.length,
-        preview: passagePreview(text),
       }}
     >
       {content}

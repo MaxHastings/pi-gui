@@ -15,26 +15,6 @@ const MAX_FILE_BYTES = 1024 * 1024;
 export class SuggestionRepository {
   constructor(private readonly workspace: string) {}
 
-  async head(): Promise<string | undefined> {
-    try {
-      const { stdout } = await execFileAsync(
-        "git",
-        ["-c", "core.fsmonitor=false", "rev-parse", "--verify", "HEAD"],
-        {
-          cwd: this.workspace,
-          env: isolatedGitEnvironment(),
-          timeout: 5000,
-          maxBuffer: 1024,
-          windowsHide: true,
-        },
-      );
-      const commit = stdout.trim();
-      return /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(commit) ? commit : undefined;
-    } catch {
-      return undefined;
-    }
-  }
-
   async files(): Promise<string[]> {
     return (await listWorkspaceFiles(this.workspace, { force: true, maxFiles: 5000 })).slice(
       0,

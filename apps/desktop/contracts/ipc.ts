@@ -1,11 +1,5 @@
-import type { SuggestionHistoryEntry, SuggestionInteraction } from "./suggestion-history";
+import type { Proposal, ProposalAction, ProposalChange } from "./proposal";
 import type {
-  BuildCodeSuggestionRequest,
-  CodeSuggestion,
-  CodeSuggestionPlanRequest,
-  CodeSuggestionPlanResult,
-  SuggestionSource,
-  CodeSuggestionResult,
   SaveSuggestionProjectGoal,
   SuggestionProjectGoal,
   WorkflowIntent,
@@ -245,13 +239,9 @@ export const desktopIpc = {
   listWorkspaceFiles: "pi-gui:list-workspace-files",
   getWorkspaceFileLineCounts: "pi-gui:get-workspace-file-line-counts",
   findRustReferences: "pi-gui:find-rust-references",
-  suggestionHistory: "pi-gui:suggestion-history",
-  recordSuggestionInteraction: "pi-gui:record-suggestion-interaction",
-  clearSuggestionDraft: "pi-gui:clear-suggestion-draft",
-  getCodeSuggestion: "pi-gui:get-code-suggestion",
-  planCodeSuggestion: "pi-gui:plan-code-suggestion",
-  buildCodeSuggestion: "pi-gui:build-code-suggestion",
-  runSuggestionSeparately: "pi-gui:run-suggestion-separately",
+  listProposals: "pi-gui:list-proposals",
+  proposalAction: "pi-gui:proposal-action",
+  proposalsChanged: "pi-gui:proposals-changed",
   getSuggestionProjectGoal: "pi-gui:get-suggestion-project-goal",
   saveSuggestionProjectGoal: "pi-gui:save-suggestion-project-goal",
   readWorkspaceFile: "pi-gui:read-workspace-file",
@@ -952,29 +942,9 @@ export interface PiDesktopApi {
     paths: readonly string[],
   ): Promise<readonly (number | null)[]>;
   readWorkspaceFile(workspaceId: string, filePath: string): Promise<WorkspaceFilePreview>;
-  suggestionHistory(): Promise<readonly SuggestionHistoryEntry[]>;
-  recordSuggestionInteraction(input: {
-    readonly runId: string;
-    readonly sessionId: string;
-    readonly event: SuggestionInteraction;
-  }): Promise<void>;
-  clearSuggestionDraft(target: SessionRef): Promise<void>;
-  getCodeSuggestion(request: {
-    readonly runId: string;
-    readonly sessionId: string;
-    readonly source: SuggestionSource;
-    readonly previous?: readonly CodeSuggestion[];
-    readonly similarTo?: CodeSuggestion;
-  }): Promise<CodeSuggestionResult>;
-  planCodeSuggestion(
-    request: CodeSuggestionPlanRequest & { readonly runId: string },
-  ): Promise<CodeSuggestionPlanResult>;
-  buildCodeSuggestion(
-    request: BuildCodeSuggestionRequest & { readonly runId: string },
-  ): Promise<string | null>;
-  runSuggestionSeparately(
-    request: BuildCodeSuggestionRequest & { readonly runId: string },
-  ): Promise<WorkspaceSessionTarget>;
+  listProposals(target: SessionRef): Promise<readonly Proposal[]>;
+  proposalAction(target: SessionRef, action: ProposalAction): Promise<void>;
+  onProposalsChanged(listener: (change: ProposalChange) => void): () => void;
   getSuggestionProjectGoal(workspaceId: string): Promise<SuggestionProjectGoal>;
   saveSuggestionProjectGoal(input: SaveSuggestionProjectGoal): Promise<SuggestionProjectGoal>;
   findRustReferences(

@@ -94,35 +94,9 @@ export async function removeWorktree(
   });
 }
 
-export async function startParallelThread(
-  store: WorkspaceOwnerHost,
-  input: StartThreadInput,
-  title: string,
-  startPoint: string,
-  onSettled: () => void,
-): Promise<SessionRef> {
-  let target: SessionRef | undefined;
-  const state = await startThread(store, input, {
-    title,
-    startPoint,
-    onStarted: (ref) => {
-      target = ref;
-    },
-    onSettled,
-  });
-  if (!target) throw new Error(state.lastError || "Pi couldn’t start the separate task.");
-  return target;
-}
-
 export async function startThread(
   store: WorkspaceOwnerHost,
   input: StartThreadInput,
-  background?: {
-    readonly title: string;
-    readonly startPoint: string;
-    readonly onStarted: (ref: SessionRef) => void;
-    readonly onSettled: () => void;
-  },
 ): Promise<DesktopAppState> {
   await store.initialize();
   const rootWorkspace = store.workspaceRefFromState(input.rootWorkspaceId);
@@ -131,102 +105,13 @@ export async function startThread(
   }
 
   return store.withErrorHandling(async () => {
-    // Checked against the folder the user chose the flags in; a new worktree has the
-    // same committed extensions.
-    const extensionFlags = await store.resolveExtensionFlags(
-      input.rootWorkspaceId,
-      input.extensionFlags,
+    const { session, targetWorkspace, initialModel, initialThinkingLevel } = await prepareThread(
+      store,
+      rootWorkspace,
+      input,
     );
-    let targetWorkspace = rootWorkspace;
-    let rollbackWorktree: (() => Promise<void>) | undefined;
-    if (input.environment === "worktree") {
-      const worktreeOptions = {
-        ...buildWorktreeOptions(
-          store,
-          rootWorkspace,
-          undefined,
-          undefined,
-          background?.title ?? input.prompt,
-        ),
-        ...(background ? { startPoint: background.startPoint } : {}),
-      };
-      const created = await store.worktreeManager.createWorktree(rootWorkspace, worktreeOptions);
-      rollbackWorktree = () => rollbackCreatedWorktree(store, rootWorkspace, worktreeOptions);
-      try {
-        const synced = await store.driver.syncWorkspace(created.path, created.displayName);
-        targetWorkspace = synced.workspace;
-      } catch (error) {
-        await rollbackWorktree();
-        throw error;
-      }
-    }
-
     const prompt = input.prompt?.trim() ?? "";
     const attachments = input.attachments ?? [];
-    let session: Awaited<ReturnType<typeof store.driver.createSession>>;
-    let initialModel: { provider: string; modelId: string } | undefined;
-    let initialThinkingLevel: string | undefined;
-    try {
-      const createOptions =
-        (await store.buildCreateSessionOptions(targetWorkspace.workspaceId)) ?? {};
-      initialModel =
-        input.provider && input.modelId
-          ? { provider: input.provider, modelId: input.modelId }
-          : createOptions.initialModel;
-      initialThinkingLevel = input.thinkingLevel ?? createOptions.initialThinkingLevel;
-      session = await store.driver.createSession(targetWorkspace, {
-        ...createOptions,
-        title: background?.title ?? NEW_THREAD_PLACEHOLDER_TITLE,
-        ...(initialModel ? { initialModel } : {}),
-        ...(initialThinkingLevel ? { initialThinkingLevel } : {}),
-        extensionFlagValues: extensionFlags.applied,
-      });
-    } catch (error) {
-      if (rollbackWorktree) {
-        await rollbackWorktree();
-      }
-      throw error;
-    }
-    store.seedSession(session);
-    // Only a start that chose flags (New thread) replaces the workspace's defaults.
-    store.recordExtensionFlags(
-      session.ref,
-      extensionFlags.applied,
-      input.extensionFlags === undefined
-        ? undefined
-        : { workspaceId: input.rootWorkspaceId, chosen: extensionFlags.chosen },
-    );
-    if (background) {
-      const state = await store.refreshState({
-        clearLastError: true,
-        refreshWorktrees: true,
-        markSelectedSessionViewed: false,
-        publishSelectedTranscript: false,
-      });
-      await store.ensureSessionReady(session.ref);
-      // Resolve at send start. The agent keeps running in its own worktree.
-      return new Promise((resolve, reject) => {
-        let started = false;
-        store
-          .sendMessageToSession(session.ref, prompt, attachments, {
-            onStarted: () => {
-              started = true;
-              background.onStarted(session.ref);
-              resolve(state);
-            },
-          })
-          .then(
-            () => {
-              background.onSettled();
-              if (!started) reject(new Error("Pi didn’t start the separate task."));
-            },
-            (error: unknown) => {
-              background.onSettled();
-              if (!started) reject(error instanceof Error ? error : new Error(String(error)));
-            },
-          );
-      });
-    }
     const autoTitleAbortController = new AbortController();
     const pendingAutoTitle = {
       requestToken: randomUUID(),
@@ -277,6 +162,90 @@ export async function startThread(
 
     return state;
   });
+}
+
+export async function createProposalWorktree(
+  store: WorkspaceOwnerHost,
+  input: StartThreadInput,
+  basis: { readonly title: string; readonly commit: string },
+): Promise<SessionRef> {
+  const root = store.workspaceRefFromState(input.rootWorkspaceId);
+  if (!root) throw new Error("The project is no longer available.");
+  const { session } = await prepareThread(store, root, input, basis);
+  await store.refreshState({ refreshWorktrees: true, markSelectedSessionViewed: false });
+  return session.ref;
+}
+
+async function prepareThread(
+  store: WorkspaceOwnerHost,
+  rootWorkspace: WorkspaceRef,
+  input: StartThreadInput,
+  worktree?: { readonly title: string; readonly commit: string },
+) {
+  // Checked against the folder the user chose the flags in; a new worktree has the
+  // same committed extensions.
+  const extensionFlags = await store.resolveExtensionFlags(
+    input.rootWorkspaceId,
+    input.extensionFlags,
+  );
+  let targetWorkspace = rootWorkspace;
+  let rollbackWorktree: (() => Promise<void>) | undefined;
+  if (input.environment === "worktree") {
+    const worktreeOptions = buildWorktreeOptions(
+      store,
+      rootWorkspace,
+      undefined,
+      undefined,
+      worktree?.title ?? input.prompt,
+    );
+    const createAt = worktree
+      ? { ...worktreeOptions, startPoint: worktree.commit }
+      : worktreeOptions;
+    const created = await store.worktreeManager.createWorktree(rootWorkspace, createAt);
+    rollbackWorktree = () => rollbackCreatedWorktree(store, rootWorkspace, worktreeOptions);
+    try {
+      const synced = await store.driver.syncWorkspace(created.path, created.displayName);
+      targetWorkspace = synced.workspace;
+    } catch (error) {
+      await rollbackWorktree();
+      throw error;
+    }
+  }
+
+  let session: Awaited<ReturnType<typeof store.driver.createSession>>;
+  let initialModel: { provider: string; modelId: string } | undefined;
+  let initialThinkingLevel: string | undefined;
+  try {
+    const createOptions =
+      (await store.buildCreateSessionOptions(targetWorkspace.workspaceId)) ?? {};
+    initialModel =
+      input.provider && input.modelId
+        ? { provider: input.provider, modelId: input.modelId }
+        : createOptions.initialModel;
+    initialThinkingLevel = input.thinkingLevel ?? createOptions.initialThinkingLevel;
+    session = await store.driver.createSession(targetWorkspace, {
+      ...createOptions,
+      title: worktree?.title ?? NEW_THREAD_PLACEHOLDER_TITLE,
+      ...(initialModel ? { initialModel } : {}),
+      ...(initialThinkingLevel ? { initialThinkingLevel } : {}),
+      extensionFlagValues: extensionFlags.applied,
+    });
+  } catch (error) {
+    if (rollbackWorktree) {
+      await rollbackWorktree();
+    }
+    throw error;
+  }
+  store.seedSession(session);
+  // Only a start that chose flags (New thread) replaces the workspace's defaults.
+  store.recordExtensionFlags(
+    session.ref,
+    extensionFlags.applied,
+    input.extensionFlags === undefined
+      ? undefined
+      : { workspaceId: input.rootWorkspaceId, chosen: extensionFlags.chosen },
+  );
+  return { session, targetWorkspace, initialModel, initialThinkingLevel };
 }
 
 export async function forkThread(

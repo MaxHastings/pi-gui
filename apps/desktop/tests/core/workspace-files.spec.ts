@@ -272,15 +272,22 @@ test("Files workbench puts the explorer to the right of an open file pane", asyn
     await expect(firstLine).toHaveCSS("white-space", "pre-wrap");
     expect((await menuState()).items[6]?.checked).toBe(false);
 
-    for (const [action, heading] of [
-      ["Build", "What should you be able to do next?"],
-      ["Maintain", "What needs attention?"],
-    ] as const) {
+    for (const action of ["Build", "Maintain"] as const) {
       await choose(action);
-      await expect(window.getByRole("heading", { name: heading, exact: true })).toBeVisible();
-      await expect(window.locator(".suggestions-pane__source")).toHaveText(`${relativePath}:1`);
-      await window.getByRole("button", { name: "Close suggestions" }).click();
+      const card = window.getByRole("article", { name: `${action} proposal` });
+      await expect(card).toBeVisible();
+      await expect(card.locator(".proposal-card__source")).toHaveText(`${relativePath}:1`);
     }
+    await tree.locator(`[data-file-path="${relativePath}"]`).click({ button: "right" });
+    await window
+      .getByRole("button", { name: "Maintain", exact: true })
+      .and(window.locator(".workflow-action-menu button"))
+      .click();
+    const fileProposal = window
+      .getByRole("article", { name: "Maintain proposal" })
+      .filter({ has: window.getByText(relativePath, { exact: true }) });
+    await expect(fileProposal).toBeVisible();
+    await expect(fileProposal.locator(".proposal-card__source")).toHaveText(relativePath);
   } finally {
     await harness.close();
   }

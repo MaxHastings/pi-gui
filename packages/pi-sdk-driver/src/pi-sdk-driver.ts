@@ -1,3 +1,4 @@
+import type { PromptObserver } from "./session-supervisor.js";
 import type {
   SessionCatalogSnapshot,
   WorkspaceCatalogSnapshot,
@@ -90,9 +91,9 @@ export class PiSdkDriver implements SessionDriver {
   sendUserMessage(
     sessionRef: SessionRef,
     input: SessionMessageInput,
-    onStarted?: () => void,
+    observer?: PromptObserver,
   ): Promise<void> {
-    return this.supervisor.sendUserMessage(sessionRef, input, onStarted);
+    return this.supervisor.sendUserMessage(sessionRef, input, observer);
   }
 
   replaceQueuedMessages(
@@ -196,27 +197,6 @@ export class PiSdkDriver implements SessionDriver {
     return this.supervisor.getSessionSchemaInfo(sessionRef);
   }
 
-  generateCodeSuggestion(
-    workspace: WorkspaceRef,
-    prompt: string,
-    model: SessionModelSelection,
-    signal: AbortSignal,
-    systemPrompt: string,
-  ): Promise<string | null> {
-    return completeInMemory(
-      workspace,
-      {
-        prompt,
-        systemPrompt,
-        model,
-        signal,
-        thinkingLevel: "low",
-        requireSuccessfulResponse: true,
-      },
-      { agentDir: this.agentDir },
-    );
-  }
-
   runSuggestionAgent(
     workspace: WorkspaceRef,
     prompt: string,
@@ -233,7 +213,7 @@ export class PiSdkDriver implements SessionDriver {
         model,
         signal,
         customTools,
-        thinkingLevel: "low",
+        thinkingLevel: "off",
         requireSuccessfulResponse: true,
       },
       { agentDir: this.agentDir },

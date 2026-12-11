@@ -1,6 +1,5 @@
 import { WorkspaceOpenActions } from "./workspace-open-actions";
 import type { OpenInEditorState } from "./hooks/use-open-in-editor";
-import { SparkIcon } from "../../ui/icons";
 import type { SessionRecord } from "../../../contracts/desktop-state";
 import { ThreadActionsMenu } from "./thread-actions";
 import type { ThreadAction } from "./thread-actions";
@@ -13,7 +12,6 @@ interface ChatHeaderActionsProps {
   readonly onOpenFolder: () => void;
   readonly threadMenu: ThreadMenuState;
   readonly actions: readonly ThreadAction[] | undefined;
-  readonly onOpenSuggestionHistory: () => void;
 }
 
 /**
@@ -25,7 +23,6 @@ export function ChatHeaderActions({
   session,
   threadMenu,
   actions,
-  onOpenSuggestionHistory,
   openInEditor,
   onOpenFolder,
 }: ChatHeaderActionsProps) {
@@ -53,25 +50,7 @@ export function ChatHeaderActions({
           <span aria-hidden="true">…</span>
         </button>
         {menuOpen && (
-          <ThreadActionsMenu
-            actions={
-              actions
-                ? [
-                    ...actions,
-                    {
-                      id: "suggestion-history",
-                      title: "Suggestion history",
-                      icon: <SparkIcon />,
-                      run: () => {
-                        closeMenu();
-                        onOpenSuggestionHistory();
-                      },
-                    },
-                  ]
-                : []
-            }
-            className="chat-header__menu"
-          >
+          <ThreadActionsMenu actions={actions ?? []} className="chat-header__menu">
             {actions && <div className="workspace-open-actions__separator" role="separator" />}
             <WorkspaceOpenActions
               state={openInEditor}

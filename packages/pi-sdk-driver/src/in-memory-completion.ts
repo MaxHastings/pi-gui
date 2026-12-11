@@ -83,7 +83,8 @@ export async function completeInMemory(
     await session.prompt(options.prompt, { source: "interactive" });
     if (options.signal?.aborted) return null;
     if (options.requireSuccessfulResponse) {
-      const message = session.messages.at(-1);
+      // A terminal tool can finish the turn without a follow-up assistant message.
+      const message = [...session.messages].reverse().find(({ role }) => role === "assistant");
       if (
         !message ||
         message.role !== "assistant" ||

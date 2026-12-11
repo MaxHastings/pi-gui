@@ -38,16 +38,6 @@ const TEST_DECLARATION =
 
 const DECLARATION =
   /^\s*(?:export\s+)?(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?(fn|func|function|def|struct|class|trait|interface|mod)\s+([\w$]+)/;
-const DEPENDENCY_MANIFESTS = [
-  "package.json",
-  "Cargo.toml",
-  "pyproject.toml",
-  "requirements.txt",
-  "go.mod",
-  "Gemfile",
-  "composer.json",
-];
-
 type EvidenceFile = ProjectSuggestionContext["files"][number];
 
 export function projectTextExcerpt(text: string, limit: number): string {
@@ -121,26 +111,18 @@ async function workingTreeExcerpt(
 
 type CheckoutEvidence = Pick<
   ProjectSuggestionContext,
-  "files" | "changedFiles" | "checkoutHead" | "directoryFiles"
+  "files" | "changedFiles" | "checkoutHead" | "cleanCheckoutCommit" | "directoryFiles"
 >;
 const checkoutReads = new Map<string, Promise<CheckoutEvidence>>();
 
 export function readProjectCheckoutEvidence(
   workspacePath: string,
-  focus = "",
-  maintenanceTopic?: string,
   location?: SuggestionLocation,
 ): Promise<CheckoutEvidence> {
-  const key = JSON.stringify([
-    workspacePath,
-    focus,
-    maintenanceTopic,
-    location?.kind,
-    location?.path,
-  ]);
+  const key = JSON.stringify([workspacePath, location?.kind, location?.path]);
   const existing = checkoutReads.get(key);
   if (existing) return existing;
-  const read = scanCheckout(workspacePath, focus, maintenanceTopic?.toLowerCase(), location);
+  const read = scanCheckout(workspacePath, location);
   checkoutReads.set(key, read);
   const clear = () => {
     checkoutReads.delete(key);
@@ -151,8 +133,6 @@ export function readProjectCheckoutEvidence(
 
 async function scanCheckout(
   workspacePath: string,
-  focus: string,
-  maintenanceTopic?: string,
   location?: SuggestionLocation,
 ): Promise<CheckoutEvidence> {
   const directory = location?.kind === "directory" ? location.path : undefined;
@@ -229,7 +209,7 @@ async function scanCheckout(
     .map(({ path }) => path);
   const changedPaths = [
     ...new Set([...rankedChanges.filter(nextToEntry), ...newPaths, ...rankedChanges]),
-  ].slice(0, maintenanceTopic === "structure" ? 3 : 2);
+  ].slice(0, location ? 3 : 2);
   const recentPaths = (latestCommit ?? "")
     .split("\0")
     .map(relative)
@@ -238,12 +218,6 @@ async function scanCheckout(
         SOURCE_FILE.test(path) &&
         !changedFiles.some((changed) => changed.path === path && changed.status === "deleted"),
     );
-  const focusedPath =
-    filePath ??
-    (focus &&
-      [...currentPaths, ...entryCandidates, ...recentPaths].find(
-        (path) => focus.includes(path) || focus.includes(posix.basename(path)),
-      ));
   const directoryFiles = directory
     ? indexedFiles.filter((path) => path.startsWith(`${directory}/`))
     : [];
@@ -265,9 +239,6 @@ async function scanCheckout(
     const path = recentPaths.find((candidate) => !paths.has(candidate));
     if (path) paths.set(path, "recent-commit");
   }
-  if (focusedPath && !paths.has(focusedPath)) {
-    paths.set(focusedPath, currentPaths.includes(focusedPath) ? "working-tree" : "recent-commit");
-  }
   const files: EvidenceFile[] = (
     await Promise.all(
       [...paths].map(async ([path, source]) => {
@@ -275,10 +246,10 @@ async function scanCheckout(
         if (!preview || preview.binary || !preview.content.trim()) return undefined;
         const limit =
           source === "working-tree"
-            ? path === focusedPath
+            ? path === filePath
               ? 1400
               : 850
-            : path === focusedPath
+            : path === filePath
               ? 1200
               : 650;
         const tests =
@@ -296,10 +267,7 @@ async function scanCheckout(
           source === "working-tree"
             ? await workingTreeExcerpt(workspacePath, path, preview.content, excerptLimit)
             : sourceExcerpt(preview.content, excerptLimit);
-        const lines =
-          maintenanceTopic === "structure" && preview.content.length > limit
-            ? preview.content.split("\n")
-            : [];
+        const lines = location && preview.content.length > limit ? preview.content.split("\n") : [];
         const declarations = lines.flatMap((line, index) => {
           const declaration = DECLARATION.exec(line);
           return declaration ? [`${index + 1}: ${declaration[1]} ${declaration[2]}`] : [];
@@ -311,16 +279,6 @@ async function scanCheckout(
       }),
     )
   ).filter((file) => file !== undefined);
-  if (maintenanceTopic === "dependencies") {
-    const manifests = await Promise.all(
-      DEPENDENCY_MANIFESTS.map(async (path) => {
-        const preview = await readWorkspaceFile(workspacePath, path).catch(() => undefined);
-        if (!preview || preview.binary || !preview.content.trim()) return undefined;
-        return { path, excerpt: projectTextExcerpt(preview.content, 800) };
-      }),
-    );
-    files.push(...manifests.filter((file) => file !== undefined).slice(0, 2));
-  }
   if (!files.length) {
     const readme = await readWorkspaceFile(workspacePath, "README.md").catch(() => undefined);
     if (readme && !readme.binary && readme.content.trim()) {
@@ -333,6 +291,9 @@ async function scanCheckout(
   }
   return {
     ...(head?.trim() ? { checkoutHead: head.trim() } : {}),
+    ...(head && status === "" && prefix !== undefined && workspacePrefix === ""
+      ? { cleanCheckoutCommit: head.trim() }
+      : {}),
     ...(changedFiles.length ? { changedFiles: changedFiles.slice(0, 12) } : {}),
     ...(directoryFiles.length ? { directoryFiles: directoryFiles.slice(0, 24) } : {}),
     files,

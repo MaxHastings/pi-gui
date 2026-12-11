@@ -61,7 +61,6 @@ import {
   type BuiltinExtensionEnabled,
 } from "./builtin-extensions.js";
 import { piAddonExtensions } from "./pi-addon-extensions.js";
-import { prepareTaskContext, taskContextExtension } from "./task-context.js";
 import {
   acquireLeaseFile,
   currentLeaseIdentity,
@@ -198,10 +197,15 @@ export interface SyncWorkspaceResult {
   readonly sessions: SessionCatalogSnapshot["sessions"];
 }
 
-/** A send as the supervisor runs it; only a direct send revives an archived thread. */
+export interface PromptObserver {
+  readonly onStarted?: (runId: string) => void;
+  readonly onInputPersisted?: (runId: string, messageId: string) => void;
+}
+
+/** Only a direct send revives an archived thread. */
 type SendInput = SessionMessageInput & {
   readonly revivesArchived?: boolean;
-  readonly onStarted?: () => void;
+  readonly observer?: PromptObserver;
 };
 
 interface ManagedSessionRecord {
@@ -394,7 +398,6 @@ export class SessionSupervisor {
         extensionFactories: [
           ...this.piAddons,
           ...this.builtinExtensions,
-          { name: "pi-gui-task-context", hidden: true, factory: taskContextExtension },
           {
             name: "pi-gui-plan-limits",
             hidden: true,
@@ -1061,7 +1064,7 @@ export class SessionSupervisor {
   async sendUserMessage(
     sessionRef: SessionRef,
     input: SessionMessageInput,
-    onStarted?: () => void,
+    observer?: PromptObserver,
   ): Promise<void> {
     const record = await this.ensureRecord(sessionRef);
     // Counted until the send marks the session busy, so an idle-only archive cannot
@@ -1074,7 +1077,7 @@ export class SessionSupervisor {
       sending = this.sendReadyMessage(record, {
         ...input,
         revivesArchived: true,
-        ...(onStarted ? { onStarted } : {}),
+        ...(observer ? { observer } : {}),
       });
     } finally {
       record.sendsSettling -= 1;
@@ -1208,18 +1211,36 @@ export class SessionSupervisor {
           source: "interactive",
         });
       } else {
-        const onStarted = input.onStarted;
-        const taskContext = input.freshContext ? prepareTaskContext(session) : undefined;
+        const { observer } = input;
         let runStarted = false;
         let unsubscribe: (() => void) | undefined;
-        if (onStarted || taskContext) {
+        if (runId && observer) {
+          // agent_start precedes user-message persistence. Capture the input from the
+          // first branch entry written for this prompt on a later lifecycle event.
+          const previousLeaf = observer.onInputPersisted
+            ? session.sessionManager.getLeafId()
+            : undefined;
           unsubscribe = session.subscribe((event) => {
-            if (event.type !== "agent_start" || record.runningRunId !== runId) return;
-            unsubscribe?.();
-            unsubscribe = undefined;
-            taskContext?.commit();
-            runStarted = true;
-            onStarted?.();
+            if (!runStarted) {
+              if (event.type !== "agent_start" || record.runningRunId !== runId) return;
+              runStarted = true;
+              observer.onStarted?.(runId);
+            } else if (observer.onInputPersisted) {
+              const branch = session.sessionManager.getBranch();
+              const boundary = previousLeaf
+                ? branch.findIndex(({ id }) => id === previousLeaf)
+                : -1;
+              if (previousLeaf && boundary < 0) return;
+              const request = branch
+                .slice(boundary + 1)
+                .find((entry) => entry.type === "message" && entry.message.role === "user");
+              if (!request) return;
+              observer.onInputPersisted(runId, request.id);
+            }
+            if (!observer.onInputPersisted || event.type !== "agent_start") {
+              unsubscribe?.();
+              unsubscribe = undefined;
+            }
           });
         }
         try {
@@ -1227,10 +1248,9 @@ export class SessionSupervisor {
             ...(images && images.length > 0 ? { images } : {}),
             source: "interactive",
           });
-          if (unsubscribe) throw new Error("Pi didn’t start a run for this step.");
+          if (unsubscribe && !runStarted) throw new Error("Pi didn’t start a run for this step.");
         } finally {
           unsubscribe?.();
-          if (!runStarted) taskContext?.restore();
           record.promptStarting = false;
           if (record.abortOnRunStart) {
             // Pi never started a run for this prompt, so nothing is left to stop.
@@ -2976,7 +2996,18 @@ export class SessionSupervisor {
 
         // User cancellation is neither successful completion nor a runtime
         // failure. Publish idle without triggering completion/failure consumers.
-        if (!outcome || outcome.status === "cancelled") return [sessionUpdatedEvent(record)];
+        if (stopped || outcome?.status === "cancelled") {
+          return [
+            {
+              type: "sessionUpdated",
+              sessionRef: record.ref,
+              timestamp,
+              ...(runId ? { runId } : {}),
+              snapshot: { ...buildSnapshot(record), lastRunOutcome: "stopped" },
+            },
+          ];
+        }
+        if (!outcome) return [sessionUpdatedEvent(record)];
 
         return toDriverEvents(
           outcome.status === "completed"

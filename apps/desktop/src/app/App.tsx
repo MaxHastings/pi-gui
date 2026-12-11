@@ -25,7 +25,7 @@ import { DiffPanel } from "../features/workbench/diff-panel";
 import type { DiffPanelFileRequest } from "../features/workbench/diff-panel-types";
 import { FileWorkbench } from "../features/workbench/file-workbench";
 import { GoalRow } from "../features/workbench/project-goal";
-import { SuggestionSurface, useSuggestionsPane } from "../features/workbench/suggestions-pane";
+import { useProposals } from "../features/conversation/use-proposals";
 import { SchemaSkewNotice, StartupDiagnostics } from "./desktop-notices";
 import { useWorkbench } from "../features/workbench/use-workbench";
 import {
@@ -287,14 +287,29 @@ export default function App() {
     running: selectedSessionRunning,
     workbench,
   });
+  const focusComposer = () => {
+    window.requestAnimationFrame(() => {
+      if (restoreTopmostDialogFocus()) return;
+      composerRef.current?.focus();
+    });
+  };
+  const proposals = useProposals({
+    api,
+    target: workbenchTarget,
+    setComposerDraft,
+    composerDraftRef,
+    focusComposer,
+    editingQueue: Boolean(editingQueuedMessageId),
+  });
   const timelineRows = useMemo(
     () =>
       buildDisplayTimelineItems(pins.timeline, {
         lastTurnRunning: selectedSessionRunning,
         runningLabel,
         turnChanges: turnChanges.turns,
+        proposals: proposals.proposals,
       }),
-    [pins.timeline, selectedSessionRunning, runningLabel, turnChanges.turns],
+    [pins.timeline, selectedSessionRunning, runningLabel, turnChanges.turns, proposals.proposals],
   );
   const viewport = useTimelineViewport({
     sessionKey: selectedSessionKey,
@@ -303,6 +318,8 @@ export default function App() {
     transcriptReady: !isTranscriptLoading && !transcriptFailed,
     paneRef: timelinePaneRef,
   });
+  const { revealNewRow } = proposals;
+  useEffect(() => revealNewRow(viewport.jumpToLatest), [revealNewRow, viewport.jumpToLatest]);
   const threadSearch = useThreadSearch(
     timelinePaneRef,
     viewport.navigateToElement,
@@ -390,24 +407,6 @@ export default function App() {
       selectThreadRef.current({ workspaceId: entry.workspaceId, sessionId: entry.session.id }),
   });
   const threadShortcutOrderRef = useRef<readonly ThreadListEntry[] | null>(null);
-  const focusComposer = () => {
-    window.requestAnimationFrame(() => {
-      if (restoreTopmostDialogFocus()) return;
-      composerRef.current?.focus();
-    });
-  };
-  const suggestions = useSuggestionsPane(
-    sidePanelAvailable ? selectedSessionKey : "",
-    setComposerDraft,
-    focusComposer,
-    {
-      api,
-      target: workbenchTarget,
-      editingQueuedMessageId,
-      readText: () => composerDraftRef.current,
-      running: selectedSessionRunning,
-    },
-  );
   const handleViewFileInDiff = useCallback((path: string) => {
     const workspace = selectedWorkspaceRef.current;
     if (!workspace) return;
@@ -797,7 +796,6 @@ export default function App() {
   const mainClassName = [
     "main",
     sidePanelVisible ? "main--with-side-panel" : "",
-    suggestions.entry ? "main--suggestions" : "",
     snapshot.startupDiagnostics.length > 0 ? "main--with-startup-diagnostics" : "",
   ]
     .filter(Boolean)
@@ -1052,7 +1050,6 @@ export default function App() {
               actions={snapshot.activeView === "threads" ? selectedThreadActions : undefined}
               session={snapshot.activeView === "threads" ? selectedSession : undefined}
               threadMenu={threadMenu}
-              onOpenSuggestionHistory={suggestions.openHistory}
               openInEditor={openInEditor}
               onOpenFolder={openSelectedWorkspaceFolder}
             />
@@ -1153,7 +1150,10 @@ export default function App() {
                     <ConversationTimeline
                       key={selectedSessionKey}
                       transcript={pins.timeline}
-                      onSuggest={suggestions.open}
+                      proposalControls={proposals}
+                      proposalArchived={Boolean(selectedSession.archivedAt)}
+                      onOpenProposalThread={handleSelectSession}
+                      onSuggest={selectedSession.archivedAt ? undefined : proposals.open}
                       running={selectedSessionRunning}
                       isTranscriptLoading={isTranscriptLoading}
                       transcriptFailed={transcriptFailed}
@@ -1182,7 +1182,10 @@ export default function App() {
                   />
                 ) : null}
                 <ComposerPanel
-                  workflow={suggestions.workflow}
+                  workflow={{
+                    openBuild: () => proposals.open({ kind: "project", intent: "next-step" }),
+                    openMaintain: () => proposals.open({ kind: "project", intent: "maintain" }),
+                  }}
                   key={selectedSessionKey}
                   preparingTaskDraft={extensionHostActions.preparingTaskDraft}
                   activeSlashCommand={slashMenu.activeSlashFlow?.command}
@@ -1237,7 +1240,7 @@ export default function App() {
                   }
                   selectedSlashOption={slashMenu.selectedSlashOption}
                   slashOptionEmptyState={slashMenu.slashOptionEmptyState}
-                  setComposerDraft={suggestions.updateDraft}
+                  setComposerDraft={setComposerDraft}
                   showSlashOptionMenu={slashMenu.showSlashOptionMenu}
                   showSlashMenu={slashMenu.showSlashMenu}
                   slashOptions={slashMenu.slashOptions}
@@ -1262,13 +1265,6 @@ export default function App() {
                   onDismissExtensionDock={shownExtensionDock.dismiss}
                   extensionNotices={selectedExtensionUi?.notices}
                   annotations={transcriptAnnotations}
-                />
-                <SuggestionSurface
-                  api={api}
-                  sessionId={selectedSession.id}
-                  state={suggestions}
-                  onOpenSource={workbench.openFile}
-                  onOpenThread={handleSelectSession}
                 />
               </div>
               {activeExtensionDialog ? (
@@ -1388,7 +1384,7 @@ export default function App() {
                       key={selectedSessionKey}
                       api={api}
                       onTabsChange={workbench.setFiles}
-                      onSuggest={suggestions.open}
+                      onSuggest={proposals.open}
                       sessionStatus={selectedSession.status}
                       tabs={workbench.view.files.tabs}
                       worktree={filesWorktree}

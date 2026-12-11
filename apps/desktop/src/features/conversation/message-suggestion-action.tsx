@@ -49,7 +49,6 @@ export function messageSuggestionComponents(
         messageId,
         start: start + offset,
         end: end + offset,
-        preview: passagePreview(text.slice(start, end)),
         ...(tag.startsWith("h") ? { includeFollowing: true } : {}),
       };
       return createElement(
@@ -70,11 +69,6 @@ export function messageSuggestionComponents(
     h5: block("h5"),
     h6: block("h6"),
   };
-}
-
-export function passagePreview(text: string): string {
-  const line = text.trim().replace(/\s+/g, " ");
-  return line.length > 75 ? `${line.slice(0, 72)}…` : line;
 }
 
 export function PassageWorkflowActions({
