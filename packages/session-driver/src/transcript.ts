@@ -122,7 +122,14 @@ export interface SessionTranscriptPin {
   readonly card: ExtensionCard | null;
 }
 
+export interface SessionTranscriptContextBoundary {
+  readonly kind: "contextBoundary";
+  readonly id: string;
+  readonly createdAt: string;
+}
+
 export type SessionTranscriptItem =
+  | SessionTranscriptContextBoundary
   | SessionTranscriptMessage
   | SessionTranscriptToolCall
   | SessionTranscriptCustomMessage

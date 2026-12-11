@@ -1,5 +1,6 @@
 import { basename } from "node:path";
 import {
+  buildContextEntries,
   sessionEntryToContextMessages,
   type CustomEntry,
   type SessionEntry,
@@ -19,6 +20,7 @@ import type {
   SessionTranscriptAttachment,
   SessionTranscriptCard,
   SessionTranscriptCustomMessage,
+  SessionTranscriptContextBoundary,
   SessionTranscriptItem,
   SessionTranscriptPin,
   SessionRunOutcome,
@@ -341,6 +343,14 @@ export function injectFileAttachmentPreamble(
   return text ? `${block}\n${text}` : block;
 }
 
+export const FRESH_CONTEXT_BOUNDARY = "pi-gui.fresh-context";
+
+function freshContextBoundary(entry: SessionEntry): SessionTranscriptContextBoundary | undefined {
+  if (entry.type !== "compaction" || !isRecord(entry.details)) return;
+  if (entry.details.type !== FRESH_CONTEXT_BOUNDARY || typeof entry.details.id !== "string") return;
+  return { kind: "contextBoundary", id: entry.details.id, createdAt: entry.timestamp };
+}
+
 export const USER_MESSAGE_TAG_ENTRY = "pi-gui.user-message-tag";
 
 export function readUserMessageTag(entry: SessionEntry | undefined) {
@@ -358,6 +368,7 @@ export function readUserMessageTag(entry: SessionEntry | undefined) {
 
 /** One thing the transcript draws: a context message, or a custom entry pi itself projects to nothing. */
 type DisplaySource =
+  | SessionTranscriptContextBoundary
   | { readonly kind: "message"; readonly message: unknown }
   | {
       readonly kind: "card";
@@ -379,7 +390,7 @@ export function transcriptFromMessages(
  * branch's pins. Pins read the whole branch, so a compaction never unpins one.
  */
 export function transcriptFromSession(
-  sessionManager: Pick<SessionManager, "buildContextEntries" | "getBranch" | "getEntry">,
+  sessionManager: Pick<SessionManager, "getBranch" | "getEntry">,
   fallbackTimestamp = nowIso(),
 ): SessionTranscriptItem[] {
   return [
@@ -397,6 +408,10 @@ function transcriptFromSources(
   const cardIndexById = new Map<string, number>();
 
   for (const [index, source] of sources.entries()) {
+    if (source.kind === "contextBoundary") {
+      transcript.push(source);
+      continue;
+    }
     if (source.kind === "card") {
       const { item } = source;
       // A keyed card (or a pin's error row) stays where it first appeared and shows its latest write.
@@ -498,7 +513,7 @@ export function customMessageTranscriptItem(
  * projector supplies the original message and summary content for that range.
  */
 export function displayMessagesFromSession(
-  sessionManager: Pick<SessionManager, "buildContextEntries" | "getEntry">,
+  sessionManager: Pick<SessionManager, "getBranch" | "getEntry">,
 ) {
   return displaySourcesFromSession(sessionManager).flatMap((source) =>
     source.kind === "message" ? [source.message] : [],
@@ -510,30 +525,55 @@ export function displayMessagesFromSession(
  * messages, so cards are read from the entries directly.
  */
 function displaySourcesFromSession(
-  sessionManager: Pick<SessionManager, "buildContextEntries" | "getEntry">,
+  sessionManager: Pick<SessionManager, "getBranch" | "getEntry">,
 ): DisplaySource[] {
-  return sessionManager.buildContextEntries().flatMap((entry, index): DisplaySource[] => {
-    if (isExtensionCardEntry(entry)) {
-      return [{ kind: "card", item: transcriptItemFromCardEntry(entry) }];
+  const branch = sessionManager.getBranch();
+  const sources: DisplaySource[] = [];
+  let start = 0;
+  // Each fresh context has its own compaction range. Keep the visible history
+  // from earlier ranges while Pi runs with just its latest range.
+  for (const [index, entry] of branch.entries()) {
+    const boundary = freshContextBoundary(entry);
+    if (!boundary) continue;
+    appendRange(branch.slice(start, index));
+    sources.push(boundary);
+    start = index;
+  }
+  appendRange(branch.slice(start));
+  return sources;
+
+  function appendRange(range: SessionEntry[]) {
+    const byId = new Map(range.map((entry) => [entry.id, entry]));
+    for (const source of project(buildContextEntries(range, range.at(-1)?.id, byId))) {
+      sources.push(source);
     }
-    // A pin is drawn above the composer; only a malformed one leaves a row where it was written.
-    if (isExtensionPinEntry(entry)) {
-      const item = transcriptItemFromPinEntry(entry);
-      return item.kind === "custom" ? [{ kind: "card", item }] : [];
-    }
-    // A retained range can contain older compactions. Only the latest one,
-    // which Pi places first, contributes a summary (matching Pi's projection).
-    if (entry.type === "compaction" && index > 0) return [];
-    const parent =
-      entry.type === "message" && entry.message.role === "user" && entry.parentId
-        ? sessionManager.getEntry(entry.parentId)
-        : undefined;
-    const messageTag = readUserMessageTag(parent)?.messageTag;
-    return sessionEntryToContextMessages(entry).map((message) => ({
-      kind: "message",
-      message: { ...message, id: entry.id, messageTag },
-    }));
-  });
+  }
+
+  function project(entries: readonly SessionEntry[]): DisplaySource[] {
+    return entries.flatMap((entry, index): DisplaySource[] => {
+      if (freshContextBoundary(entry)) return [];
+      if (isExtensionCardEntry(entry)) {
+        return [{ kind: "card", item: transcriptItemFromCardEntry(entry) }];
+      }
+      // A pin is drawn above the composer; only a malformed one leaves a row where it was written.
+      if (isExtensionPinEntry(entry)) {
+        const item = transcriptItemFromPinEntry(entry);
+        return item.kind === "custom" ? [{ kind: "card", item }] : [];
+      }
+      // A retained range can contain older compactions. Only the latest one,
+      // which Pi places first, contributes a summary (matching Pi's projection).
+      if (entry.type === "compaction" && index > 0) return [];
+      const parent =
+        entry.type === "message" && entry.message.role === "user" && entry.parentId
+          ? sessionManager.getEntry(entry.parentId)
+          : undefined;
+      const messageTag = readUserMessageTag(parent)?.messageTag;
+      return sessionEntryToContextMessages(entry).map((message) => ({
+        kind: "message",
+        message: { ...message, id: entry.id, messageTag },
+      }));
+    });
+  }
 }
 
 export function isExtensionCardEntry(entry: { readonly type: string }): entry is CustomEntry {

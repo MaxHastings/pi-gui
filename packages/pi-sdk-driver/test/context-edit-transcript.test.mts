@@ -160,3 +160,31 @@ await test("display projection preserves compaction ranges and original tool res
   assert.match(JSON.stringify(tool.output), /original tool content/);
   assert.doesNotMatch(JSON.stringify(tool.output), /redacted model content/);
 });
+
+await test("fresh-context boundaries keep the display ranges on both sides of normal compaction", () => {
+  const manager = SessionManager.inMemory();
+  manager.appendMessage({ role: "user", content: "covered by summary", timestamp: Date.now() });
+  const kept = manager.appendMessage({
+    role: "user",
+    content: "previous task",
+    timestamp: Date.now(),
+  });
+  manager.appendCompaction("previous task summary", kept, 1000);
+  const cut = manager.appendCompaction("A fresh task starts here.", null, 0, {
+    type: "pi-gui.fresh-context",
+    id: "fresh-1",
+  });
+  assert.doesNotMatch(JSON.stringify(manager.buildSessionContext().messages), /previous task/);
+
+  manager.appendMessage({ role: "user", content: "new task", timestamp: Date.now() });
+  manager.appendCompaction("new task summary", cut, 1000);
+  const text = transcriptFromMessages(displayMessagesFromSession(manager)).flatMap((item) =>
+    item.kind === "message" ? [item.text] : [],
+  );
+  assert.deepEqual(text, [
+    "previous task summary",
+    "previous task",
+    "new task summary",
+    "new task",
+  ]);
+});
