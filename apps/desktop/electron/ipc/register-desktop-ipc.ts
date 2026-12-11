@@ -1184,6 +1184,10 @@ function registerWorkspaceFileIpc(
     },
   );
   const pendingSuggestions = new WeakMap<Electron.WebContents, AbortController>();
+  const planPrefetchScopes = new WeakMap<
+    Electron.WebContents,
+    { readonly runId: string; readonly controller: AbortController }
+  >();
   const completeSuggestion = async <T>(
     contents: Electron.WebContents,
     complete: (target: SessionRef, signal: AbortSignal) => Promise<T>,
@@ -1219,10 +1223,19 @@ function registerWorkspaceFileIpc(
     desktopIpc.recordSuggestionInteraction,
     expectSuggestionInteraction,
     (input, { contents }) => {
+      const scope = planPrefetchScopes.get(contents);
+      if (input.event.type === "closed" && scope?.runId === input.runId) {
+        scope.controller.abort("closed-suggestions");
+        planPrefetchScopes.delete(contents);
+      }
       const target = windows.targetForSender(contents);
       if (target?.sessionId !== input.sessionId) {
-        if (input.event.type === "playtest")
-          throw new Error("Return to the thread for this playtest.");
+        if (
+          input.event.type === "playtest" ||
+          input.event.type === "saved-step" ||
+          input.event.type === "dismissed-step"
+        )
+          throw new Error("Return to the original thread to save this step.");
         return;
       }
       return workspace.recordSuggestionHistory(target, [input.runId], input.event);
@@ -1238,6 +1251,7 @@ function registerWorkspaceFileIpc(
     contents: Electron.WebContents,
     prefetch: boolean,
     complete: (target: SessionRef, signal: AbortSignal) => Promise<T>,
+    runId?: string,
   ) => {
     if (!prefetch) return completeSuggestion(contents, complete);
     const target = windows.targetForSender(contents);
@@ -1247,7 +1261,15 @@ function registerWorkspaceFileIpc(
         message: "There is no suggestion to prefetch.",
       });
     }
-    return complete(target, AbortSignal.timeout(60_000));
+    const timeout = AbortSignal.timeout(60_000);
+    if (!runId) return complete(target, timeout);
+    let scope = planPrefetchScopes.get(contents);
+    if (scope?.runId !== runId) {
+      scope?.controller.abort("replaced");
+      scope = { runId, controller: new AbortController() };
+      planPrefetchScopes.set(contents, scope);
+    }
+    return complete(target, AbortSignal.any([timeout, scope.controller.signal]));
   };
   handleSuggestion(
     desktopIpc.getCodeSuggestion,
@@ -1292,18 +1314,36 @@ function registerWorkspaceFileIpc(
     prefetch: expectRecord(raw, "suggestion request").prefetch === true,
   });
   handleSuggestion(desktopIpc.planCodeSuggestion, expectPlanRun, (input, { contents }) =>
-    suggest(contents, input.prefetch, (target, signal) =>
-      workspace.planCodeSuggestion(target, input, signal, input.prefetch ? undefined : input.runId),
+    suggest(
+      contents,
+      input.prefetch,
+      (target, signal) =>
+        workspace.planCodeSuggestion(
+          target,
+          input,
+          signal,
+          input.prefetch ? undefined : input.runId,
+        ),
+      input.runId,
     ),
   );
-  const expectBuild = (raw: unknown) => ({
-    ...expectPlanRun(raw),
-    step: expectSuggestionBuildStep(expectRecord(raw, "suggestion build").step),
-    repairPlaytestId:
-      expectRecord(raw, "suggestion build").repairPlaytestId === undefined
-        ? undefined
-        : expectSuggestionRunId(expectRecord(raw, "suggestion build").repairPlaytestId),
-  });
+  const expectBuild = (raw: unknown) => {
+    const input = expectRecord(raw, "suggestion build");
+    return {
+      ...expectPlanRun(raw),
+      step: expectSuggestionBuildStep(input.step),
+      repairPlaytestId:
+        input.repairPlaytestId === undefined
+          ? undefined
+          : expectSuggestionRunId(input.repairPlaytestId),
+      savedStepId:
+        input.savedStepId === undefined ? undefined : expectSuggestionRunId(input.savedStepId),
+      parallelBasis:
+        input.parallelBasis === undefined
+          ? undefined
+          : expectParallelSuggestionBasis(input.parallelBasis),
+    };
+  };
   handleSuggestion(desktopIpc.runSuggestionSeparately, expectBuild, (input, { contents }) => {
     const target = windows.targetForSender(contents);
     if (!target || target.sessionId !== input.sessionId)
@@ -1541,6 +1581,31 @@ function expectSuggestionInteraction(raw: unknown) {
   const value = expectRecord(input.event, "suggestion interaction event");
   let event: SuggestionInteraction;
   switch (value.type) {
+    case "saved-step": {
+      const plan = expectSuggestionPlanRequest({ ...value, sessionId: input.sessionId });
+      if (
+        (value.action === "playtest" && plan.suggestion.availability !== "try-now") ||
+        (value.action === "build" &&
+          plan.suggestion.availability &&
+          plan.suggestion.availability !== "after") ||
+        (value.action !== "playtest" && value.action !== "build")
+      ) {
+        throw new Error("Invalid saved step.");
+      }
+      event = {
+        type: value.type,
+        id: expectSuggestionRunId(value.id),
+        action: value.action,
+        source: plan.source,
+        suggestion: plan.suggestion,
+        choices: plan.choices,
+        step: expectSuggestionBuildStep(value.step),
+      };
+      break;
+    }
+    case "dismissed-step":
+      event = { type: value.type, id: expectSuggestionRunId(value.id) };
+      break;
     case "playtest": {
       const suggestion = expectSuggestionIdea(value.suggestion);
       if (
@@ -1622,4 +1687,14 @@ function expectSuggestionBuildStep(raw: unknown): SuggestionBuildStep {
     work: expectSuggestionText(step.work, "work", MAX_SUGGESTION_STEP_LENGTH),
     verify: expectSuggestionText(step.verify, "verify", MAX_SUGGESTION_STEP_LENGTH),
   };
+}
+
+function expectParallelSuggestionBasis(raw: unknown) {
+  const value = expectRecord(raw, "separate task basis");
+  const commit = expectNonEmptyString(value.commit, "checkout commit");
+  const workRevision = expectNonEmptyString(value.workRevision, "work revision");
+  if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(commit) || !/^[a-f0-9]{64}$/.test(workRevision)) {
+    throw new Error("Invalid separate task basis.");
+  }
+  return { commit, workRevision };
 }

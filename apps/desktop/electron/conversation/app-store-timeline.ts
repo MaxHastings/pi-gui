@@ -105,6 +105,7 @@ export function appendQueuedUserMessage(
     role: "user" as const,
     text: message.text,
     createdAt: message.createdAt,
+    ...(message.mode === "steer" ? { steering: true as const } : {}),
     ...(message.attachments?.length
       ? {
           attachments: message.attachments.map((attachment) => ({ ...attachment })),

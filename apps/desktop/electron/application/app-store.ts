@@ -1,8 +1,9 @@
-import { SuggestionPrefetch } from "../platform/files/suggestion-prefetch";
+import { SuggestionPrefetch, SuggestionPrefetchQueue } from "../platform/files/suggestion-prefetch";
 import { buildProjectSuggestionContext } from "../platform/files/project-suggestion-context";
 import { SuggestionHistory } from "../platform/files/suggestion-history";
 import {
   latestPlaytestResults,
+  savedSuggestionSteps,
   type SuggestionHistoryEvent,
 } from "../../contracts/suggestion-history";
 import {
@@ -41,7 +42,7 @@ import { JsonCatalogStore } from "@pi-gui/catalogs/node";
 import { sessionKey } from "@pi-gui/session-driver";
 import type { ExtensionFlagValues, SessionSchemaInfo } from "@pi-gui/session-driver";
 import type { BrowserWindow } from "electron";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 import { homedir, hostname } from "node:os";
 import { join, resolve, sep } from "node:path";
@@ -303,9 +304,14 @@ export class DesktopAppStore {
   private scheduledTasksWritable = false;
   private readonly attachmentStore: AttachmentStore;
   private readonly suggestionHistory: SuggestionHistory;
-  private readonly nextStepPrefetch = new SuggestionPrefetch<CodeSuggestionResult>();
+  private readonly suggestionPrefetchQueue = new SuggestionPrefetchQueue();
+  private readonly nextStepPrefetch = new SuggestionPrefetch<CodeSuggestionResult>(
+    this.suggestionPrefetchQueue,
+  );
   private readonly parallelSuggestionProjects = new Set<string>();
-  private readonly questionPrefetch = new SuggestionPrefetch<CodeSuggestionPlanResult>();
+  private readonly questionPrefetch = new SuggestionPrefetch<CodeSuggestionPlanResult>(
+    this.suggestionPrefetchQueue,
+  );
   private readonly claimedSuggestionDrafts = new Set<string>();
   private readonly sessionState = new SessionStateMap();
   private readonly taskWorkbenchTemplatesBySession = new Map<string, TaskWorkbenchTemplate>();
@@ -1000,7 +1006,8 @@ export class DesktopAppStore {
     event: SuggestionHistoryEvent,
   ) {
     const write = this.suggestionHistory.record(target, runIds, event);
-    if (event.type === "playtest") return write;
+    if (event.type === "playtest" || event.type === "saved-step" || event.type === "dismissed-step")
+      return write;
     await write.catch((error: unknown) => {
       console.warn("[suggestion history] Could not record event", error);
     });
@@ -1059,7 +1066,7 @@ export class DesktopAppStore {
       : previous.length
         ? "The developer asked for fresh suggestions. Explore different directions from the earlier options where supported by the project and source. Do not repeat those ideas with new wording."
         : "";
-    const generate = async (): Promise<CodeSuggestionResult> => {
+    const generate = async (signal: AbortSignal): Promise<CodeSuggestionResult> => {
       try {
         const response = await this.driver.generateCodeSuggestion(
           workspace,
@@ -1113,9 +1120,11 @@ export class DesktopAppStore {
         return { state: "unavailable", context, message: "Couldn’t get a suggestion. Try again." };
       }
     };
-    if (prefetchKey && !runId) return this.nextStepPrefetch.warm(prefetchKey, generate);
-    const prepared = prefetchKey ? await this.nextStepPrefetch.get(prefetchKey) : undefined;
-    return finish(!signal.aborted && prepared ? prepared : await generate());
+    if (prefetchKey && !runId) {
+      return (await this.nextStepPrefetch.warm(prefetchKey, signal, generate)) ?? { state: "none" };
+    }
+    const prepared = prefetchKey ? await this.nextStepPrefetch.get(prefetchKey, signal) : undefined;
+    return finish(prepared ?? (await generate(signal)));
   }
 
   async planCodeSuggestion(
@@ -1145,7 +1154,12 @@ export class DesktopAppStore {
       ...(request.smallerThan ? { smallerThan: request.smallerThan } : {}),
     });
     const prefetchKey = JSON.stringify([sessionKey(target), workspace.path, model, payload]);
-    const generate = async (): Promise<CodeSuggestionPlanResult> => {
+    const unavailable = {
+      state: "unavailable" as const,
+      message: "The next step timed out. Try again.",
+    };
+    const generate = async (signal: AbortSignal): Promise<CodeSuggestionPlanResult> => {
+      if (signal.aborted) return unavailable;
       try {
         const response = await this.driver.generateCodeSuggestion(
           workspace,
@@ -1156,11 +1170,21 @@ export class DesktopAppStore {
             ? `${SUGGESTION_PLANNING_PROMPT} Help confirm the selected symptom before committing to a fix. If evidence is missing, offer a short question or a diagnostic first step.`
             : SUGGESTION_PLANNING_PROMPT,
         );
-        if (signal.aborted)
-          return { state: "unavailable", message: "The next step timed out. Try again." };
+        if (signal.aborted) return unavailable;
         if (response === null)
           return { state: "unavailable", message: "The selected model is unavailable." };
-        return parseSuggestionPlan(response, request.choices);
+        const plan = parseSuggestionPlan(response, request.choices);
+        if (plan.state !== "ready" || request.suggestion.availability !== "parallel") return plan;
+        if (!("files" in context) || !context.checkoutHead || !context.workRevision) {
+          return {
+            state: "blocked",
+            prerequisite: "A committed project checkout is needed to run separately.",
+          };
+        }
+        return {
+          ...plan,
+          parallelBasis: { commit: context.checkoutHead, workRevision: context.workRevision },
+        };
       } catch {
         return {
           state: "unavailable",
@@ -1170,9 +1194,10 @@ export class DesktopAppStore {
         };
       }
     };
-    if (!runId) return this.questionPrefetch.warm(prefetchKey, generate);
-    const prepared = await this.questionPrefetch.get(prefetchKey);
-    return finish(!signal.aborted && prepared ? prepared : await generate(), context);
+    if (!runId)
+      return (await this.questionPrefetch.warm(prefetchKey, signal, generate)) ?? unavailable;
+    const prepared = await this.questionPrefetch.get(prefetchKey, signal);
+    return finish(prepared ?? (await generate(signal)), context);
   }
 
   async runSuggestionSeparately(
@@ -1185,6 +1210,7 @@ export class DesktopAppStore {
       !isProjectSuggestionSource(request.source) ||
       request.source.intent === "investigate" ||
       request.repairPlaytestId ||
+      request.savedStepId ||
       request.suggestion.availability !== "parallel"
     )
       throw new Error("Select a next step that can run separately.");
@@ -1193,6 +1219,15 @@ export class DesktopAppStore {
     if (!rootWorkspaceId) throw new Error("This thread has no project checkout.");
     const input = await this.prepareCodeSuggestion(target, request.source);
     if (input.state === "unavailable") throw new Error(input.message);
+    const basis = request.parallelBasis;
+    if (
+      !basis ||
+      !("files" in input.context) ||
+      input.context.checkoutHead !== basis.commit ||
+      input.context.workRevision !== basis.workRevision
+    ) {
+      throw new Error("The checkout or active work changed. Refresh the plan before starting it.");
+    }
     if (this.parallelSuggestionProjects.has(rootWorkspaceId)) {
       throw new Error("This project already has a separate next step in progress.");
     }
@@ -1202,9 +1237,15 @@ export class DesktopAppStore {
     this.parallelSuggestionProjects.add(rootWorkspaceId);
     const text = [
       "Complete this independent task in this checkout only.",
-      ...("files" in input.context && input.context.inProgressRequest
+      ...("files" in input.context
         ? [
-            `Parallel work to avoid (context only): ${JSON.stringify(input.context.inProgressRequest)}`,
+            `Parallel work to avoid (context only): ${JSON.stringify(
+              [
+                input.context.inProgressRequest,
+                ...(input.context.steeringAmendments ?? []),
+                ...(input.context.queuedRequests ?? []),
+              ].filter(Boolean),
+            )}`,
           ]
         : []),
       ...formatSuggestionStep(request.choices, request.step),
@@ -1220,6 +1261,7 @@ export class DesktopAppStore {
           modelId: input.model.modelId,
         },
         request.suggestion.title,
+        basis.commit,
         release,
       );
       await this.recordSuggestionHistory(target, [runId], {
@@ -1246,10 +1288,18 @@ export class DesktopAppStore {
     if (target.sessionId !== request.sessionId) {
       return "Return to the original thread to build this step.";
     }
+    const saved = request.savedStepId
+      ? savedSuggestionSteps(await this.suggestionHistory.read(target)).find(
+          ({ id, action }) => id === request.savedStepId && action === "build",
+        )
+      : undefined;
+    if (request.savedStepId && (!saved || request.repairPlaytestId))
+      return "This saved step is no longer available.";
+    if (saved) request = { ...request, ...saved };
     if (
       request.repairPlaytestId
         ? !isProjectSuggestionSource(request.source)
-        : request.suggestion.availability
+        : request.suggestion.availability && request.suggestion.availability !== "after"
     ) {
       return "Use the action on this suggestion to continue.";
     }
@@ -1329,6 +1379,7 @@ export class DesktopAppStore {
               type: "sent",
               route: playtest ? "repair" : "build",
               text,
+              ...(saved ? { savedStepId: saved.id } : {}),
             }).then(
               () => resolve(null),
               () => resolve(null),
@@ -1384,6 +1435,7 @@ export class DesktopAppStore {
     );
     if (isProjectSuggestionSource(request)) {
       const key = sessionKey(target);
+      const queued = options?.forBuild ? [] : this.getQueuedComposerMessages(target);
       const transcript = options?.forBuild
         ? []
         : (this.sessionState.transcriptCache.get(key) ??
@@ -1399,15 +1451,25 @@ export class DesktopAppStore {
             ) ?? [],
             this.sessionState.activeAssistantMessageBySession.get(key),
             session.status === "running",
-            this.getQueuedComposerMessages(target)
-              .map(({ text }) => text)
-              .filter(Boolean),
+            queued.map(({ text }) => text).filter(Boolean),
             this.sessionState.lastRunOutcomeBySession.get(key),
           );
       if (!options?.forBuild) {
-        const results = latestPlaytestResults(
-          await this.suggestionHistory.read(target).catch(() => []),
-        );
+        const workRevision = createHash("sha256")
+          .update(
+            JSON.stringify([
+              this.sessionState.runMetricsBySession.get(key)?.runId,
+              context.inProgressRequest,
+              context.steeringAmendments,
+              queued.map(({ id, mode, text }) => [id, mode, text]),
+            ]),
+          )
+          .digest("hex");
+        const history = await this.suggestionHistory.read(target).catch(() => []);
+        const results = latestPlaytestResults(history);
+        const saved = savedSuggestionSteps(history)
+          .slice(0, 5)
+          .map(({ step }) => step.outcome);
         const latest = results[0];
         const unresolved = results.find(({ result }) => result === "still-broken");
         const playtestResults = latest
@@ -1422,7 +1484,12 @@ export class DesktopAppStore {
         return {
           workspace,
           model: { provider, modelId },
-          context: { ...context, playtestResults },
+          context: {
+            ...context,
+            playtestResults,
+            workRevision,
+            ...(saved.length ? { savedSteps: saved } : {}),
+          },
         };
       }
       return { workspace, model: { provider, modelId }, context };

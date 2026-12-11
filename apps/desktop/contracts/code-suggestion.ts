@@ -59,7 +59,11 @@ export interface ProjectSuggestionContext extends ProjectSuggestionSource {
   }[];
   readonly lastRunOutcome?: "completed" | "stopped" | "failed" | "incomplete";
   readonly inProgressRequest?: string;
+  readonly steeringAmendments?: readonly string[];
+  readonly checkoutHead?: string;
+  readonly workRevision?: string;
   readonly queuedRequests?: readonly string[];
+  readonly savedSteps?: readonly string[];
   readonly changedFiles?: readonly { readonly path: string; readonly status: string }[];
   readonly files: readonly {
     readonly path: string;
@@ -132,6 +136,11 @@ export interface CodeSuggestionPlanRequest {
   readonly smallerThan?: SuggestionBuildStep;
 }
 
+export interface ParallelSuggestionBasis {
+  readonly commit: string;
+  readonly workRevision: string;
+}
+
 export const MAX_SUGGESTION_STEP_LENGTH = 240;
 
 export interface SuggestionBuildStep {
@@ -142,13 +151,42 @@ export interface SuggestionBuildStep {
 
 export type CodeSuggestionPlanResult =
   | { readonly state: "question"; readonly question: string; readonly options: readonly string[] }
-  | { readonly state: "ready"; readonly step: SuggestionBuildStep }
+  | {
+      readonly state: "ready";
+      readonly step: SuggestionBuildStep;
+      readonly parallelBasis?: ParallelSuggestionBasis;
+    }
   | { readonly state: "blocked"; readonly prerequisite: string }
   | { readonly state: "unavailable"; readonly message: string };
 
 export interface BuildCodeSuggestionRequest extends CodeSuggestionPlanRequest {
   readonly step: SuggestionBuildStep;
   readonly repairPlaytestId?: string;
+  readonly savedStepId?: string;
+  readonly parallelBasis?: ParallelSuggestionBasis;
+}
+
+export function activeRequestIndex(
+  messages: readonly {
+    readonly kind: string;
+    readonly role?: string;
+    readonly text?: string;
+    readonly steering?: true;
+  }[],
+): number {
+  for (let index = messages.length - 1; index >= 0; index--) {
+    const message = messages[index];
+    const text = message?.text?.trim();
+    if (
+      message?.kind === "message" &&
+      message.role === "user" &&
+      !message.steering &&
+      text &&
+      !/^continue[.!]?$/i.test(text)
+    )
+      return index;
+  }
+  return -1;
 }
 
 export const PLAYTEST_REPAIR_INTRO = "Repair the failed playtest.";

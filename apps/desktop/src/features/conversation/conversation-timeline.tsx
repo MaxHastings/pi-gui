@@ -1,4 +1,5 @@
 import {
+  activeRequestIndex,
   PLAYTEST_REPAIR_INTRO,
   suggestionDraftTitle,
   type MessageSuggestionSource,
@@ -233,19 +234,8 @@ function ActiveWorkRow({
   readonly transcript: readonly TimelineTranscriptItem[];
   readonly onJump: (messageId: string) => void;
 }) {
-  let request: Extract<TimelineTranscriptItem, { kind: "message" }> | undefined;
-  for (let index = transcript.length - 1; index >= 0; index--) {
-    const item = transcript[index];
-    if (
-      item?.kind === "message" &&
-      item.role === "user" &&
-      !/^continue[.!]?$/i.test(item.text.trim())
-    ) {
-      request = item;
-      break;
-    }
-  }
-  if (!request) return null;
+  const request = transcript[activeRequestIndex(transcript)];
+  if (request?.kind !== "message") return null;
 
   const text = request.text.trim();
   const firstLine = text.split("\n", 1)[0]?.trim();

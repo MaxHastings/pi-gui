@@ -1,7 +1,9 @@
 import { CloseIcon } from "../../ui/icons";
 import {
   latestPlaytestResults,
+  savedSuggestionSteps,
   type PlaytestResult,
+  type SavedSuggestionStep,
   type SuggestionInteraction,
 } from "../../../contracts/suggestion-history";
 import {
@@ -199,9 +201,12 @@ export function SuggestionsPane({
   >([]);
   const [selected, setSelected] = useState<CodeSuggestion>();
   const [savedPlaytest, setSavedPlaytest] = useState<PlaytestResult>();
-  const [pendingPlaytest, setPendingPlaytest] = useState<PlaytestResult>();
+  const [failedPlaytests, setFailedPlaytests] = useState<readonly PlaytestResult[]>([]);
+  const [savedStep, setSavedStep] = useState<SavedSuggestionStep>();
+  const [savedSteps, setSavedSteps] = useState<readonly SavedSuggestionStep[]>([]);
   const [separateThread, setSeparateThread] = useState<WorkspaceSessionTarget>();
   const [sourceError, setSourceError] = useState(false);
+  const [savedStepError, setSavedStepError] = useState(false);
   const started = useRef(false);
   const requestVersion = useRef(0);
   const warmedSet = useRef<CodeSuggestionResult | undefined>(undefined);
@@ -295,7 +300,12 @@ export function SuggestionsPane({
     }
   }, [selected, result]);
 
-  const ideas = result?.state === "suggestion" ? result.suggestions : [];
+  const ideas =
+    result?.state === "suggestion"
+      ? result.suggestions.filter(
+          (idea) => !savedSteps.some(({ suggestion }) => suggestion.title === idea.title),
+        )
+      : [];
   const fromMessage = isMessageSuggestionSource(source);
   const fromProject = isProjectSuggestionSource(source);
   useEffect(() => {
@@ -303,10 +313,11 @@ export function SuggestionsPane({
     let active = true;
     api.suggestionHistory().then(
       (entries) => {
-        if (active)
-          setPendingPlaytest(
-            latestPlaytestResults(entries).find(({ result }) => result === "still-broken"),
-          );
+        if (!active) return;
+        setFailedPlaytests(
+          latestPlaytestResults(entries).filter(({ result }) => result === "still-broken"),
+        );
+        setSavedSteps(savedSuggestionSteps(entries));
       },
       () => {},
     );
@@ -315,11 +326,26 @@ export function SuggestionsPane({
     };
   }, [api, fromProject, sessionId]);
   const investigating = fromProject && source.intent === "investigate";
+  const actionSource = savedStep?.source ?? source;
   const continuing = fromProject && source.intent === "continue";
   const pivoting = fromProject && source.intent === "pivot";
   const context = result?.context;
   const ownMessage = context && "passage" in context && context.role === "user";
   const messageLabel = ownMessage ? "Your message" : "Agent reply";
+
+  async function dismissStep(id: string) {
+    setSavedStepError(false);
+    try {
+      await api.recordSuggestionInteraction({
+        runId,
+        sessionId,
+        event: { type: "dismissed-step", id },
+      });
+      setSavedSteps((steps) => steps.filter((step) => step.id !== id));
+    } catch {
+      setSavedStepError(true);
+    }
+  }
 
   return (
     <section
@@ -381,6 +407,7 @@ export function SuggestionsPane({
           )}
         </header>
         {sourceError ? <p role="alert">Couldn’t reopen the source file.</p> : null}
+        {savedStepError ? <p role="alert">Couldn’t remove the saved step.</p> : null}
         {separateThread ? (
           <>
             <h1>Separate task started</h1>
@@ -401,18 +428,32 @@ export function SuggestionsPane({
         ) : selected ? (
           <SuggestionWorkflow
             suggestion={selected}
+            savedStep={savedStep}
             savedPlaytest={savedPlaytest}
+            onSaveStep={async (step) => {
+              const event = { ...step, type: "saved-step" as const, source, suggestion: selected };
+              await api.recordSuggestionInteraction({ runId, sessionId, event });
+              setSavedSteps((steps) => [event, ...steps.filter(({ id }) => id !== event.id)]);
+            }}
             onPlaytest={async (event) => {
               await api.recordSuggestionInteraction({ runId, sessionId, event });
-              if (event.result === "still-broken") setPendingPlaytest(event);
+              setSavedSteps((steps) => steps.filter(({ id }) => id !== event.id));
+              setFailedPlaytests((results) => {
+                const others = results.filter(({ id }) => id !== event.id);
+                return event.result === "still-broken" ? [event, ...others] : others;
+              });
             }}
             running={running}
-            actionLabel={investigating ? "Investigate this issue" : undefined}
+            actionLabel={
+              isProjectSuggestionSource(actionSource) && actionSource.intent === "investigate"
+                ? "Investigate this issue"
+                : undefined
+            }
             plan={(request, prefetch) =>
               api.planCodeSuggestion({ ...request, source, sessionId, runId, prefetch })
             }
             run={(request) => {
-              const input = { ...request, source, sessionId, runId };
+              const input = { ...request, source: actionSource, sessionId, runId };
               if (selected.availability !== "parallel") return api.buildCodeSuggestion(input);
               return api.runSuggestionSeparately(input).then((thread) => {
                 setSeparateThread(thread);
@@ -425,11 +466,12 @@ export function SuggestionsPane({
             onBack={() => {
               track({ type: "back" });
               setSavedPlaytest(undefined);
+              setSavedStep(undefined);
               setSelected(undefined);
             }}
             onMakeSmaller={() => track({ type: "smaller" })}
             onBuildStarted={() => {
-              if (selected.availability !== "parallel") onClose();
+              if (selected.availability !== "parallel") close();
             }}
             onAddToDraft={(choices, plan) => {
               const origin = fromProject
@@ -469,24 +511,58 @@ export function SuggestionsPane({
                         : "What should you be able to do next?"
                       : "Suggestions"}
             </h1>
-            {pendingPlaytest && (
-              <div className="suggestions-pane__card">
+            {failedPlaytests.map((playtest) => (
+              <div className="suggestions-pane__card" key={playtest.id}>
                 <button
                   className="suggestions-pane__choice"
                   type="button"
                   onClick={() => {
-                    setSavedPlaytest(pendingPlaytest);
-                    pick(pendingPlaytest.suggestion);
+                    setSavedPlaytest(playtest);
+                    pick(playtest.suggestion);
                   }}
                 >
                   <span className="suggestions-pane__idea">
                     <span className="suggestions-pane__choice-scope">Playtest still broken</span>
-                    <strong>{pendingPlaytest.suggestion.title}</strong>
-                    <span>{pendingPlaytest.step.outcome}</span>
+                    <strong>{playtest.suggestion.title}</strong>
+                    <span>{playtest.step.outcome}</span>
                   </span>
                 </button>
               </div>
-            )}
+            ))}
+            {savedSteps.map((step) => (
+              <div className="suggestions-pane__card" key={step.id}>
+                <button
+                  className="suggestions-pane__choice"
+                  type="button"
+                  onClick={() => {
+                    setSavedStep(step);
+                    pick(step.suggestion);
+                  }}
+                >
+                  <span className="suggestions-pane__idea">
+                    <span className="suggestions-pane__choice-scope">
+                      {step.action === "playtest"
+                        ? "Resume playtest"
+                        : running
+                          ? "Saved for later"
+                          : "Ready to start"}
+                    </span>
+                    <strong>{step.suggestion.title}</strong>
+                    <span>{step.step.outcome}</span>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className="suggestions-pane__refine"
+                  aria-description={step.suggestion.title}
+                  onClick={() => {
+                    dismissStep(step.id).catch(() => {});
+                  }}
+                >
+                  Remove saved step
+                </button>
+              </div>
+            ))}
             {fromProject && !investigating ? (
               <div
                 className="suggestions-pane__actions suggestions-pane__directions"
@@ -625,6 +701,12 @@ export function SuggestionsPane({
                         <pre>{context.inProgressRequest}</pre>
                       </>
                     )}
+                    {context.steeringAmendments?.length ? (
+                      <>
+                        <p>Steering</p>
+                        <pre>{context.steeringAmendments.join("\n\n")}</pre>
+                      </>
+                    ) : null}
                     {context.recentReply && (
                       <>
                         <p>Recent agent reply</p>

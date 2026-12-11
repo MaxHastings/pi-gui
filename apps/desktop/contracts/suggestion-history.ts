@@ -16,8 +16,20 @@ export interface PlaytestResult {
   readonly result: "works" | "still-broken";
 }
 
+export interface SavedSuggestionStep {
+  readonly type: "saved-step";
+  readonly id: string;
+  readonly action: "build" | "playtest";
+  readonly source: SuggestionSource;
+  readonly suggestion: CodeSuggestion;
+  readonly choices: readonly SuggestionChoice[];
+  readonly step: SuggestionBuildStep;
+}
+
 export type SuggestionInteraction =
   | PlaytestResult
+  | SavedSuggestionStep
+  | { readonly type: "dismissed-step"; readonly id: string }
   | { readonly type: "picked"; readonly suggestion: CodeSuggestion }
   | {
       readonly type: "answered";
@@ -46,6 +58,7 @@ export type SuggestionHistoryEvent =
       readonly type: "sent";
       readonly route: "build" | "draft" | "queue" | "separate" | "repair";
       readonly text: string;
+      readonly savedStepId?: string;
     }
   | { readonly type: "queue-cancelled" | "queue-failed"; readonly messageId: string }
   | { readonly type: "draft-cleared" }
@@ -64,4 +77,14 @@ export function latestPlaytestResults(entries: readonly SuggestionHistoryEntry[]
     results.set(entry.id, entry);
   }
   return [...results.values()].reverse();
+}
+
+export function savedSuggestionSteps(entries: readonly SuggestionHistoryEntry[]) {
+  const saved = new Map<string, SavedSuggestionStep>();
+  for (const entry of entries) {
+    if (entry.type === "saved-step") saved.set(entry.id, entry);
+    if (entry.type === "dismissed-step" || entry.type === "playtest") saved.delete(entry.id);
+    if (entry.type === "sent" && entry.savedStepId) saved.delete(entry.savedStepId);
+  }
+  return [...saved.values()].reverse();
 }

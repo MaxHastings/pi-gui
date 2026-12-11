@@ -27,6 +27,7 @@ export const SUGGESTION_PLANNING_PROMPT = [
 ].join(" ");
 
 export const PROJECT_SUGGESTION_IDEAS_PROMPT = [
+  "Read steeringAmendments as part of inProgressRequest. Avoid overlaps with the original task and its amendments. savedSteps already represent work or playtests the developer can resume.",
   "Help the developer choose what they want to be able to do next. Use their project goal, current checkout evidence and recent user feedback to find the next missing capability.",
   "Start with the actual entry points and working-tree excerpts to establish what the developer can already do. Trust current code over conflicting README milestones and earlier reports. Uncommitted code counts as current implementation, but may still need verification. File names and absence from a short excerpt alone do not prove a capability is missing.",
   "Work that depends on an uncommitted change cannot start in a separate checkout from the committed baseline.",

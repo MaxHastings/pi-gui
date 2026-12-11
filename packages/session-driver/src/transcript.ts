@@ -29,6 +29,8 @@ export interface SessionTranscriptMessage {
   readonly id: string;
   /** Authoritative persisted entry identity; a live display row can retain its own id. */
   readonly sourceMessageId?: string;
+  /** Live user rows delivered as a steering amendment belong to the current task. */
+  readonly steering?: true;
 }
 
 export interface SessionTranscriptToolCall {

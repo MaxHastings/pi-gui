@@ -131,6 +131,7 @@ export interface WorkspaceOwner {
   startParallelThread(
     input: StartThreadInput,
     title: string,
+    startPoint: string,
     onSettled: () => void,
   ): Promise<SessionRef>;
   forkThread(input: ForkThreadInput): Promise<DesktopAppState>;
@@ -156,8 +157,8 @@ export function createWorkspaceOwner(store: WorkspaceOwnerHost): WorkspaceOwner 
     createWorktree: (input) => worktree.createWorktree(store, input),
     removeWorktree: (input) => worktree.removeWorktree(store, input),
     startThread: (input) => worktree.startThread(store, input),
-    startParallelThread: (input, title, onSettled) =>
-      worktree.startParallelThread(store, input, title, onSettled),
+    startParallelThread: (input, title, startPoint, onSettled) =>
+      worktree.startParallelThread(store, input, title, startPoint, onSettled),
     forkThread: (input) => worktree.forkThread(store, input),
     reconcileWorktrees: () => worktree.reconcileWorktrees(store),
     syncAndListWorktrees: (workspaces) => worktree.syncAndListWorktrees(store, workspaces),

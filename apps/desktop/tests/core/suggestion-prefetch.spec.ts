@@ -9,6 +9,7 @@ import {
   makeUserDataDir,
   makeGitWorkspace,
   seedAgentDir,
+  selectSession,
 } from "../helpers/electron-app";
 import { startScriptedOpenAiServer } from "../helpers/scripted-openai-server";
 
@@ -27,13 +28,19 @@ test("prefetches the next step and each visible branch without recording unseen 
   ];
   const workerReply = "The separate album task is underway.";
   const queuedPrompt = "Publish the photo import notes.";
+  const steering = "Keep the current album layout.";
   const answers = ["Last day", "Last week", "Last month"];
   const question = "Which photos should appear first?";
   const reply = "The photo library is ready to browse.";
   const workPrompt = "Implement the photo import filter.";
+  const childWorkPrompt = "Check the album names.";
   let finishWork = () => {};
   const finishWorkAfter = new Promise<void>((resolve) => {
     finishWork = resolve;
+  });
+  let finishChildWork = () => {};
+  const finishChildWorkAfter = new Promise<void>((resolve) => {
+    finishChildWork = resolve;
   });
   let finishPlan = () => {};
   const finishPlanAfter = new Promise<void>((resolve) => {
@@ -44,6 +51,8 @@ test("prefetches the next step and each visible branch without recording unseen 
     if (typeof content !== "string") return { text: reply };
     if (content === workPrompt)
       return { text: "Working on the import filter.", finishAfter: finishWorkAfter };
+    if (content === childWorkPrompt)
+      return { text: "Checking the album names.", finishAfter: finishChildWorkAfter };
     if (content.startsWith("Complete this independent task")) return { text: workerReply };
     if (content.startsWith('{"kind":"project"')) {
       return {
@@ -224,16 +233,38 @@ test("prefetches the next step and each visible branch without recording unseen 
     await page.getByRole("button", { name: "Next step", exact: true }).click();
     await pane.getByRole("button", { name: /Search by camera/ }).click();
     await pane.getByRole("button", { name: answers[0]!, exact: true }).click();
+    await page
+      .getByTestId("queued-composer-message")
+      .filter({ hasText: queuedPrompt })
+      .getByRole("button", { name: "Edit", exact: true })
+      .click();
     await pane.getByRole("button", { name: "Save for later", exact: true }).click();
-    await expect(composer).toHaveValue(/Search by camera/);
+    await expect(composer).toHaveValue(queuedPrompt);
+    await expect(
+      pane.getByRole("button", { name: /Saved for later.*Search by camera/ }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
+    await composer.fill("Keep this unrelated draft.");
 
-    await page.getByRole("button", { name: "Next step", exact: true }).click();
     await pane.getByRole("button", { name: /Organize albums/ }).click();
     await pane.getByRole("button", { name: answers[1]!, exact: true }).click();
+    await expect(pane.getByRole("button", { name: "Run separately", exact: true })).toBeVisible();
+    await composer.fill(steering);
+    await composer.press("Control+Enter");
+    await expect(page.getByText(steering, { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: `Working on ${workPrompt}` })).toBeVisible();
+    await composer.fill("Keep this unrelated draft.");
+    await pane.getByRole("button", { name: "Run separately", exact: true }).click();
+    await expect(pane.getByRole("alert")).toContainText("active work changed");
+    await pane.getByRole("button", { name: "Refresh plan", exact: true }).click();
+    await expect(
+      pane.getByRole("heading", { name: "Show photos from the last week" }),
+    ).toBeVisible();
+    expect(planRequests().at(-1)).toContain(`"steeringAmendments":["${steering}"]`);
     await pane.getByRole("button", { name: "Run separately", exact: true }).click();
     await expect(pane.getByRole("heading", { name: "Separate task started" })).toBeVisible();
     await expect(page.getByTestId("timeline-working")).toBeVisible();
-    await expect(composer).toHaveValue(/Search by camera/);
+    await expect(composer).toHaveValue("Keep this unrelated draft.");
     const worktrees = await execFileAsync("git", [
       "-C",
       workspace,
@@ -249,9 +280,77 @@ test("prefetches the next step and each visible branch without recording unseen 
         (value) => typeof value === "string" && value.startsWith("Complete this independent task"),
       ),
     ).toHaveLength(1);
+    await expect(page.getByTestId("timeline-working")).toBeHidden();
+    const paths = worktrees.stdout.split("\n").filter((line) => line.startsWith("worktree "));
+    const selectedCheckout = paths[1]!.slice("worktree ".length);
+    await writeFile(
+      join(selectedCheckout, "photo-preview.ts"),
+      "export const photoPreview = true;\n",
+    );
+    await execFileAsync("git", ["-C", selectedCheckout, "add", "photo-preview.ts"]);
+    await execFileAsync("git", [
+      "-C",
+      selectedCheckout,
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=test@example.test",
+      "commit",
+      "-m",
+      "Enable preview in the selected worktree",
+    ]);
+    const { stdout: selectedHead } = await execFileAsync("git", [
+      "-C",
+      selectedCheckout,
+      "rev-parse",
+      "HEAD",
+    ]);
+    await composer.fill(childWorkPrompt);
+    await composer.press("Enter");
+    await expect(page.getByTestId("timeline-working")).toBeVisible();
+    await page.getByRole("button", { name: "Next step", exact: true }).click();
+    await pane.getByRole("button", { name: /Organize albums/ }).click();
+    await pane.getByRole("button", { name: answers[1]!, exact: true }).click();
+    await pane.getByRole("button", { name: "Run separately", exact: true }).click();
+    await expect(pane.getByRole("heading", { name: "Separate task started" })).toBeVisible();
+    const { stdout: nestedWorktrees } = await execFileAsync("git", [
+      "-C",
+      workspace,
+      "worktree",
+      "list",
+      "--porcelain",
+    ]);
+    expect(nestedWorktrees.match(/^worktree /gm)).toHaveLength(3);
+    expect(nestedWorktrees.match(new RegExp(`^HEAD ${selectedHead.trim()}$`, "gm"))).toHaveLength(
+      2,
+    );
+    finishChildWork();
+    finishWork();
+    await selectSession(page, "Explore a photo library");
+    await expect(page.getByTestId("timeline-working")).toBeHidden();
+    await page.getByRole("button", { name: "Next step", exact: true }).click();
+    await pane.getByRole("button", { name: /Ready to start.*Search by camera/ }).click();
+    await expect(
+      pane.getByRole("heading", { name: "Show photos from the last day" }),
+    ).toBeVisible();
+    await pane.getByRole("button", { name: "Build this step", exact: true }).click();
+    await expect(pane).toBeHidden();
+    await expect(composer).toHaveValue("Keep this unrelated draft.");
+    await expect
+      .poll(() =>
+        server.requests.some(
+          ({ messages }) =>
+            typeof messages.at(-1)?.content === "string" &&
+            String(messages.at(-1)?.content).startsWith("Implement the agreed next step only.") &&
+            String(messages.at(-1)?.content).includes("Show photos from the last day") &&
+            !messages.some(({ content }) => content === workPrompt),
+        ),
+      )
+      .toBe(true);
   } finally {
     finishPlan();
     finishWork();
+    finishChildWork();
     try {
       await app.close();
     } finally {
@@ -328,14 +427,16 @@ test("keeps a failed manual check actionable while another run is active", async
     await nextStep.click();
     await expect(pane.getByText("Try now", { exact: true })).toBeVisible();
     await pane.getByRole("button", { name: new RegExp(title) }).click();
-    await expect(pane.getByRole("button", { name: "Still broken", exact: true })).toBeVisible();
+    await expect(
+      pane.getByRole("button", { name: "Still broken · Fix it", exact: true }),
+    ).toBeVisible();
     await pane.getByRole("button", { name: "Close suggestions" }).click();
     await composer.fill(activePrompt);
     await composer.press("Enter");
     await expect(page.getByTestId("timeline-working")).toBeVisible();
     await composer.fill("Keep this draft.");
     await nextStep.click();
-    await pane.getByRole("button", { name: new RegExp(title) }).click();
+    await pane.getByRole("button", { name: /Resume playtest.*Check keyboard focus/ }).click();
     await pane.getByRole("button", { name: "Still broken", exact: true }).click();
     await expect(pane.getByRole("status")).toContainText("Failure saved");
     await expect(pane.getByRole("button", { name: "Fix this" })).toBeDisabled();

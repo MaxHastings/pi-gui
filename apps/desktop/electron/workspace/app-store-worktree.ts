@@ -98,11 +98,13 @@ export async function startParallelThread(
   store: WorkspaceOwnerHost,
   input: StartThreadInput,
   title: string,
+  startPoint: string,
   onSettled: () => void,
 ): Promise<SessionRef> {
   let target: SessionRef | undefined;
   const state = await startThread(store, input, {
     title,
+    startPoint,
     onStarted: (ref) => {
       target = ref;
     },
@@ -117,6 +119,7 @@ export async function startThread(
   input: StartThreadInput,
   background?: {
     readonly title: string;
+    readonly startPoint: string;
     readonly onStarted: (ref: SessionRef) => void;
     readonly onSettled: () => void;
   },
@@ -137,13 +140,16 @@ export async function startThread(
     let targetWorkspace = rootWorkspace;
     let rollbackWorktree: (() => Promise<void>) | undefined;
     if (input.environment === "worktree") {
-      const worktreeOptions = buildWorktreeOptions(
-        store,
-        rootWorkspace,
-        undefined,
-        undefined,
-        background?.title ?? input.prompt,
-      );
+      const worktreeOptions = {
+        ...buildWorktreeOptions(
+          store,
+          rootWorkspace,
+          undefined,
+          undefined,
+          background?.title ?? input.prompt,
+        ),
+        ...(background ? { startPoint: background.startPoint } : {}),
+      };
       const created = await store.worktreeManager.createWorktree(rootWorkspace, worktreeOptions);
       rollbackWorktree = () => rollbackCreatedWorktree(store, rootWorkspace, worktreeOptions);
       try {

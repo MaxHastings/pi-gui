@@ -216,6 +216,16 @@ function HistoryEvent({ entry }: { readonly entry: SuggestionHistoryEntry }) {
         </p>
       );
       break;
+    case "saved-step":
+      content = (
+        <p>
+          {entry.action === "playtest" ? "Saved playtest" : "Saved step"} · {entry.step.outcome}
+        </p>
+      );
+      break;
+    case "dismissed-step":
+      content = <p>Removed saved step</p>;
+      break;
     case "back":
       content = <p>Returned to suggestions</p>;
       break;

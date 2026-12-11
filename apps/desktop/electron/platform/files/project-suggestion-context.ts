@@ -1,5 +1,5 @@
 import type { SessionRunOutcome, SessionTranscriptMessage } from "@pi-gui/session-driver";
-import { PLAYTEST_REPAIR_INTRO } from "../../../contracts/code-suggestion";
+import { activeRequestIndex, PLAYTEST_REPAIR_INTRO } from "../../../contracts/code-suggestion";
 import type {
   ProjectSuggestionContext,
   ProjectSuggestionSource,
@@ -20,16 +20,15 @@ export async function buildProjectSuggestionContext(
   lastRunOutcome?: SessionRunOutcome,
 ): Promise<ProjectSuggestionContext> {
   const userRequests = messages.filter((message) => message.role === "user" && message.text.trim());
-  const latestRequest = isRunning ? userRequests.at(-1) : undefined;
-  // Assistant messages between tool calls can finish while the user's request is still running.
-  const inProgressRequest =
-    latestRequest && /^continue[.!]?$/i.test(latestRequest.text.trim())
-      ? (userRequests.filter((message) => !/^continue[.!]?$/i.test(message.text.trim())).at(-1) ??
-        latestRequest)
-      : latestRequest;
-  const completed = inProgressRequest
-    ? messages.slice(0, messages.lastIndexOf(inProgressRequest))
-    : messages;
+  const requestIndex = isRunning ? activeRequestIndex(messages) : -1;
+  const inProgressRequest = requestIndex >= 0 ? messages[requestIndex] : undefined;
+  const steeringAmendments = inProgressRequest
+    ? messages
+        .slice(requestIndex + 1)
+        .filter(({ steering }) => steering)
+        .map(({ text }) => text)
+    : [];
+  const completed = inProgressRequest ? messages.slice(0, requestIndex) : messages;
   const recentReply = completed
     .filter(
       (message) =>
@@ -42,7 +41,8 @@ export async function buildProjectSuggestionContext(
     .at(-1);
   const recentFeedback = userRequests
     .filter(
-      ({ text }) =>
+      ({ text, steering }) =>
+        !steering &&
         !/^(?:yes|yep|yeah|no|ok(?:ay)?|sure|thanks|continue|go ahead|go for it|do it|please do)[.!]?$/i.test(
           text.trim(),
         ) &&
@@ -63,6 +63,11 @@ export async function buildProjectSuggestionContext(
       : {}),
     ...(!isRunning && lastRunOutcome ? { lastRunOutcome } : {}),
     ...(inProgressRequest ? { inProgressRequest: excerpt(inProgressRequest.text, 700) } : {}),
+    ...(steeringAmendments.length
+      ? {
+          steeringAmendments: steeringAmendments.slice(-5).map((text) => excerpt(text, 320)),
+        }
+      : {}),
     ...(queued.length
       ? { queuedRequests: queued.slice(0, 5).map((text) => excerpt(text, 320)) }
       : {}),

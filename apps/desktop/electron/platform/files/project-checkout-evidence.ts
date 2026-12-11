@@ -95,10 +95,23 @@ async function workingTreeExcerpt(workspacePath: string, path: string, content: 
   return `${sourceExcerpt(content, 1000)}\n…\n${projectTextExcerpt(focused.join("\n…\n"), 390)}`;
 }
 
-export async function readProjectCheckoutEvidence(
-  workspacePath: string,
-): Promise<Pick<ProjectSuggestionContext, "files" | "changedFiles">> {
-  const [status, prefix, trackedEntries, latestCommit] = await Promise.all([
+type CheckoutEvidence = Pick<ProjectSuggestionContext, "files" | "changedFiles" | "checkoutHead">;
+const checkoutReads = new Map<string, Promise<CheckoutEvidence>>();
+
+export function readProjectCheckoutEvidence(workspacePath: string): Promise<CheckoutEvidence> {
+  const existing = checkoutReads.get(workspacePath);
+  if (existing) return existing;
+  const read = scanCheckout(workspacePath);
+  checkoutReads.set(workspacePath, read);
+  const clear = () => {
+    checkoutReads.delete(workspacePath);
+  };
+  read.then(clear, clear);
+  return read;
+}
+
+async function scanCheckout(workspacePath: string): Promise<CheckoutEvidence> {
+  const [status, prefix, trackedEntries, latestCommit, head] = await Promise.all([
     projectGitText(workspacePath, [
       "status",
       "--porcelain=v1",
@@ -118,6 +131,7 @@ export async function readProjectCheckoutEvidence(
       ...ENTRY_NAMES.map((name) => `:(glob)**/${name}`),
     ]),
     projectGitText(workspacePath, ["log", "-1", "--format=", "--name-only", "-z", "--", "."]),
+    projectGitText(workspacePath, ["rev-parse", "--verify", "HEAD"]),
   ]);
   const workspacePrefix = prefix?.replace(/\r?\n$/, "") ?? "";
   const relative = (path: string) =>
@@ -200,6 +214,7 @@ export async function readProjectCheckoutEvidence(
     }),
   );
   return {
+    ...(head?.trim() ? { checkoutHead: head.trim() } : {}),
     ...(changedFiles.length ? { changedFiles: changedFiles.slice(0, 12) } : {}),
     files: files.filter((file) => file !== undefined).slice(0, 9),
   };
