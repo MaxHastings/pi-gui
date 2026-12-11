@@ -87,20 +87,26 @@ test("shows real Build and Maintain conversation turns and inline actions", asyn
     const before = await readFile(file, "utf8");
     const measure = async (name: string, button: Locator, prompt: RegExp) => {
       const startedAt = performance.now();
+      const corrections = users.filter({ hasText: "Do not print tool requests." });
+      const initialCorrections = await corrections.count();
       await button.click();
       await expect(users.last()).toContainText(prompt);
       metrics[`${name}Prompt`] = Math.round(performance.now() - startedAt);
       await writeFile(testInfo.outputPath("latency-ms.json"), JSON.stringify(metrics, null, 2));
       const another = choices.getByRole("button", { name: "Give me another" });
       const retry = choices.getByRole("button", { name: "Retry", exact: true });
-      // The prompt can paint before the run starts. Wait for the run or its result,
-      // then check the available actions as soon as the provider finishes.
+      // Stop can disappear between attempts. Only the settled action buttons
+      // signal that discovery has handed control back to the user.
       const waitForResult = async () => {
-        await expect(stop.or(another).or(retry).first()).toBeVisible();
-        await stop.waitFor({ state: "detached" });
-        await expect(another.or(retry)).toBeEnabled();
+        const result = another.or(retry);
+        await result.waitFor({ state: "visible" });
+        await expect(result).toBeEnabled();
+        await expect(stop).toHaveCount(0);
       };
       await waitForResult();
+      const automatic = (await corrections.count()) - initialCorrections;
+      metrics[name + "AutomaticRetries"] = automatic;
+      expect(automatic).toBeLessThanOrEqual(name === "another" ? 0 : 1);
       if (await retry.isVisible()) {
         metrics[name + "Retries"] = 1;
         await page.screenshot({ path: testInfo.outputPath(name + "-retry.png") });
