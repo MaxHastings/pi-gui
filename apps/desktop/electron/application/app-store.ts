@@ -39,6 +39,8 @@ import {
   PROJECT_CLEANUP_IDEAS_PROMPT,
   PROJECT_MAINTENANCE_IDEAS_PROMPT,
   PROJECT_WORKFLOW_IDEAS_PROMPT,
+  BUILD_MODULE_PLAN,
+  BUILD_MODULE_SCOPE,
   CLEANUP_SCOPE,
   SUGGESTION_IDEAS_PROMPT,
   SUGGESTION_PLANNING_PROMPT,
@@ -1248,12 +1250,14 @@ export class DesktopAppStore {
     };
     const intent = isProjectSuggestionSource(request.source) ? request.source.intent : undefined;
     const instructions = request.continuePlaytestId
-      ? `${SUGGESTION_PLANNING_PROMPT} The developer explicitly chose to plan a build for the selected idea. Use the recorded playtest as evidence only for the behavior that was checked. Scope a missing part of the selected idea, or explain if the checkout already provides the whole outcome.`
+      ? `${SUGGESTION_PLANNING_PROMPT} The developer explicitly chose to plan a build for the selected idea. Use the recorded playtest as evidence only for the behavior that was checked. Scope a missing part of the selected idea, or explain if the checkout already provides the whole outcome. ${BUILD_MODULE_PLAN}`
       : intent === "investigate"
         ? `${SUGGESTION_PLANNING_PROMPT} Help confirm the selected symptom before committing to a fix. If evidence is missing, offer a short question or a diagnostic first step.`
         : intent === "cleanup"
           ? `${SUGGESTION_PLANNING_PROMPT} ${CLEANUP_SCOPE}`
-          : SUGGESTION_PLANNING_PROMPT;
+          : intent
+            ? `${SUGGESTION_PLANNING_PROMPT} ${BUILD_MODULE_PLAN}`
+            : SUGGESTION_PLANNING_PROMPT;
     const requestPlan = async (
       signal: AbortSignal,
       prompt: string,
@@ -1362,7 +1366,7 @@ export class DesktopAppStore {
     this.parallelSuggestionProjects.add(rootWorkspaceId);
     const text = [
       "Complete this independent task in this checkout only.",
-      ...(request.source.intent === "cleanup" ? [CLEANUP_SCOPE] : []),
+      request.source.intent === "cleanup" ? CLEANUP_SCOPE : BUILD_MODULE_SCOPE,
       ...("files" in input.context
         ? [
             `Parallel work to avoid (context only): ${JSON.stringify(
@@ -1440,6 +1444,8 @@ export class DesktopAppStore {
     const { context } = input;
     const projectMode = "kind" in context && context.kind === "project";
     const cleanup = projectMode && context.intent === "cleanup";
+    const investigation =
+      projectMode && context.intent === "investigate" && !request.continuePlaytestId;
     const { step, choices } = request;
     const playtest = request.repairPlaytestId
       ? latestPlaytestResults(await this.suggestionHistory.read(target)).find(
@@ -1471,7 +1477,7 @@ export class DesktopAppStore {
             "Trace the failing path in the current checkout and make a focused correction supported by the evidence. If an earlier check could not exercise the behavior, change the verification method. If verification requires real input, report what still needs the developer’s confirmation. If you need a missing observation before changing code, ask for that specific observation.",
           ]
         : [
-            projectMode && context.intent === "investigate" && !request.continuePlaytestId
+            investigation
               ? "Investigate the agreed issue only. Confirm the symptom and its cause before changing behavior."
               : cleanup
                 ? CLEANUP_BUILD_INTRO
@@ -1491,6 +1497,7 @@ export class DesktopAppStore {
                 ? [`Starting point: ${context.anchor.path}:${context.anchor.line}`]
                 : []),
             ...formatSuggestionStep(choices, step),
+            ...(projectMode && !investigation && !cleanup ? [BUILD_MODULE_SCOPE] : []),
             "Inspect the current code before editing and keep the change within this scope. If this requires a larger prerequisite, report it and propose a smaller verifiable step before expanding the work. Report what you verified.",
           ]
     ).join("\n");

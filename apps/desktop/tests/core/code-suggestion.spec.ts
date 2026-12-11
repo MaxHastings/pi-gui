@@ -116,7 +116,7 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
   };
   const narrowProjectStep = {
     outcome: "See one account open from search",
-    work: "Wire the first matching account to the existing details view.",
+    work: "Put account-opening logic in account_open.py and wire the first result to it.",
     verify: "Open the first result and check its account ID.",
   };
   const cameraQuestion = "What would you like to see in the preview?";
@@ -919,6 +919,9 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     await expect(projectChoices.locator(".suggestions-pane__choice")).toHaveCount(2);
     const projectRequest = server.requests.at(-1);
     expect(projectRequest?.toolNames).toEqual([]);
+    expect(projectRequest?.messages.find(({ role }) => role === "developer")?.content).toContain(
+      "put it in a focused module",
+    );
     expect(projectRequest?.messages.at(-1)?.content).toContain(projectGoal);
     expect(projectRequest?.messages.at(-1)?.content).toContain(draftText);
     expect(projectRequest?.messages.at(-1)?.content).not.toContain(historyReply);
@@ -1031,6 +1034,7 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
       .at(-1)
       ?.messages.find(({ role }) => role === "developer")?.content;
     expect(diagnosticInstructions).toContain("confirm the selected symptom");
+    expect(diagnosticInstructions).not.toContain("put it in a focused module");
     await projectPane.getByRole("button", { name: "Close suggestions" }).click();
 
     await projectDraft.fill("Keep my draft while the next step runs.");
@@ -1048,6 +1052,9 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     const scopeRequest = server.requests.at(-1)?.messages.at(-1)?.content;
     expect(scopeRequest).toContain(projectStep.work);
     expect(scopeRequest).toContain(projectAnswer);
+    expect(
+      server.requests.at(-1)?.messages.find(({ role }) => role === "developer")?.content,
+    ).toContain("name the responsibility and its integration");
     await projectPane.getByRole("button", { name: "Close suggestions" }).click();
     await nextStep.click();
     await projectPane
@@ -1072,6 +1079,7 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
       ].join("\n"),
     );
     expect(projectBuild).not.toContain(projectStep.work);
+    expect(projectBuild).toContain("put it in a focused module");
     await expect(restarted.getByTestId("timeline-working")).toHaveCount(0);
     await restarted.getByRole("button", { name: "Thread actions" }).click();
     await restarted.getByRole("button", { name: "Suggestion history" }).click();
@@ -1116,6 +1124,7 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     );
     expect(cleanupBuild?.messages.at(-1)?.content).toContain(cleanupStep.work);
     expect(cleanupBuild?.messages.at(-1)?.content).toContain("Keep existing behavior.");
+    expect(cleanupBuild?.messages.at(-1)?.content).not.toContain("put it in a focused module");
     expect(cleanupBuild?.messages.filter(({ role }) => role === "user")).toHaveLength(1);
     const activeCleanup = restarted.getByRole("button", {
       name: `Working on ${cleanupStep.outcome}`,

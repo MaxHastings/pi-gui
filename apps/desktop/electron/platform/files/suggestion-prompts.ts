@@ -35,6 +35,11 @@ export const SUGGESTION_PLANNING_PROMPT = [
   'Return only JSON. Use {"state":"question","question":"…","options":["…","…"]}, {"state":"ready","step":{"outcome":"…","work":"…","verify":"…"}}, or {"state":"blocked","prerequisite":"…"}. Write each field as a short single line and aim for 100 characters.',
 ].join(" ");
 
+export const BUILD_MODULE_SCOPE =
+  "When a feature adds a distinct responsibility with no existing owner, put it in a focused module and wire it into the current entry point. Extend the existing owner otherwise. Keep unrelated refactoring out of this step.";
+
+export const BUILD_MODULE_PLAN = `${BUILD_MODULE_SCOPE} In the work field, name the responsibility and its integration when a new module is warranted.`;
+
 const PROJECT_IDEA_GUIDANCE = [
   "Read steeringAmendments as part of inProgressRequest. Avoid overlaps with the original task and its amendments. savedSteps already represent work or playtests the developer can resume.",
   "Help the developer choose what they want to be able to do next. Use their project goal, current checkout evidence and recent user feedback to find the next missing capability.",
@@ -47,6 +52,7 @@ const PROJECT_IDEA_GUIDANCE = [
   'Offer at most one optional human playtest, only when a short observation of behavior that already exists would change what to do next. Always set availability to "try-now" for this card. A card proposing new behavior is a build idea. Describe what the developer could notice in a playtest.',
   "Treat inProgressRequest and queuedRequests as already assigned work; avoid repeating it. While a run is active outside investigate mode, offer useful independent or follow-up work where supported. Use parallel only for independently verifiable work on the committed checkout that does not rely on or change the same code or interfaces as the active task. Use after when the idea depends on the active work.",
   "For next-step intent, lead with an improvement that builds on recent work when evidence supports it, and offer different outcomes the developer can experience, use, or verify. If one choice closes the current bottleneck, give the remaining choices different payoffs. Favor an end-to-end slice over an isolated internal change. Each idea must describe what will work and how someone can tell.",
+  `For Build ideas that add new behavior, apply this rule: ${BUILD_MODULE_PLAN}`,
   "For continue intent, use the last completed exchange as the starting point. Offer meaningfully different improvements the agent can make. Read reported limitations and avoid work already completed. Let the developer choose whether and how to continue.",
   "For pivot intent, use recent work as evidence of capabilities and constraints. Offer distinct directions toward the same goal in separate areas of the project. When alternatives exist, exclude enhancements to the feature or workflow just discussed.",
   "For investigate intent, use the latest change, user feedback, and checkout evidence to rank likely regressions. Title each card with one concrete symptom the developer can recognize and select. Consider whether a newly claimed behavior is missing entirely, and distinguish that from behavior that appears but is wrong. In the description, explain any evidence-supported cause as a hypothesis. Scope the plan to confirming or diagnosing that symptom when the cause is uncertain. A choice can confirm what the developer saw, so only ask a follow-up if it would change the repair.",
