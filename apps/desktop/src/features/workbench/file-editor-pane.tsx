@@ -17,6 +17,7 @@ import {
 import type { WorkspaceRecord, WorktreeRecord } from "../../../contracts/desktop-state";
 import {
   platformShortcutModifier,
+  type FilePreviewMenuResult,
   type PiDesktopApi,
   type WorkspaceFilePreview,
 } from "../../../contracts/ipc";
@@ -73,6 +74,12 @@ const FILE_MARKDOWN_COMPONENTS = {
 };
 
 const FILE_MARKDOWN_PLUGINS = [remarkGfm];
+
+type ShowFilePreviewMenu = (
+  path: string,
+  selectionText: string,
+  lineWrap: boolean,
+) => Promise<FilePreviewMenuResult>;
 
 export function FileEditorPane({
   api,
@@ -402,11 +409,7 @@ function renderEditorBody({
     intent: WorkflowIntent,
   ) => void;
   readonly onOpenReference: (reference: RustReference) => void;
-  readonly showFilePreviewMenu: (
-    path: string,
-    selectionText: string,
-    lineWrap: boolean,
-  ) => Promise<boolean>;
+  readonly showFilePreviewMenu: ShowFilePreviewMenu;
   readonly viewerError: string | null;
   readonly viewerLoading: boolean;
 }): ReactNode {
@@ -483,11 +486,7 @@ function SourceView({
     intent: WorkflowIntent,
   ) => void;
   readonly onOpenReference: (reference: RustReference) => void;
-  readonly showFilePreviewMenu: (
-    path: string,
-    selectionText: string,
-    lineWrap: boolean,
-  ) => Promise<boolean>;
+  readonly showFilePreviewMenu: ShowFilePreviewMenu;
 }) {
   const [lineWrap, setLineWrap] = useState(() => {
     try {
@@ -607,17 +606,25 @@ function SourceView({
           event.preventDefault();
           hover.dismiss();
           setMenuError(null);
-          const selection = window.getSelection();
-          const selectionText =
-            selection &&
-            !selection.isCollapsed &&
-            event.currentTarget.contains(selection.anchorNode) &&
-            event.currentTarget.contains(selection.focusNode)
-              ? selection.toString()
-              : "";
+          const selection = readSelectedCode(event.currentTarget, lines);
+          const row = sourceLineFromNode(event.target instanceof Node ? event.target : null);
+          const line = row?.dataset.line ? Number(row.dataset.line) : (activeLine.current ?? 1);
+          const target: CodeHoverTarget = selection ??
+            hover.declarations.get(line) ?? {
+              kind: "code",
+              name: "",
+              line,
+              endLine: line,
+            };
+          const source = suggestionSource(path, lines, target);
+          const selectionText = selection ? (window.getSelection()?.toString() ?? "") : "";
           void showFilePreviewMenu(path, selectionText, lineWrap)
-            .then((toggle) => {
-              if (!toggle) return;
+            .then((action) => {
+              if (!action) return;
+              if (action !== "toggle-wrap") {
+                onSuggest(source, action);
+                return;
+              }
               const next = !lineWrap;
               setLineWrap(next);
               try {

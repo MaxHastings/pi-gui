@@ -222,15 +222,17 @@ test("Files workbench puts the explorer to the right of an open file pane", asyn
     await expect
       .poll(async () => (await menuState()).items.map(({ label }) => label))
       .toEqual([
+        "Build",
+        "Maintain",
         "Copy selection",
         "Copy relative path",
         reveal,
         "Open in Editor",
         "Toggle Line Wrap",
       ]);
-    expect((await menuState()).items[0]?.enabled).toBe(false);
-    expect((await menuState()).items[3]?.enabled).toBe(editorList.editors.length > 0);
-    expect((await menuState()).items[4]?.checked).toBe(true);
+    expect((await menuState()).items[2]?.enabled).toBe(false);
+    expect((await menuState()).items[5]?.enabled).toBe(editorList.editors.length > 0);
+    expect((await menuState()).items[6]?.checked).toBe(true);
 
     await firstLine.evaluate((line) => {
       const range = document.createRange();
@@ -241,7 +243,7 @@ test("Files workbench puts the explorer to the right of an open file pane", asyn
     });
     await choose("Copy selection");
     await expect
-      .poll(async () => (await menuState()).items[0])
+      .poll(async () => (await menuState()).items[2])
       .toMatchObject({
         label: "Copy selection",
         enabled: true,
@@ -268,7 +270,17 @@ test("Files workbench puts the explorer to the right of an open file pane", asyn
       .toBe(true);
     await choose("Toggle Line Wrap");
     await expect(firstLine).toHaveCSS("white-space", "pre-wrap");
-    expect((await menuState()).items[4]?.checked).toBe(false);
+    expect((await menuState()).items[6]?.checked).toBe(false);
+
+    for (const [action, heading] of [
+      ["Build", "What should you be able to do next?"],
+      ["Maintain", "What needs attention?"],
+    ] as const) {
+      await choose(action);
+      await expect(window.getByRole("heading", { name: heading, exact: true })).toBeVisible();
+      await expect(window.locator(".suggestions-pane__source")).toHaveText(`${relativePath}:1`);
+      await window.getByRole("button", { name: "Close suggestions" }).click();
+    }
   } finally {
     await harness.close();
   }

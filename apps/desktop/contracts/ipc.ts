@@ -8,6 +8,7 @@ import type {
   CodeSuggestionResult,
   SaveSuggestionProjectGoal,
   SuggestionProjectGoal,
+  WorkflowIntent,
 } from "./code-suggestion";
 import type { RustLookupKind, RustReferenceResult } from "./rust-references";
 import type { DictationEvent } from "./dictation";
@@ -452,6 +453,8 @@ export type ChangedFilesResult =
     };
 
 export const MAX_WORKSPACE_LINE_COUNT_BATCH = 24;
+
+export type FilePreviewMenuResult = WorkflowIntent | "toggle-wrap" | null;
 
 export interface WorkspaceFilePreview {
   readonly path: string;
@@ -982,13 +985,12 @@ export interface PiDesktopApi {
     kind: RustLookupKind,
   ): Promise<RustReferenceResult>;
   revealWorkspaceFile(workspaceId: string, filePath: string): Promise<void>;
-  /** Returns true when the user chose to toggle line wrapping. */
   showFilePreviewMenu(
     workspaceId: string,
     filePath: string,
     selectionText: string,
     lineWrap: boolean,
-  ): Promise<boolean>;
+  ): Promise<FilePreviewMenuResult>;
   getChangedFiles(workspaceId: string): Promise<ChangedFilesResult>;
   getFileDiff(workspaceId: string, filePath: string): Promise<string>;
   stageFile(workspaceId: string, filePath: string, stagingSourcePath?: string): Promise<void>;

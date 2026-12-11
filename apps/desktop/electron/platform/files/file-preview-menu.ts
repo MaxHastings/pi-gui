@@ -1,9 +1,11 @@
 import { clipboard, Menu, shell, type BrowserWindow } from "electron";
 import path from "node:path";
+import { WORKFLOW_ACTIONS } from "../../../contracts/code-suggestion";
+import type { FilePreviewMenuResult } from "../../../contracts/ipc";
 import type { EditorService } from "../editors/editor-service";
 import { resolveExistingWorkspacePath, resolveWorkspacePath } from "./workspace-paths";
 
-type Action = "copy-selection" | "copy-path" | "reveal" | "open" | "toggle-wrap";
+type Action = FilePreviewMenuResult | "copy-selection" | "copy-path" | "reveal" | "open";
 
 export async function showFilePreviewMenu(
   window: BrowserWindow,
@@ -14,15 +16,17 @@ export async function showFilePreviewMenu(
     readonly selectionText: string;
     readonly lineWrap: boolean;
   },
-): Promise<boolean> {
+): Promise<FilePreviewMenuResult> {
   const { workspacePath, filePath, selectionText, lineWrap } = options;
   const relativePath = path.relative(workspacePath, resolveWorkspacePath(workspacePath, filePath));
   const list = await editors.list().catch(() => undefined);
   const editorId = list?.preferredEditorId ?? list?.editors[0]?.id;
-  if (window.isDestroyed()) return false;
+  if (window.isDestroyed()) return null;
 
-  const action = await new Promise<Action | null>((resolve) => {
+  const action = await new Promise<Action>((resolve) => {
     Menu.buildFromTemplate([
+      ...WORKFLOW_ACTIONS.map(({ label, intent }) => ({ label, click: () => resolve(intent) })),
+      { type: "separator" },
       {
         label: "Copy selection",
         enabled: selectionText.length > 0,
@@ -45,7 +49,7 @@ export async function showFilePreviewMenu(
     ]).popup({ window, callback: () => resolve(null) });
   });
 
-  if (window.isDestroyed()) return false;
+  if (window.isDestroyed()) return null;
   switch (action) {
     case "copy-selection":
       clipboard.writeText(selectionText);
@@ -60,8 +64,8 @@ export async function showFilePreviewMenu(
       if (editorId)
         await editors.open(await resolveExistingWorkspacePath(workspacePath, filePath), editorId);
       break;
-    case "toggle-wrap":
-      return true;
+    default:
+      return action;
   }
-  return false;
+  return null;
 }

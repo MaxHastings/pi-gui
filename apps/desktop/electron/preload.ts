@@ -22,6 +22,7 @@ import {
   type ChangedFilesResult,
   type DesktopNotificationPermissionStatus,
   type WorkspaceFilePreview,
+  type FilePreviewMenuResult,
   type PiDesktopCommand,
   type PiDesktopStateListener,
   type PiDesktopStatePush,
@@ -675,7 +676,7 @@ contextBridge.exposeInMainWorld("piApp", {
       filePath,
       selectionText,
       lineWrap,
-    }) as Promise<boolean>,
+    }) as Promise<FilePreviewMenuResult>,
   getChangedFiles: (workspaceId: string) =>
     ipcRenderer.invoke(desktopIpc.getChangedFiles, workspaceId) as Promise<ChangedFilesResult>,
   getFileDiff: (workspaceId: string, filePath: string) =>
