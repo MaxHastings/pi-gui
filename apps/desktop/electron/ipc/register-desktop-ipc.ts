@@ -1223,9 +1223,16 @@ function registerWorkspaceFileIpc(
     (raw) => {
       const input = expectRecord(raw, "project direction draft");
       const text = expectNonEmptyString(input.text, "text");
-      return { workspaceId: expectNonEmptyString(input.workspaceId, "workspaceId"), text };
+      return {
+        workspaceId: expectNonEmptyString(input.workspaceId, "workspaceId"),
+        text,
+        model: draftModel(input),
+      };
     },
-    ({ workspaceId, text }, { contents }) => {
+    ({ workspaceId, text, model }, { contents }) => {
+      if (windows.viewForSender(contents).activeView === "new-thread") {
+        return workspace.refineSuggestionProjectGoal(undefined, workspaceId, text, model);
+      }
       const target = windows.targetForSender(contents);
       if (!target) throw new Error("Open a project to refine its direction.");
       return workspace.refineSuggestionProjectGoal(target, workspaceId, text);
@@ -1235,7 +1242,6 @@ function registerWorkspaceFileIpc(
     desktopIpc.prepareTaskDraft,
     (raw) => {
       const input = expectRecord(raw, "task draft");
-      const model = input.model === undefined ? undefined : expectRecord(input.model, "model");
       return {
         workspaceId: expectNonEmptyString(input.workspaceId, "workspaceId"),
         sessionId:
@@ -1244,12 +1250,7 @@ function registerWorkspaceFileIpc(
             : expectNonEmptyString(input.sessionId, "sessionId"),
         source: input.source === undefined ? undefined : expectTaskSource(input.source),
         text: input.text === undefined ? undefined : expectTaskDraftText(input.text),
-        model: model
-          ? {
-              provider: expectNonEmptyString(model.provider, "provider"),
-              modelId: expectNonEmptyString(model.modelId, "modelId"),
-            }
-          : undefined,
+        model: draftModel(input),
       };
     },
     (input, { contents }) => {
@@ -1501,4 +1502,14 @@ function expectSuggestionAction(raw: unknown): SuggestionAction {
     return { action: input.action, messageId };
   }
   throw new Error("Invalid suggestion action.");
+}
+
+function draftModel(input: Record<string, unknown>) {
+  const model = input.model === undefined ? undefined : expectRecord(input.model, "model");
+  return model
+    ? {
+        provider: expectNonEmptyString(model.provider, "provider"),
+        modelId: expectNonEmptyString(model.modelId, "modelId"),
+      }
+    : undefined;
 }

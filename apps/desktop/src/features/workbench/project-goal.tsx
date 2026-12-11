@@ -299,7 +299,7 @@ function ProjectGoalDialog({
               type="submit"
               disabled={busy || refining || !canSave}
             >
-              Save goal
+              Save direction
             </button>
           </div>
         </div>

@@ -4,6 +4,8 @@ import {
   describeTaskReference,
   parseSuggestionPrompts,
   wrapProjectDirectionDraft,
+  directionInstruction,
+  usableRewrite,
   wrapTaskReference,
   type TaskReference,
 } from "../../contracts/suggestion-prompts";
@@ -969,18 +971,21 @@ export class DesktopAppStore {
   }
 
   async refineSuggestionProjectGoal(
-    target: SessionRef,
+    target: SessionRef | undefined,
     workspaceId: string,
     text: string,
+    model?: PrepareTaskDraftInput["model"],
   ): Promise<string> {
-    this.suggestionProjectPath(target.workspaceId, workspaceId);
-    const workspace = this.workspaceRefFromState(target.workspaceId);
-    const thread = this.findSessionRecord(target);
-    if (!workspace || !thread) throw new Error("Open a project thread to refine its direction.");
+    const viewId = target?.workspaceId ?? workspaceId;
+    this.suggestionProjectPath(viewId, workspaceId);
+    const workspace = this.workspaceRefFromState(viewId);
+    const thread = target && this.findSessionRecord(target);
+    if (!workspace || (target && !thread))
+      throw new Error("Open a project to refine its direction.");
 
-    let { provider, modelId } = thread.config ?? {};
+    let { provider, modelId } = thread?.config ?? model ?? {};
     if (!provider || !modelId) {
-      const defaults = await this.loadEffectiveModelSettingsForWorkspace(target.workspaceId);
+      const defaults = await this.loadEffectiveModelSettingsForWorkspace(viewId);
       provider = defaults?.defaultProvider;
       modelId = defaults?.defaultModelId;
     }
@@ -989,13 +994,14 @@ export class DesktopAppStore {
     const refined = (
       await this.driver.runtimeSupervisor.completeText(workspace, {
         text: wrapProjectDirectionDraft(text),
-        systemPrompt: this.state.suggestionPrompts["refine-direction"],
+        systemPrompt: directionInstruction(this.state.suggestionPrompts["refine-direction"]),
         model: { provider, modelId },
         signal,
       })
     ).trim();
     if (signal.aborted) throw new Error("Refining the project direction timed out.");
-    if (!refined) throw new Error("The model returned no revised direction.");
+    if (!usableRewrite(refined))
+      throw new Error("Pi couldn’t clarify this direction. Your draft is unchanged.");
     return refined;
   }
 

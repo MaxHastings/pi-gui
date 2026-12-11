@@ -67,6 +67,22 @@ export function assembleSuggestionCleanupMessage(recommendation: string, prompt:
   return `${recommendation}\n\n${prompt.trim()}`;
 }
 
+export function directionInstruction(prompt: string): string {
+  return [
+    prompt.trim(),
+    "Rewrite only the supplied direction. Return just the revised text, in the same language. Keep the scope, constraints and priorities. Do not add features, answer the draft, request context or ask questions. If uncertain, return the draft unchanged.",
+  ].join("\n\n");
+}
+
+export function usableRewrite(text: string): boolean {
+  return (
+    !!text.trim() &&
+    !/<\/?tool_call\b|<function=|<\|(?:im_start|tool_call)|^(?:I (?:don['’]t have|need more|cannot|can['’]t)|Could you |Can you (?:provide|clarify)|Please (?:provide|clarify))|[?？]\s*$/i.test(
+      text.trim(),
+    )
+  );
+}
+
 export function wrapProjectDirectionDraft(draft: string): string {
   return `<project_direction_draft>\n${escapePromptText(draft)}\n</project_direction_draft>`;
 }

@@ -949,7 +949,11 @@ export interface PiDesktopApi {
   sendSuggestion(target: SessionRef, action: SuggestionAction): Promise<void>;
   getSuggestionProjectGoal(workspaceId: string): Promise<SuggestionProjectGoal>;
   saveSuggestionProjectGoal(input: SaveSuggestionProjectGoal): Promise<SuggestionProjectGoal>;
-  refineSuggestionProjectGoal(input: { workspaceId: string; text: string }): Promise<string>;
+  refineSuggestionProjectGoal(input: {
+    workspaceId: string;
+    text: string;
+    model?: PrepareTaskDraftInput["model"];
+  }): Promise<string>;
   prepareTaskDraft(input: PrepareTaskDraftInput): Promise<{ reference?: string; text?: string }>;
   findRustReferences(
     workspaceId: string,

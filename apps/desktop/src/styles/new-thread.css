@@ -147,6 +147,18 @@
   font: inherit;
 }
 
+.new-thread__direction-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.new-thread__direction-heading label {
+  margin-inline-end: auto;
+}
+.new-thread__direction-heading .button {
+  font-size: 12px;
+  padding: 4px 8px;
+}
 .new-thread__direction-actions {
   display: flex;
   flex-wrap: wrap;

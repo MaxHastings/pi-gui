@@ -126,7 +126,7 @@ test("creates and selects a worktree-backed workspace from the desktop UI", asyn
     await expect(worktreeDirection).toBeEnabled();
     await expect(worktreeDirection).toHaveValue("Restore the last file when the editor reopens.");
     await worktreeDirection.fill("Remember recent files across restarts.");
-    await dialog.getByRole("button", { name: "Save goal" }).click();
+    await dialog.getByRole("button", { name: "Save direction" }).click();
     await expect(dialog).toHaveCount(0);
 
     await harness.close();

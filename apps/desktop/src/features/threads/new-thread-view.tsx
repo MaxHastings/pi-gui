@@ -211,6 +211,7 @@ export function NewThreadView({
           key={workspace.id}
           api={api}
           workspaceId={workspace.id}
+          model={provider && modelId ? { provider, modelId } : undefined}
           starting={startingSuggestion}
           needsModel={modelOnboarding.requiresModelSelection}
           startError={suggestionError}

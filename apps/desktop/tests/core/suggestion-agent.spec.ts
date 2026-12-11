@@ -1,7 +1,10 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { DEFAULT_SUGGESTION_PROMPTS } from "../../contracts/suggestion-prompts";
+import {
+  directionInstruction,
+  DEFAULT_SUGGESTION_PROMPTS,
+} from "../../contracts/suggestion-prompts";
 import {
   createNamedThread,
   desktopShortcut,
@@ -80,6 +83,31 @@ function expectFreshRequest(request: ScriptedChatRequest, text: string) {
     { role: "user", content: text },
   ]);
 }
+
+test("new thread preserves direction on a failed rewrite and when creating a task", async () => {
+  const { server, launch } = await setup(() => ({
+    text: "I don't have any prior context about this project. What are you building?",
+  }));
+  const app = await launch();
+  try {
+    const page = await app.firstWindow();
+    await openNewThreadSurface(page);
+    const field = page.getByLabel("Project direction", { exact: true });
+    await field.fill(direction);
+    await page.getByRole("button", { name: "Refine direction" }).click();
+    await expect(page.getByRole("alert")).toContainText("unchanged");
+    await expect(field).toHaveValue(direction);
+    await page.getByRole("button", { name: "Create task", exact: true }).click();
+    await page.getByRole("textbox", { name: "Task", exact: true }).fill("describe this app");
+    await page.getByRole("button", { name: "Start task", exact: true }).click();
+    await expect(page.locator(".timeline-item--assistant")).toContainText("prior context");
+    await openNewThreadSurface(page);
+    await expect(field).toHaveValue(direction);
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});
 
 test("Create task opens a draft on new and existing threads and keeps a selected reply separate", async ({}, info) => {
   const recommendation = "The editor forgets the last file. Would you like me to fix it?";
@@ -184,7 +212,7 @@ test("project direction refinement uses the saved prompt and stays a draft until
     await createNamedThread(page, "Refine direction");
     const dialog = () => page.getByRole("dialog", { name: "Project direction" });
     const editor = () => dialog().getByRole("textbox", { name: "Project direction" });
-    const saveGoal = () => dialog().getByRole("button", { name: "Save goal" });
+    const saveGoal = () => dialog().getByRole("button", { name: "Save direction" });
     const refine = () => dialog().getByRole("button", { name: "Refine direction" });
     await page.getByRole("button", { name: "Set project direction" }).click();
     await expect(refine()).toBeDisabled();
@@ -195,7 +223,7 @@ test("project direction refinement uses the saved prompt and stays a draft until
     await expect(editor()).toHaveValue(rough);
     await expect.poll(() => server.requests.length).toBe(1);
     expect(server.requests[0]?.messages).toEqual([
-      { role: "system", content: defaultInstruction },
+      { role: "system", content: directionInstruction(defaultInstruction) },
       { role: "user", content: quotedRough },
     ]);
     expect(server.requests[0]?.toolNames).toEqual([]);
@@ -218,7 +246,7 @@ test("project direction refinement uses the saved prompt and stays a draft until
     await expect(promptEditor).toHaveValue(defaultInstruction);
     await promptEditor.fill(customInstruction);
     await expect(page.getByTestId("suggestion-message-preview")).toHaveText(
-      `${customInstruction} <project_direction_draft> make it easier to get back to the file i was editing </project_direction_draft>`,
+      `${directionInstruction(customInstruction).replace(/\s+/g, " ")} <project_direction_draft> make it easier to get back to the file i was editing </project_direction_draft>`,
     );
     const saveSettings = page.getByRole("button", { name: "Save prompts" });
     await saveSettings.click();
@@ -234,7 +262,7 @@ test("project direction refinement uses the saved prompt and stays a draft until
     await refine().click();
     await expect(editor()).toHaveValue(longDirection);
     expect(server.requests.at(-1)?.messages).toEqual([
-      { role: "system", content: customInstruction },
+      { role: "system", content: directionInstruction(customInstruction) },
       { role: "user", content: quotedLongDraft },
     ]);
     await expect(page.getByRole("button", { name: "Set project direction" })).toBeVisible();

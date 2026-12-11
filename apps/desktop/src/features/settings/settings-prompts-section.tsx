@@ -4,6 +4,7 @@ import {
   assembleSuggestionMessage,
   DEFAULT_SUGGESTION_PROMPTS,
   SUGGESTION_PROMPT_ACTIONS,
+  directionInstruction,
   wrapProjectDirectionDraft,
   type SuggestionContext,
   type SuggestionPromptAction,
@@ -76,7 +77,7 @@ export function SettingsPromptsSection({
   const startsFresh = action === "prepare" || (action !== "another" && !draft.keepPriorContext);
   const preview =
     action === "refine-direction"
-      ? `${draft[action].trim()}\n\n${wrapProjectDirectionDraft(t("settings.prompts.example.directionDraft"))}`
+      ? `${directionInstruction(draft[action])}\n\n${wrapProjectDirectionDraft(t("settings.prompts.example.directionDraft"))}`
       : action === "prepare"
         ? assembleSuggestionCleanupMessage(EXAMPLE_TASK, draft.prepare)
         : assembleSuggestionMessage(
