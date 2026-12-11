@@ -323,7 +323,7 @@ function ReplyTaskButton({ message }: { readonly message: SessionTranscriptMessa
       }
     >
       <SparkIcon />
-      <span className="timeline-item__action-label">Create task</span>
+      <span className="timeline-item__action-label">Task from reply</span>
     </button>
   );
 }
@@ -386,6 +386,12 @@ function TimelineToolCallItem({
   );
   const writeContent = item.status === "error" ? undefined : writeToolContent(item);
   const showFile = diffText !== undefined || writeContent !== undefined;
+  // Keep live writes and short patches in view. Reopen large, settled edits on demand.
+  const preview = diffText ?? writeContent;
+  const compactFile =
+    item.status === "success" &&
+    preview !== undefined &&
+    (preview.length > 1800 || preview.split("\n", 14).length > 13);
   const diffStats = useMemo(() => (diffText ? inlineDiffStats(diffText) : undefined), [diffText]);
   const compactLabel =
     extensionLabel === undefined || diffText
@@ -439,7 +445,7 @@ function TimelineToolCallItem({
             <SparkIcon />
           )}
         </span>
-        {showFile ? (
+        {showFile && !compactFile ? (
           <div className="timeline-tool__header timeline-tool__header--edit">{summary}</div>
         ) : (
           <button
@@ -498,7 +504,7 @@ function TimelineToolCallItem({
           ))}
         </div>
       ) : null}
-      {showFile ? (
+      {showFile && (!compactFile || expanded) ? (
         <div
           className="timeline-tool__body timeline-tool__body--diff"
           data-testid={diffText ? "timeline-tool-diff" : "timeline-tool-write"}

@@ -7,6 +7,7 @@ import {
   makeUserDataDir,
   makeWorkspace,
   selectSession,
+  waitForTimelineLayout,
 } from "../helpers/electron-app";
 import { seedScriptedProvider, startScriptedOpenAiServer } from "../helpers/scripted-openai-server";
 
@@ -18,6 +19,7 @@ test("shows decoded file contents while a write is streamed, after it runs, and 
   const destination = join(workspace, path);
   const first = 'pub const FIRST: &str = "line one";\n';
   const second = 'pub const SECOND: &str = "line two";\n';
+  const longFile = first.repeat(40);
   let resumeWrite!: () => void;
   const continueAfter = new Promise<void>((resolve) => {
     resumeWrite = resolve;
@@ -38,6 +40,8 @@ test("shows decoded file contents while a write is streamed, after it runs, and 
         },
       };
     }
+    if (prompt === "Write a long file.")
+      return { tool: "write", args: { path: "large.rs", content: longFile } };
     const cancelled = prompt === "Cancel this write.";
     const outputPath = cancelled ? "cancelled.rs" : path;
     const args = { path: outputPath, content: first + second };
@@ -84,6 +88,19 @@ test("shows decoded file contents while a write is streamed, after it runs, and 
     await expect(diff.locator(".diff-line--added")).toContainText("updated");
     await expect(page.getByRole("button", { name: "Stop run" })).toHaveCount(0);
 
+    await send("Write a long file.");
+    const large = page.locator(".timeline-tool").filter({ hasText: "Wrote large.rs" });
+    const toggle = large.locator(".timeline-tool__header");
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(large.getByTestId("timeline-tool-write")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Stop run" })).toHaveCount(0);
+    await waitForTimelineLayout(page);
+    await toggle.click();
+    await expect(large.locator(".diff-line--added")).toHaveCount(40);
+    await waitForTimelineLayout(page);
+    await toggle.click();
+    await expect(large.getByTestId("timeline-tool-write")).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath("compact-history.png") });
     await send("Cancel this write.");
     const cancelled = page.locator(".timeline-tool").filter({ hasText: "cancelled.rs" });
     await expect(cancelled.getByTestId("timeline-tool-write")).toContainText("line one");
