@@ -161,8 +161,8 @@ export const en = {
   "settings.prompts.build": "Build",
   "settings.prompts.maintain": "Maintain",
   "settings.prompts.another": "Give me another",
-  "settings.prompts.prepare": "Clean up task",
-  "settings.prompts.try": "Try this",
+  "settings.prompts.prepare": "Refine task",
+  "settings.prompts.start": "Start task",
   "settings.prompts.action": "Action",
   "settings.prompts.editor": "{action} prompt",
   "settings.prompts.reset": "Reset to default",
@@ -177,9 +177,9 @@ export const en = {
   "settings.prompts.freshPreviewDescription":
     "This action starts a fresh context. Pi receives this message and the current session instructions.",
   "settings.prompts.example.recommendation":
-    "Try this sends the accepted recommendation followed by this prompt. The preview uses an example recommendation.",
+    "Try this and Refine use this instruction with your draft and any project direction or reference. This example shows the draft alone. Tools are off.",
   "settings.prompts.example.task":
-    "Try this prepares a task for you to review. This message is sent when you click Start task.",
+    "Start task sends your reviewed text with this instruction. Selected references are supplied separately.",
   "settings.prompts.previewDescription":
     "This is the new user message. Pi also receives the active session’s available conversation context and instructions.",
   "settings.prompts.scenario": "Example selected context",

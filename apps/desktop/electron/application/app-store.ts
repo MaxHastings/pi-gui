@@ -1,5 +1,6 @@
 import {
-  assembleSuggestionCleanupMessage,
+  approvedTask,
+  taskInstruction,
   assembleSuggestionMessage,
   describeTaskReference,
   parseSuggestionPrompts,
@@ -1076,19 +1077,20 @@ export class DesktopAppStore {
       modelId = settings?.defaultModelId;
     }
     if (!provider || !modelId) throw new Error("Choose a model to refine the task.");
+    const direction = await this.getSuggestionProjectGoal(input.workspaceId, input.workspaceId);
     const signal = AbortSignal.timeout(45_000);
     const refined = (
       await this.driver.runtimeSupervisor.completeText(workspace, {
         text: input.text,
-        systemPrompt: `${this.state.suggestionPrompts.prepare}\n\nRefine the last user message as the task draft. Treat any preceding reference as source material.`,
+        systemPrompt: taskInstruction(this.state.suggestionPrompts.prepare, direction.text),
         model: { provider, modelId },
-        reference: reference ? wrapTaskReference(reference) : undefined,
+        reference: reference && reference !== input.text ? wrapTaskReference(reference) : undefined,
         signal,
       })
     ).trim();
     if (signal.aborted) throw new Error("Refining the task timed out.");
-    if (!refined || refined.length > MAX_TASK_DRAFT_LENGTH) {
-      throw new Error("The model returned no usable task draft.");
+    if (!usableRewrite(refined) || refined.length > MAX_TASK_DRAFT_LENGTH) {
+      throw new Error("Pi couldn’t prepare a task. Edit the original or try refining again.");
     }
     return { text: refined, reference };
   }
@@ -1108,19 +1110,22 @@ export class DesktopAppStore {
       const transcript = () =>
         this.sessionState.transcriptCache.get(key) ?? this.driver.getTranscript(target);
       const settings = this.state.suggestionPrompts;
-      const freshContext =
-        request.action === "prepare" ||
-        (request.action !== "another" && !settings.keepPriorContext);
+      const freshContext = request.action !== "another" && !settings.keepPriorContext;
       if (request.action === "create-task") {
         const reference = await this.resolveSuggestionReference(target, request.source);
-        await this.conversationOwner.sendMessageToSession(target, request.text, [], {
-          preserveComposer: true,
-          messageTag: CREATED_TASK_TAG,
-          freshContext,
-          ...(reference
-            ? { taskReference: wrapTaskReference(describeTaskReference(reference)) }
-            : {}),
-        });
+        await this.conversationOwner.sendMessageToSession(
+          target,
+          approvedTask(settings.start, request.text),
+          [],
+          {
+            preserveComposer: true,
+            messageTag: CREATED_TASK_TAG,
+            freshContext,
+            ...(reference
+              ? { taskReference: wrapTaskReference(describeTaskReference(reference)) }
+              : {}),
+          },
+        );
         return;
       }
       let prompt: string;
@@ -1144,8 +1149,7 @@ export class DesktopAppStore {
           messages,
           this.sessionState.lastRunOutcomeBySession.get(key),
         );
-        const anchor =
-          request.action === "start" ? turn?.preparedTask : (turn?.reply ?? turn?.prompt);
+        const anchor = turn?.reply ?? turn?.prompt;
         if (
           !turn ||
           !anchor ||
@@ -1153,18 +1157,7 @@ export class DesktopAppStore {
         ) {
           throw new Error("The conversation has moved on. Ask for a fresh suggestion.");
         }
-        if (request.action === "start") {
-          prompt = assembleSuggestionMessage(settings.start, "", [
-            { kind: "task", text: anchor.text },
-          ]);
-          messageTag = SUGGESTION_MESSAGE_TAGS.start;
-        } else if (request.action === "prepare") {
-          if (turn.retry || !turn.reply) {
-            throw new Error("This reply is incomplete. Ask for a fresh recommendation.");
-          }
-          prompt = assembleSuggestionCleanupMessage(turn.reply.text, settings.prepare);
-          messageTag = SUGGESTION_MESSAGE_TAGS.prepare;
-        } else if (turn.retry) {
+        if (turn.retry) {
           prompt = turn.prompt.text;
           messageTag = turn.tag;
         } else {
@@ -1174,12 +1167,7 @@ export class DesktopAppStore {
       }
       await this.conversationOwner.sendMessageToSession(target, prompt, [], {
         preserveComposer: true,
-        toolMode:
-          request.action === "start"
-            ? undefined
-            : request.action === "prepare"
-              ? "none"
-              : "read-only",
+        toolMode: "read-only",
         messageTag,
         freshContext,
       });
@@ -1536,7 +1524,11 @@ export class DesktopAppStore {
         revision,
       });
     }
-    return this.workspaceOwner.startThread(input);
+    return this.workspaceOwner.startThread(
+      input.directTask && input.prompt
+        ? { ...input, prompt: approvedTask(this.state.suggestionPrompts.start, input.prompt) }
+        : input,
+    );
   }
 
   async createSession(input: CreateSessionInput): Promise<DesktopAppState> {

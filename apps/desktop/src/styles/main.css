@@ -1176,6 +1176,11 @@
   line-height: 1.15;
 }
 
+.extension-dialog.task-draft-dialog {
+  width: min(680px, 100%);
+  max-height: calc(100vh - var(--window-titlebar-height) - 48px);
+  overflow: auto;
+}
 .task-draft-dialog .extension-dialog__title {
   margin: 0;
 }
@@ -1200,6 +1205,8 @@
 }
 
 .task-draft-dialog .extension-dialog__editor {
+  height: clamp(160px, 30vh, 360px);
+  line-height: 1.5;
   box-sizing: border-box;
   width: 100%;
   min-height: 120px;

@@ -2,6 +2,8 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import {
+  approvedTask,
+  taskInstruction,
   directionInstruction,
   DEFAULT_SUGGESTION_PROMPTS,
 } from "../../contracts/suggestion-prompts";
@@ -136,7 +138,9 @@ test("Create task opens a draft on new and existing threads and keeps a selected
     const reply = page.locator(".timeline-item--assistant").getByText(recommendation);
     await expect(reply).toBeVisible();
     await expect(page.getByRole("button", { name: "Stop run" })).toHaveCount(0);
-    expect(server.requests.map(requestText)).toEqual(["Describe what the editor forgets."]);
+    expect(server.requests.map(requestText)).toEqual([
+      approvedTask(DEFAULT_SUGGESTION_PROMPTS.start, "Describe what the editor forgets."),
+    ]);
 
     const actions = page.getByRole("group", { name: "Suggestion actions" });
     await actions.getByRole("button", { name: "Create task" }).click();
@@ -152,16 +156,17 @@ test("Create task opens a draft on new and existing threads and keeps a selected
       .click();
     await expect(dialog.locator("pre")).toHaveText(recommendation);
     await page.screenshot({ path: info.outputPath("create-task-reference.png") });
-    expect(server.requests).toHaveLength(1);
+    await expect(task).toHaveValue("Restore the last file on startup.");
+    expect(server.requests).toHaveLength(2);
+    await dialog.getByRole("button", { name: "Undo" }).click();
+    await expect(task).toHaveValue(recommendation);
     await task.fill("fix the reopen thing");
     await dialog.getByRole("button", { name: "Refine", exact: true }).click();
     await expect(task).toHaveValue("Restore the last file on startup.");
     const refinement = server.requests.at(-1)!;
     expect(refinement.toolNames).toEqual([]);
     expect(refinement.messages.map(({ role }) => role)).toEqual(["system", "user", "user"]);
-    expect(refinement.messages[0]?.content).toContain(
-      "Refine the last user message as the task draft.",
-    );
+    expect(refinement.messages[0]?.content).toContain("Draft only.");
     expect(refinement.messages[1]?.content).toContain(
       `<reference>\n${recommendation}\n</reference>`,
     );
@@ -169,12 +174,14 @@ test("Create task opens a draft on new and existing threads and keeps a selected
 
     await start.click();
     await expect(dialog).toHaveCount(0);
-    await expect.poll(() => server.requests.length).toBe(3);
+    await expect.poll(() => server.requests.length).toBe(4);
     const execution = server.requests.at(-1)!;
     expect(execution.toolNames).toContain("write");
     const messages = execution.messages.filter(({ role }) => role === "user");
     expect(messages.at(-2)?.content).toContain(`<reference>\n${recommendation}\n</reference>`);
-    expect(messages.at(-1)?.content).toBe("Restore the last file on startup.");
+    expect(messages.at(-1)?.content).toBe(
+      approvedTask(DEFAULT_SUGGESTION_PROMPTS.start, "Restore the last file on startup."),
+    );
     await expect(
       page.locator(".timeline-summary").filter({ hasText: "Fresh context" }),
     ).toHaveCount(1);
@@ -293,7 +300,7 @@ test("Build and Maintain use visible, read-only conversation turns and send inli
   const finishCleanup = deferred();
   const { server, launch, file, profile } = await setup((request) => {
     const input = requestText(request);
-    if (input.endsWith(cleanupPrompt)) {
+    if (request.messages[0]?.content.startsWith(cleanupPrompt)) {
       return { text: cleaned, finishAfter: finishCleanup.promise };
     }
     if (input.startsWith(trySuggestionPrompt)) {
@@ -339,8 +346,8 @@ test("Build and Maintain use visible, read-only conversation turns and send inli
       ["Build", buildPrompt],
       ["Maintain", maintainPrompt],
       ["Give me another", anotherSuggestionPrompt],
-      ["Clean up task", cleanupPrompt],
-      ["Try this", trySuggestionPrompt],
+      ["Refine task", cleanupPrompt],
+      ["Start task", trySuggestionPrompt],
     ] as const) {
       await action().selectOption({ label });
       const key = (await action().inputValue()) as keyof typeof DEFAULT_SUGGESTION_PROMPTS;
@@ -348,7 +355,7 @@ test("Build and Maintain use visible, read-only conversation turns and send inli
       if (key === "prepare") {
         await expect(save()).toBeDisabled();
         await expect(page.getByRole("alert")).toHaveText(
-          "Enter a prompt for Clean up task before saving.",
+          "Enter a prompt for Refine task before saving.",
         );
       }
       await page.getByRole("button", { name: "Reset to default" }).click();
@@ -356,11 +363,15 @@ test("Build and Maintain use visible, read-only conversation turns and send inli
       await editor().fill(prompt);
       if (key === "start") {
         expect(await preview().textContent()).toBe(
-          `${prompt}\n\nRemember the last open file and restore it when the editor starts.`,
+          approvedTask(
+            prompt,
+            "Remember the last open file and restore it when the editor starts.",
+          ),
         );
       } else if (key === "prepare") {
         expect(await preview().textContent()).toBe(
-          `Remember the last open file and restore it when the editor starts.\n\n${prompt}`,
+          taskInstruction(prompt) +
+            "\n\nRemember the last open file and restore it when the editor starts.",
         );
         await page.screenshot({ path: testInfo.outputPath("cleanup-prompt-preview.png") });
       } else {
@@ -450,8 +461,8 @@ test("Build and Maintain use visible, read-only conversation turns and send inli
     for (const [label, prompt] of [
       ["Maintain", maintainPrompt],
       ["Give me another", anotherSuggestionPrompt],
-      ["Clean up task", cleanupPrompt],
-      ["Try this", trySuggestionPrompt],
+      ["Refine task", cleanupPrompt],
+      ["Start task", trySuggestionPrompt],
     ] as const) {
       await action().selectOption({ label });
       await expect(editor()).toHaveValue(prompt);
@@ -467,16 +478,17 @@ test("Build and Maintain use visible, read-only conversation turns and send inli
 
     await waitForTimelineLayout(page);
     await chooser.getByRole("button", { name: "Try this" }).click();
-    await expect(user.last()).toContainText(cleanupPrompt);
-    await expect(assistant.getByText(cleaned)).toBeVisible();
-    await expect(chooser.getByRole("button", { name: "Start task" })).toHaveCount(0);
-    const cleanupRequest = server.requests.find((request) =>
-      requestText(request).endsWith(cleanupPrompt),
-    )!;
+    const dialog = page.getByRole("dialog", { name: "Review task" });
+    await expect(dialog.getByRole("textbox")).toHaveValue(another);
+    await expect
+      .poll(() => server.requests.at(-1)?.messages[0]?.content)
+      .toBe(taskInstruction(cleanupPrompt, direction));
+    const cleanupRequest = server.requests.at(-1)!;
     expect(cleanupRequest.toolNames).toEqual([]);
-    expectFreshRequest(cleanupRequest, `${another}\n\n${cleanupPrompt}`);
+    expect(requestText(cleanupRequest)).toBe(another);
     finishCleanup.open();
-    const startTask = chooser.getByRole("button", { name: "Start task" });
+    await expect(dialog.getByRole("textbox")).toHaveValue(cleaned);
+    const startTask = dialog.getByRole("button", { name: "Start task" });
     await expect(startTask).toBeEnabled();
     expect(await readFile(file, "utf8")).toBe("export const feature = true;\n");
     expect(server.requests.at(-1)).toBe(cleanupRequest);
@@ -488,10 +500,10 @@ test("Build and Maintain use visible, read-only conversation turns and send inli
       requestText(request).startsWith(trySuggestionPrompt),
     );
     expect(tryRequest?.toolNames).toContain("write");
-    expectFreshRequest(tryRequest!, `${trySuggestionPrompt}\n\n${cleaned}`);
+    expectFreshRequest(tryRequest!, approvedTask(trySuggestionPrompt, cleaned));
     await expect(
       page.locator(".timeline-summary").filter({ hasText: "Fresh context" }),
-    ).toHaveCount(3);
+    ).toHaveCount(2);
     await expect(assistant.getByText(response)).toBeVisible();
     await expect(draft).toHaveValue("Keep this unsent.");
     expect(await readFile(file, "utf8")).toBe("export const recent = true;\n");
@@ -605,7 +617,7 @@ test("fresh suggestion contexts stay in one thread and Keep prior context surviv
     const action = page.getByLabel("Action", { exact: true });
     await action.selectOption({ label: "Give me another" });
     await expect(editor).toHaveValue(legacyAnother);
-    await action.selectOption({ label: "Clean up task" });
+    await action.selectOption({ label: "Refine task" });
     await expect(editor).toHaveValue(DEFAULT_SUGGESTION_PROMPTS.prepare);
     await closeSettings(page);
     await createNamedThread(page, "Context boundaries");
@@ -664,61 +676,64 @@ test("fresh suggestion contexts stay in one thread and Keep prior context surviv
     });
     expect(preserved?.messages).not.toContainEqual({ role: "user", content: keepMarker });
     await resumed.getByRole("button", { name: "Try this" }).click();
-    await expect(resumed.getByRole("button", { name: "Start task" })).toBeEnabled();
+    const review = page.getByRole("dialog", { name: "Review task" });
+    await expect(review.getByRole("button", { name: "Refine", exact: true })).toBeEnabled();
     const cleanup = server.requests.at(-1)!;
-    expectFreshRequest(cleanup, `${response}\n\n${DEFAULT_SUGGESTION_PROMPTS.prepare}`);
-    await resumed.getByRole("button", { name: "Start task" }).click();
+    expect(cleanup.messages.map((m) => m.role)).toEqual(["system", "user"]);
+    expect(requestText(cleanup)).toBe(response);
+    await review.getByRole("button", { name: "Start task" }).click();
     await expect(resumed.getByRole("button", { name: "Build" })).toBeEnabled();
     const retainedStart = server.requests.at(-1)!;
-    expect(requestText(retainedStart)).toBe(`${DEFAULT_SUGGESTION_PROMPTS.start}\n\n${response}`);
+    expect(requestText(retainedStart)).toBe(
+      approvedTask(DEFAULT_SUGGESTION_PROMPTS.start, response),
+    );
     expect(retainedStart.messages).toContainEqual({ role: "assistant", content: response });
     await expect(
       page.locator(".timeline-summary").filter({ hasText: "Fresh context" }),
-    ).toHaveCount(3);
+    ).toHaveCount(2);
   } finally {
     await app.close();
     await server.close();
   }
 });
 
-test("stopping cleanup or canceling review leaves the recommendation available", async () => {
+test("review survives malformed cleanup, ignores late rewrites and reopens after restart", async () => {
   const held = deferred();
-  let cleanupCount = 0;
+  let attempts = 0;
   const { server, launch } = await setup((request) => {
-    if (requestText(request).endsWith(DEFAULT_SUGGESTION_PROMPTS.prepare)) {
-      cleanupCount += 1;
-      return { text: cleaned, finishAfter: cleanupCount === 1 ? held.promise : undefined };
-    }
-    return { text: response };
+    if (requestText(request) !== response) return { text: response };
+    attempts++;
+    if (attempts === 1) return { text: "<tool_call>\\n<function=Read>\\n</tool_call>" };
+    if (attempts === 2) return { text: "<tool_call>\\n<function=app.ts>\\n</tool_call>" };
+    return { text: cleaned, finishAfter: held.promise };
   });
   let app = await launch();
   try {
     let page = await app.firstWindow();
     await createNamedThread(page, "Review prepared task");
-    let actions = page.getByRole("group", { name: "Suggestion actions" });
-    await actions.getByRole("button", { name: "Build", exact: true }).click();
-    await actions.getByRole("button", { name: "Try this" }).click();
-    await expect(page.locator(".timeline-item--assistant").getByText(cleaned)).toBeVisible();
-    await page.getByRole("button", { name: "Stop run" }).click();
-    await expect(actions.getByRole("button", { name: "Start task" })).toHaveCount(0);
-    const retry = actions.getByRole("button", { name: "Try this" });
-    await expect(retry).toBeEnabled();
-    expect(server.requests).toHaveLength(2);
-    await retry.click();
-    await expect(actions.getByRole("button", { name: "Start task" })).toBeEnabled();
-
+    await page.getByRole("button", { name: "Build", exact: true }).click();
+    await page.getByRole("button", { name: "Try this" }).click();
+    const dialog = page.getByRole("dialog", { name: "Review task" });
+    const field = dialog.getByRole("textbox");
+    for (let i = 0; i < 2; i++) {
+      await expect(dialog.getByRole("alert")).toContainText("Edit the original");
+      await expect(field).toHaveValue(response);
+      await expect(dialog.getByRole("button", { name: "Start task" })).toBeEnabled();
+      await dialog.getByRole("button", { name: "Refine", exact: true }).click();
+    }
+    await expect.poll(() => attempts).toBe(3);
+    await field.fill("Keep my changes");
+    held.open();
+    await expect(field).toHaveValue("Keep my changes");
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(page.getByRole("button", { name: "Try this" })).toBeEnabled();
     await app.close();
     app = await launch();
     page = await app.firstWindow();
     await selectSession(page, "Review prepared task");
-    actions = page.getByRole("group", { name: "Suggestion actions" });
-    await expect(actions.getByRole("button", { name: "Start task" })).toBeEnabled();
-    await actions.getByRole("button", { name: "Cancel", exact: true }).click();
-    await expect(actions.getByRole("button", { name: "Start task" })).toHaveCount(0);
-    await expect(actions.getByRole("button", { name: "Try this" })).toBeEnabled();
-    await expect(actions.getByRole("button", { name: "Give me another" })).toBeEnabled();
-    await expect(page.locator(".timeline-item--assistant").getByText(cleaned).last()).toBeVisible();
-    expect(server.requests).toHaveLength(3);
+    await page.getByRole("button", { name: "Try this" }).click();
+    await expect(page.getByRole("dialog").getByRole("textbox")).toHaveValue(cleaned);
+    expect(server.requests).toHaveLength(5);
   } finally {
     held.open();
     await app.close();

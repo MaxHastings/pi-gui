@@ -1,6 +1,7 @@
 import { useId, useState, type FormEvent } from "react";
 import {
-  assembleSuggestionCleanupMessage,
+  approvedTask,
+  taskInstruction,
   assembleSuggestionMessage,
   DEFAULT_SUGGESTION_PROMPTS,
   SUGGESTION_PROMPT_ACTIONS,
@@ -18,7 +19,7 @@ const ACTION_LABELS: Record<SuggestionPromptAction, MessageKey> = {
   maintain: "settings.prompts.maintain",
   another: "settings.prompts.another",
   prepare: "settings.prompts.prepare",
-  start: "settings.prompts.try",
+  start: "settings.prompts.start",
 };
 
 const EXAMPLES: readonly {
@@ -79,16 +80,14 @@ export function SettingsPromptsSection({
     action === "refine-direction"
       ? `${directionInstruction(draft[action])}\n\n${wrapProjectDirectionDraft(t("settings.prompts.example.directionDraft"))}`
       : action === "prepare"
-        ? assembleSuggestionCleanupMessage(EXAMPLE_TASK, draft.prepare)
-        : assembleSuggestionMessage(
-            draft[action],
-            isDiscovery && withDirection ? "Make it easy to reopen a working file." : "",
-            isDiscovery
-              ? EXAMPLES[scenario]?.context
-              : action === "start"
-                ? [{ kind: "task", text: EXAMPLE_TASK }]
-                : undefined,
-          );
+        ? [taskInstruction(draft.prepare), EXAMPLE_TASK].join("\n\n")
+        : action === "start"
+          ? approvedTask(draft.start, EXAMPLE_TASK)
+          : assembleSuggestionMessage(
+              draft[action],
+              isDiscovery && withDirection ? "Make it easy to reopen a working file." : "",
+              isDiscovery ? EXAMPLES[scenario]?.context : undefined,
+            );
 
   const update = (text: string) => {
     setEdits((current) => ({ ...current, [action]: text }));
@@ -189,18 +188,16 @@ export function SettingsPromptsSection({
           <h2 className="settings-row__title">{t("settings.prompts.preview")}</h2>
           <p className="settings-row__description">
             {t(
-              action === "refine-direction"
-                ? "settings.prompts.refineDirectionPreview"
-                : startsFresh
-                  ? "settings.prompts.freshPreviewDescription"
-                  : "settings.prompts.previewDescription",
+              action === "prepare"
+                ? "settings.prompts.example.recommendation"
+                : action === "refine-direction"
+                  ? "settings.prompts.refineDirectionPreview"
+                  : startsFresh
+                    ? "settings.prompts.freshPreviewDescription"
+                    : "settings.prompts.previewDescription",
             )}
           </p>
-          {action === "prepare" && (
-            <p className="settings-row__description">
-              {t("settings.prompts.example.recommendation")}
-            </p>
-          )}
+
           {action === "start" && (
             <p className="settings-row__description">{t("settings.prompts.example.task")}</p>
           )}

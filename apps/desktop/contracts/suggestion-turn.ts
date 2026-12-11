@@ -12,7 +12,7 @@ export type SuggestionAction =
       readonly source: ProjectSuggestionSource & { readonly intent: DiscoveryIntent };
     }
   | { readonly action: "create-task"; readonly text: string; readonly source: ProjectTaskSource }
-  | { readonly action: "another" | "prepare" | "start"; readonly messageId: string };
+  | { readonly action: "another"; readonly messageId: string };
 
 export const SUGGESTION_MESSAGE_TAGS = {
   "next-step": "pi-gui.suggestion.build",
@@ -82,5 +82,5 @@ export function latestSuggestionTurn(
 }
 
 function isCompleteReply(reply: SessionTranscriptMessage | undefined): boolean {
-  return Boolean(reply && !reply.incomplete && !reply.text.trimStart().startsWith("<tool_call>"));
+  return Boolean(reply && !reply.incomplete && !/<\/?tool_call\b|<function=/i.test(reply.text));
 }

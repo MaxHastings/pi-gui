@@ -316,6 +316,8 @@ export default function App() {
     pins.timeline,
     viewport.jumpToLatest,
     snapshot?.activeView === "threads",
+    selectedSessionRunning,
+    snapshot?.suggestionPrompts.keepPriorContext ?? false,
   );
   const suggestion = useMemo(
     () =>

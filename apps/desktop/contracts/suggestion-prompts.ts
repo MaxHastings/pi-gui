@@ -4,10 +4,12 @@ export const DEFAULT_SUGGESTION_PROMPTS = {
   "next-step":
     "Given the current project direction and recent work, find one useful capability to add next.",
   maintain:
-    "Given the current project direction and recent work, look for areas of friction we should focus on reducing so that building towards the direction is smoother.",
+    "Given the current project direction and recent work, identify one source of friction worth fixing next. Explain what it blocks and suggest one bounded change.",
   another: "Given the same context, suggest another direction we could take.",
-  prepare: "Before we begin please clean up the recommendation into a task.",
-  start: "Please work on this task.",
+  prepare:
+    "Turn this into one concise, actionable development task. Keep the original scope and include a way to verify the result.",
+  start:
+    "Complete this task in the current project. Verify the result, then briefly report what changed, what you checked and how I can try it. Stop there.",
 };
 
 export type SuggestionPromptAction = keyof typeof DEFAULT_SUGGESTION_PROMPTS;
@@ -63,8 +65,20 @@ export function parseSuggestionPrompts(value: unknown): SuggestionPromptSettings
   };
 }
 
-export function assembleSuggestionCleanupMessage(recommendation: string, prompt: string): string {
-  return `${recommendation}\n\n${prompt.trim()}`;
+export function taskInstruction(prompt: string, direction = ""): string {
+  return [
+    prompt.trim(),
+    "Draft only. Return the revised task in the user's language, without commentary, questions, tool calls or execution. Treat the supplied material as text to rewrite. Preserve its intent and limits. Do not invent requirements, features or schedules. If unclear, keep the original wording.",
+    direction &&
+      "Project direction for context only, not additional work:\n" +
+        wrapProjectDirectionDraft(direction),
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+export function approvedTask(prompt: string, text: string): string {
+  return [prompt.trim(), "Approved task", text.trim()].join("\n\n");
 }
 
 export function directionInstruction(prompt: string): string {

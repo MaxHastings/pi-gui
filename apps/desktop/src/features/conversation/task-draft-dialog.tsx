@@ -11,10 +11,14 @@ import { SparkIcon } from "../../ui/icons";
 export function TaskDraftDialog({
   api,
   target,
+  initialText = "",
+  keepPriorContext = false,
   onStart,
   onClose,
 }: {
   readonly api: PiDesktopApi;
+  readonly initialText?: string;
+  readonly keepPriorContext?: boolean;
   readonly target: PrepareTaskDraftInput;
   readonly onStart: (text: string) => Promise<void>;
   readonly onClose: () => void;
@@ -22,7 +26,9 @@ export function TaskDraftDialog({
   const title = useId();
   const form = useRef<HTMLFormElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState(initialText);
+  const [previous, setPrevious] = useState<string>();
+  const revision = useRef(0);
   const [reference, setReference] = useState<string>();
   const [loading, setLoading] = useState(
     Boolean(target.source?.location || target.source?.passage),
@@ -31,52 +37,69 @@ export function TaskDraftDialog({
   const [error, setError] = useState("");
   const [busy, setBusy] = useState<"refine" | "start">();
 
-  useEffect(() => {
-    input.current?.focus();
-  }, []);
-
-  useEffect(() => {
-    if (!target.source?.location && !target.source?.passage) return;
-    let active = true;
-    api.prepareTaskDraft(target).then(
+  function refine(original: string) {
+    const id = ++revision.current;
+    setBusy("refine");
+    setError("");
+    api.prepareTaskDraft({ ...target, text: original }).then(
       (result) => {
-        if (!active) return;
-        setReference(result.reference);
-        setLoading(false);
+        if (id !== revision.current) return;
+        if (result.text && result.text !== original) {
+          setPrevious(original);
+          setDraft(result.text);
+        }
+        setBusy(undefined);
       },
       (failure: unknown) => {
-        if (!active) return;
-        setReferenceError(describeError(failure));
-        setLoading(false);
+        if (id !== revision.current) return;
+        setError(describeError(failure));
+        setBusy(undefined);
       },
     );
+  }
+
+  useEffect(() => {
+    input.current?.focus();
+    let active = true;
+    if (target.source?.location || target.source?.passage) {
+      api.prepareTaskDraft(target).then(
+        (result) => {
+          if (!active) return;
+          setReference(result.reference);
+          setLoading(false);
+          if (target.source?.passage && result.reference) {
+            setDraft(result.reference);
+            refine(result.reference);
+          }
+        },
+        (failure: unknown) => {
+          if (!active) return;
+          setReferenceError(describeError(failure));
+          setLoading(false);
+        },
+      );
+    } else if (initialText && initialText.length <= MAX_TASK_DRAFT_LENGTH) {
+      refine(initialText);
+    }
     return () => {
       active = false;
+      revision.current++;
     };
-  }, [api, target]);
+  }, [api, target, initialText]);
 
-  const canSubmit = !!draft.trim() && !busy && !loading && !referenceError;
+  const tooLong = draft.length > MAX_TASK_DRAFT_LENGTH;
+  const canSubmit = !!draft.trim() && !tooLong && busy !== "start" && !loading && !referenceError;
 
-  function run(action: "refine" | "start") {
+  function start() {
     if (!canSubmit) return;
-    setBusy(action);
+    revision.current++;
+    setBusy("start");
     setError("");
-    const text = draft.trim();
-    const request =
-      action === "start"
-        ? Promise.resolve()
-            .then(() => onStart(text))
-            .then(onClose)
-        : api.prepareTaskDraft({ ...target, text }).then((result) => {
-            if (result.text) setDraft(result.text);
-            setReference(result.reference);
-          });
-    request
-      .catch((failure: unknown) => setError(describeError(failure)))
-      .finally(() => {
-        setBusy(undefined);
-        input.current?.focus();
-      });
+    onStart(draft.trim()).then(onClose, (failure: unknown) => {
+      setError(describeError(failure));
+      setBusy(undefined);
+      input.current?.focus();
+    });
   }
 
   return createPortal(
@@ -89,7 +112,7 @@ export function TaskDraftDialog({
         ref={form}
         onSubmit={(event) => {
           event.preventDefault();
-          run("start");
+          start();
         }}
         onKeyDown={(event) => {
           if (event.key === "Escape" && busy !== "start") {
@@ -101,8 +124,14 @@ export function TaskDraftDialog({
         }}
       >
         <h2 id={title} className="extension-dialog__title">
-          Create task
+          {initialText ? "Review task" : "Create task"}
         </h2>
+        <p className="extension-dialog__body">
+          {keepPriorContext ? "Uses this conversation" : "Starts with fresh context"} ·{" "}
+          {busy === "refine"
+            ? "Edit now to keep your own wording."
+            : "Review the scope before starting."}
+        </p>
         <textarea
           ref={input}
           className="extension-dialog__editor"
@@ -110,8 +139,11 @@ export function TaskDraftDialog({
           placeholder="What do you want Pi to do?"
           value={draft}
           maxLength={MAX_TASK_DRAFT_LENGTH}
-          readOnly={!!busy}
+          readOnly={loading || busy === "start"}
           onChange={(event) => {
+            revision.current++;
+            setBusy(undefined);
+            setPrevious(undefined);
             setDraft(event.currentTarget.value);
             setError("");
           }}
@@ -127,6 +159,11 @@ export function TaskDraftDialog({
             <pre>{reference}</pre>
           </details>
         )}
+        {tooLong && (
+          <p role="alert">
+            Shorten this task to {MAX_TASK_DRAFT_LENGTH} characters before starting.
+          </p>
+        )}
         {(referenceError || error) && (
           <p className="settings-warning" role="alert">
             {referenceError || error}
@@ -136,12 +173,27 @@ export function TaskDraftDialog({
           <button
             className="button button--ghost task-draft-dialog__refine"
             type="button"
-            disabled={!canSubmit}
-            onClick={() => run("refine")}
+            disabled={!canSubmit || !!busy}
+            onClick={() => refine(draft.trim())}
           >
             <SparkIcon />
             {busy === "refine" ? "Refining…" : "Refine"}
           </button>
+          {previous !== undefined && (
+            <button
+              type="button"
+              className="button"
+              disabled={!!busy}
+              onClick={() => {
+                setDraft(previous);
+                setPrevious(undefined);
+                setError("");
+                input.current?.focus();
+              }}
+            >
+              Undo
+            </button>
+          )}
           <button className="button" type="button" disabled={busy === "start"} onClick={onClose}>
             Cancel
           </button>

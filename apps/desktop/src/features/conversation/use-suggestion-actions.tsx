@@ -15,13 +15,15 @@ export function useSuggestionActions(
   transcript: readonly TimelineTranscriptItem[],
   jumpToLatest: () => void,
   active: boolean,
+  running: boolean,
+  keepPriorContext: boolean,
 ) {
   const key = target ? sessionKey(target) : undefined;
   const pending = useRef(new Set<string>());
   const [pendingKeys, setPendingKeys] = useState<ReadonlySet<string>>(() => new Set());
   const reveal = useRef<{ key: string; lastId: string | undefined } | undefined>(undefined);
   const [failure, setFailure] = useState<{ key: string; detail: string }>();
-  const [taskDraft, setTaskDraft] = useState<PrepareTaskDraftInput>();
+  const [taskDraft, setTaskDraft] = useState<PrepareTaskDraftInput & { initialText?: string }>();
   const lastId = transcript.at(-1)?.id;
   useEffect(() => {
     const request = reveal.current;
@@ -32,16 +34,17 @@ export function useSuggestionActions(
   }, [jumpToLatest, key, lastId]);
   useEffect(() => {
     setTaskDraft(undefined);
-  }, [active, key]);
+  }, [active, key, running]);
 
-  const act = useCallback(
+  const send = useCallback(
     (action: SuggestionAction) => {
-      if (!target || !api || !key || pending.current.has(key)) return;
+      if (!target || !api || !key || pending.current.has(key))
+        return Promise.reject(new Error("Wait for the current request to finish."));
       pending.current.add(key);
       setPendingKeys(new Set(pending.current));
       reveal.current = { key, lastId };
       setFailure(undefined);
-      api
+      return api
         .sendSuggestion(target, action)
         .finally(() => {
           pending.current.delete(key);
@@ -49,16 +52,25 @@ export function useSuggestionActions(
         })
         .catch((error: unknown) => {
           if (reveal.current?.key === key) reveal.current = undefined;
-          setFailure({
-            key,
-            detail:
-              error instanceof Error
-                ? error.message.replace(/^Error invoking remote method .*?: Error: /, "")
-                : "Couldn’t send this suggestion request.",
-          });
+          throw error;
         });
     },
     [api, key, lastId, target],
+  );
+  const act = useCallback(
+    (action: SuggestionAction) => {
+      if (!key) return;
+      send(action).catch((error: unknown) => {
+        setFailure({
+          key,
+          detail:
+            error instanceof Error
+              ? error.message.replace(/^Error invoking remote method .*?: Error: /, "")
+              : "Couldn’t send this suggestion request.",
+        });
+      });
+    },
+    [send, key],
   );
   const open = useCallback(
     (source: ProjectSuggestionSource) => {
@@ -78,12 +90,16 @@ export function useSuggestionActions(
   );
   return {
     act,
+    review: (initialText: string) => {
+      if (target) setTaskDraft({ ...target, initialText });
+    },
     open,
     pending: key !== undefined && pendingKeys.has(key),
     error: failure?.key === key ? failure?.detail : undefined,
     taskDialog:
       api &&
       active &&
+      !running &&
       taskDraft &&
       target &&
       taskDraft.workspaceId === target.workspaceId &&
@@ -91,11 +107,10 @@ export function useSuggestionActions(
         <TaskDraftDialog
           api={api}
           target={taskDraft}
+          initialText={taskDraft.initialText}
+          keepPriorContext={keepPriorContext}
           onClose={() => setTaskDraft((current) => (current === taskDraft ? undefined : current))}
-          onStart={(text) => {
-            act({ action: "create-task", source: taskDraft.source ?? {}, text });
-            return Promise.resolve();
-          }}
+          onStart={(text) => send({ action: "create-task", source: taskDraft.source ?? {}, text })}
         />
       ) : null,
   };

@@ -1,3 +1,5 @@
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { expect, test, type Locator } from "@playwright/test";
@@ -127,7 +129,7 @@ test("shows real Build and Maintain conversation turns and inline actions", asyn
     await measure(
       "maintain",
       page.getByRole("button", { name: "Maintain", exact: true }),
-      /areas of friction/,
+      /source of friction/,
     );
     await expect(choices.getByRole("button", { name: "Try this", exact: true })).toBeVisible();
     await expect(
@@ -142,13 +144,20 @@ test("shows real Build and Maintain conversation turns and inline actions", asyn
     await page.screenshot({ path: testInfo.outputPath("live-maintain-turn.png") });
 
     await waitForTimelineLayout(page);
+    const reviewAt = performance.now();
     await choices.getByRole("button", { name: "Try this", exact: true }).click();
-    await expect(users.last()).toContainText(DEFAULT_SUGGESTION_PROMPTS.prepare);
-    const startTask = choices.getByRole("button", { name: "Start task", exact: true });
-    await expect(startTask).toBeEnabled({ timeout: 75_000 });
-    await expect(replies.last()).not.toBeEmpty();
+    const review = page.getByRole("dialog", { name: "Review task" });
+    const startTask = review.getByRole("button", { name: "Start task", exact: true });
+    await expect(startTask).toBeEnabled();
+    metrics.reviewReady = Math.round(performance.now() - reviewAt);
+    await expect(review.getByRole("button", { name: "Refine", exact: true })).toBeEnabled({
+      timeout: 50000,
+    });
+    metrics.refinementCompleted = Math.round(performance.now() - reviewAt);
+    metrics.usedOriginal = await review.getByRole("alert").count();
+    await expect(review.getByRole("textbox")).toHaveValue(/getNote|app\.ts|index/i);
     expect(await readFile(file, "utf8")).toBe(before);
-    await expect(choices.getByRole("button", { name: "Cancel", exact: true })).toBeEnabled();
+    await expect(review.getByRole("button", { name: "Cancel", exact: true })).toBeEnabled();
     await page.screenshot({ path: testInfo.outputPath("live-task-confirmation.png") });
     await waitForTimelineLayout(page);
     const startingAt = performance.now();
@@ -158,6 +167,17 @@ test("shows real Build and Maintain conversation turns and inline actions", asyn
     await writeFile(testInfo.outputPath("latency-ms.json"), JSON.stringify(metrics, null, 2));
     await expect(page.getByTestId("turn-changes").last()).toBeVisible({ timeout: 75_000 });
     await expect(stop).toHaveCount(0, { timeout: 75_000 });
+    expect(await readFile(file, "utf8")).not.toBe(before);
+    await promisify(execFile)(
+      process.execPath,
+      [
+        "--experimental-strip-types",
+        "--input-type=module",
+        "-e",
+        'import {getNote} from "./app.ts"; import assert from "node:assert/strict"; assert.equal(getNote(1),"second"); assert.equal(getNote(9),undefined);',
+      ],
+      { cwd: workspace, timeout: 10000 },
+    );
     metrics.startCompleted = Math.round(performance.now() - startingAt);
     await writeFile(testInfo.outputPath("latency-ms.json"), JSON.stringify(metrics, null, 2));
     await page.screenshot({ path: testInfo.outputPath("live-approved-work.png") });

@@ -319,7 +319,7 @@ test("Files workbench puts the explorer to the right of an open file pane", asyn
       await choose(action);
       const prompt = window.locator(".timeline-item--user").last();
       await expect(prompt).toContainText(
-        action === "Build" ? "one useful capability to add" : "areas of friction",
+        action === "Build" ? "one useful capability to add" : "source of friction",
       );
       await expect(prompt).toContainText(`Code excerpt in ${relativePath}:1`);
       await expect(window.getByRole("button", { name: "Try this", exact: true })).toBeVisible();
