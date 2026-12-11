@@ -17,17 +17,25 @@ how to try it and what remains unverified.
    These turns can inspect the checkout with read-only tools. Give me another keeps the
    conversation context. Change mode returns to the project actions.
 3. **Try this** opens the recommendation as an editable task. The same editor is available
-   from a whole reply or a passage. A separate tool-free rewrite can shorten the draft.
+   from a whole reply or a passage. Drag over text and choose **Create task** to use just the
+   highlighted words. A separate tool-free rewrite can shorten the draft.
    Edit immediately to keep your own wording, or undo a rewrite. Review any selected
    reference before starting. If you already know the task, choose **Create task** directly.
 4. **Start task** sends the approved text with the configured instruction and enables the
-   session's normal tools. Use **Review** on a completed turn to inspect the captured diff.
-   Decide whether to continue, change direction or stop.
+   session's normal tools. A new task thread takes its name from the approved text. The
+   first approval also names a Build or Maintain thread that still has its original label.
+5. While Pi works, type to **Queue for later** (Enter) or **Steer now** (Cmd/Ctrl + Enter).
+   **Stop** stays available with a draft. Large finished file previews fold into the timeline.
+6. **Review** opens the captured diff for that change. **Request fix** opens a draft with
+   the captured file list and the original approved task when available. Review the reference,
+   describe what went wrong and start the correction when ready. Cancel leaves the chat draft intact.
 
 Settings → Prompts controls each stage. Build, Maintain and Start task default to fresh
 model context. The transcript remains visible. Keep prior context changes what the next
 run receives. Refinement always uses a separate request. Unsaved prompt edits survive
-navigation in the same window until discarded, saved or the window closes.
+navigation in the same window until discarded, saved or the window closes. Compare custom
+wording with the default for the selected action. **Reset all prompts** stages the default
+wording for all six actions and leaves Keep prior context alone. Save or discard the edits.
 
 For regression coverage use the core suggestion-agent, workspace-files and review-turns specs.
 The live suggestion-agent spec uses a disposable note project. It checks the file before approval,

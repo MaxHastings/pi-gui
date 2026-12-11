@@ -155,20 +155,22 @@ preserve offsets; they do not preserve the exact word after reflow within a larg
 
 ## Build and Maintain conversation turns
 
-Settings → Prompts saves the four suggestion prompts and Keep prior context preference
-in the Pi GUI profile. Preview and send use the same message builder. Build and Maintain
-append the project direction and any explicitly selected context. Project direction is
-shared with linked worktrees.
+Settings → Prompts saves six prompt strings and the Keep prior context preference in the
+Pi GUI profile. Build and Maintain include the project direction and selected context.
+Direction is shared across the project and linked worktrees.
 
-By default, Build, Maintain, and Try this start a fresh context in the same session. The
-driver records a Pi compaction boundary with a fresh-task marker, and the desktop shows a
-Fresh context divider between the visible transcript ranges. Try this carries the accepted
-recommendation and its original request and scope into the fresh context. Give me another
-continues the discovery context, and Retry resends the original user message. Keep prior
-context lets the three actions continue from the current context.
+Build, Maintain and Start task normally establish fresh model context inside the same
+session. The desktop displays a divider and retains earlier transcript rows. Keep prior
+context opts into continuing the current context. Give me another continues discovery.
+Retry reuses the original scope and adds guidance when the model printed a tool call.
+Discovery uses the driver's read-only tools. Try this opens a draft and can request a
+separate tool-free rewrite. Start task sends the approved text with the configured
+instruction and normal tools. Selected text and repair context are bounded text references.
+The fix draft derives its context from the selected checkpoint's files and matching
+tagged task. A live assistant entry can anchor a task before the local user row has a
+persisted ID. Saved transcripts retain the tag across restarts.
 
-Build, Maintain, Give me another, and Retry use the driver's read-only tool loadout. Try this
-uses the session's usual tools. A Pi custom session entry tags each suggestion user message
+A Pi custom session entry tags each suggestion user message
 outside the model request. The tag keeps its actions available across settings edits and
 restart. The same entry records the normal tool selection before a read-only run so it can
 be restored after reopening. Suggestion actions preserve composer drafts.
