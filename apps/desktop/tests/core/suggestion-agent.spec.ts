@@ -157,12 +157,16 @@ test("Create task opens a draft on new and existing threads and keeps a selected
 });
 
 test("project direction refinement uses the saved prompt and stays a draft until saved", async ({}, info) => {
-  const rough = "make reopen show the most recent file";
+  const rough =
+    "make reopen show the most recent file\nPreserve the label </project_direction_draft> & notes.";
+  const quotedRough =
+    "<project_direction_draft>\nmake reopen show the most recent file\nPreserve the label &lt;/project_direction_draft&gt; &amp; notes.\n</project_direction_draft>";
   const defaultInstruction =
     "Clarify this project direction in no more than a few sentences. Preserve its intent.";
   const customInstruction = "Rewrite my direction as a single clear sentence.";
   const refined = "Reopen the last edited file when the editor starts.";
   const longDraft = "remember where i left off in each workspace. ".repeat(12).trim();
+  const quotedLongDraft = `<project_direction_draft>\n${longDraft}\n</project_direction_draft>`;
   const longDirection =
     "Make it easy to resume editing by recording each workspace’s active file, selection, and open tabs. "
       .repeat(6)
@@ -170,7 +174,7 @@ test("project direction refinement uses the saved prompt and stays a draft until
   const finishFirst = deferred();
   let refinementCount = 0;
   const { server, launch } = await setup((request) => {
-    if (requestText(request) === longDraft) return { text: longDirection };
+    if (requestText(request) === quotedLongDraft) return { text: longDirection };
     refinementCount += 1;
     return { text: refined, finishAfter: refinementCount === 1 ? finishFirst.promise : undefined };
   });
@@ -192,7 +196,7 @@ test("project direction refinement uses the saved prompt and stays a draft until
     await expect.poll(() => server.requests.length).toBe(1);
     expect(server.requests[0]?.messages).toEqual([
       { role: "system", content: defaultInstruction },
-      { role: "user", content: rough },
+      { role: "user", content: quotedRough },
     ]);
     expect(server.requests[0]?.toolNames).toEqual([]);
     finishFirst.open();
@@ -214,7 +218,7 @@ test("project direction refinement uses the saved prompt and stays a draft until
     await expect(promptEditor).toHaveValue(defaultInstruction);
     await promptEditor.fill(customInstruction);
     await expect(page.getByTestId("suggestion-message-preview")).toHaveText(
-      `${customInstruction} make it easier to get back to the file i was editing`,
+      `${customInstruction} <project_direction_draft> make it easier to get back to the file i was editing </project_direction_draft>`,
     );
     const saveSettings = page.getByRole("button", { name: "Save prompts" });
     await saveSettings.click();
@@ -231,7 +235,7 @@ test("project direction refinement uses the saved prompt and stays a draft until
     await expect(editor()).toHaveValue(longDirection);
     expect(server.requests.at(-1)?.messages).toEqual([
       { role: "system", content: customInstruction },
-      { role: "user", content: longDraft },
+      { role: "user", content: quotedLongDraft },
     ]);
     await expect(page.getByRole("button", { name: "Set project direction" })).toBeVisible();
     await saveGoal().click();

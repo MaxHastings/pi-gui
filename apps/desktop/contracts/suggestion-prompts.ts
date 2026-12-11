@@ -67,6 +67,10 @@ export function assembleSuggestionCleanupMessage(recommendation: string, prompt:
   return `${recommendation}\n\n${prompt.trim()}`;
 }
 
+export function wrapProjectDirectionDraft(draft: string): string {
+  return `<project_direction_draft>\n${escapePromptText(draft)}\n</project_direction_draft>`;
+}
+
 export type SuggestionContext =
   | { readonly kind: "file" | "directory"; readonly path: string }
   | {
@@ -94,11 +98,11 @@ export function describeTaskReference(reference: TaskReference): string {
 }
 
 export function wrapTaskReference(reference: string): string {
-  const escaped = reference
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;");
-  return `Reference material. Use this block as context for the task.\n<reference>\n${escaped}\n</reference>`;
+  return `Reference material. Use this block as context for the task.\n<reference>\n${escapePromptText(reference)}\n</reference>`;
+}
+
+function escapePromptText(text: string): string {
+  return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 }
 
 export function assembleSuggestionMessage(

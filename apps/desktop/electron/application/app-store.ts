@@ -3,6 +3,7 @@ import {
   assembleSuggestionMessage,
   describeTaskReference,
   parseSuggestionPrompts,
+  wrapProjectDirectionDraft,
   wrapTaskReference,
   type TaskReference,
 } from "../../contracts/suggestion-prompts";
@@ -987,7 +988,7 @@ export class DesktopAppStore {
     const signal = AbortSignal.timeout(45_000);
     const refined = (
       await this.driver.runtimeSupervisor.completeText(workspace, {
-        text,
+        text: wrapProjectDirectionDraft(text),
         systemPrompt: this.state.suggestionPrompts["refine-direction"],
         model: { provider, modelId },
         signal,
