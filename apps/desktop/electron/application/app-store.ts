@@ -14,7 +14,6 @@ import {
 } from "../platform/files/code-suggestion-context";
 import {
   latestSuggestionTurn,
-  suggestionDiscoveryRequest,
   SUGGESTION_MESSAGE_TAGS,
   type SuggestionAction,
 } from "../../contracts/suggestion-turn";
@@ -1050,7 +1049,6 @@ export class DesktopAppStore {
                   {
                     kind: "recommendation" as const,
                     text: turn.reply.text,
-                    request: suggestionDiscoveryRequest(messages, turn.promptIndex),
                   },
                 ]
               : [];

@@ -78,7 +78,6 @@ export function SettingsPromptsSection({
             {
               kind: "recommendation",
               text: "Remember the last open file and restore it when the editor starts.",
-              request: DEFAULT_SUGGESTION_PROMPTS["next-step"],
             },
           ]
         : undefined,

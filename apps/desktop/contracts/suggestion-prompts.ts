@@ -56,7 +56,7 @@ export type SuggestionContext =
       readonly text: string;
     }
   | { readonly kind: "message"; readonly passage: string }
-  | { readonly kind: "recommendation"; readonly text: string; readonly request?: string };
+  | { readonly kind: "recommendation"; readonly text: string };
 
 export function assembleSuggestionMessage(
   prompt: string,
@@ -81,12 +81,7 @@ export function assembleSuggestionMessage(
         case "message":
           return `Selected message passage:\n\n${selected.passage}`;
         case "recommendation":
-          return [
-            selected.text,
-            selected.request ? `Original suggestion request and scope:\n\n${selected.request}` : "",
-          ]
-            .filter(Boolean)
-            .join("\n\n");
+          return selected.text;
       }
     }),
   ].join("\n\n");

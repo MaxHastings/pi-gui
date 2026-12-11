@@ -171,8 +171,7 @@ export const en = {
   "settings.prompts.preview": "Message preview",
   "settings.prompts.freshPreviewDescription":
     "This action starts a fresh context. Pi receives this message and the current session instructions.",
-  "settings.prompts.example.recommendation":
-    "The recommendation and original request shown here are examples.",
+  "settings.prompts.example.recommendation": "The preview uses an example recommendation.",
   "settings.prompts.previewDescription":
     "This is the new user message. Pi also receives the active session’s available conversation context and instructions.",
   "settings.prompts.scenario": "Example selected context",

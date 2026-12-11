@@ -1,10 +1,6 @@
 import type { SessionTranscriptMessage } from "@pi-gui/session-driver";
 import { expect, test } from "@playwright/test";
-import {
-  latestSuggestionTurn,
-  suggestionDiscoveryRequest,
-  SUGGESTION_MESSAGE_TAGS,
-} from "../../contracts/suggestion-turn";
+import { latestSuggestionTurn, SUGGESTION_MESSAGE_TAGS } from "../../contracts/suggestion-turn";
 
 function message(role: "user" | "assistant", text: string): SessionTranscriptMessage {
   return { kind: "message", id: role, role, text, createdAt: "2026-01-01T00:00:00Z" };
@@ -27,16 +23,12 @@ test("printed tool calls offer retry while tagged turns with arbitrary wording r
   expect(latestSuggestionTurn([message("user", prompt.text), reply])).toBeUndefined();
 });
 
-test("a handoff does not recover an unrelated request from before the latest fresh context", () => {
+test("a suggestion before the latest fresh context is no longer actionable", () => {
   const earlier = {
     ...message("user", "Prior task"),
     messageTag: SUGGESTION_MESSAGE_TAGS.maintain,
   };
-  const followUp = {
-    ...message("user", "Different suggestion"),
-    messageTag: SUGGESTION_MESSAGE_TAGS.another,
-  };
   const divider = { kind: "summary", freshContext: true } as const;
-  expect(suggestionDiscoveryRequest([earlier, divider, followUp], 2)).toBeUndefined();
-  expect(latestSuggestionTurn([earlier, divider])).toBeUndefined();
+  const reply = message("assistant", "Add a file history.");
+  expect(latestSuggestionTurn([earlier, reply, divider])).toBeUndefined();
 });

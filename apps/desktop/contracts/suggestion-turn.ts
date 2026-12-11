@@ -45,7 +45,6 @@ export function latestSuggestionTurn(
     }
     return {
       prompt: item,
-      promptIndex: index,
       tag,
       reply,
       retry:
@@ -54,23 +53,5 @@ export function latestSuggestionTurn(
         reply.incomplete === true ||
         reply.text.trimStart().startsWith("<tool_call>"),
     };
-  }
-}
-
-export function suggestionDiscoveryRequest(
-  transcript: readonly SuggestionTranscriptItem[],
-  promptIndex: number,
-): string | undefined {
-  for (let index = promptIndex; index >= 0; index--) {
-    const item = transcript[index];
-    if (separatesSuggestionContext(item)) return;
-    if (item?.kind !== "message" || item.role !== "user") continue;
-    if (
-      item.messageTag === SUGGESTION_MESSAGE_TAGS["next-step"] ||
-      item.messageTag === SUGGESTION_MESSAGE_TAGS.maintain
-    ) {
-      return item.text;
-    }
-    if (item.messageTag !== SUGGESTION_MESSAGE_TAGS.another) return;
   }
 }

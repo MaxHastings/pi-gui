@@ -127,7 +127,7 @@ test("Build and Maintain use visible, read-only conversation turns and send inli
       await expect(editor()).toHaveValue(DEFAULT_SUGGESTION_PROMPTS[key]);
       await editor().fill(prompt);
       if (key === "start") {
-        expect(await preview().textContent()).toContain(
+        expect(await preview().textContent()).toBe(
           `${prompt}\n\nRemember the last open file and restore it when the editor starts.`,
         );
       } else {
@@ -240,9 +240,7 @@ test("Build and Maintain use visible, read-only conversation turns and send inli
     );
     expect(tryRequest?.toolNames).toContain("write");
     expect(tryRequest?.messages.filter(({ role }) => role === "assistant")).toEqual([]);
-    expect(requestText(tryRequest!)).toBe(
-      `${trySuggestionPrompt}\n\n${another}\n\nOriginal suggestion request and scope:\n\n${buildMessage}`,
-    );
+    expect(requestText(tryRequest!)).toBe(`${trySuggestionPrompt}\n\n${another}`);
     await expect(
       page.locator(".timeline-summary").filter({ hasText: "Fresh context" }),
     ).toHaveCount(2);
