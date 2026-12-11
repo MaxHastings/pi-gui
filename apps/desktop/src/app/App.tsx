@@ -315,6 +315,7 @@ export default function App() {
     workbenchTarget,
     pins.timeline,
     viewport.jumpToLatest,
+    snapshot?.activeView === "threads",
   );
   const suggestion = useMemo(
     () =>
@@ -594,7 +595,6 @@ export default function App() {
     openSettings,
     flushComposerDraft,
   });
-
   const transcriptAnnotations = useTranscriptAnnotations(selectedSessionKey);
   const {
     composerAttachments,
@@ -1078,6 +1078,7 @@ export default function App() {
                 startingSuggestion={newThread.startingSuggestion}
                 suggestionError={newThread.suggestionError}
                 onStartSuggestion={(suggestion) => newThread.startThread({ suggestion })}
+                onStartTask={newThread.startDirectTask}
                 onClearError={() => newThread.setSuggestionError(undefined)}
                 workspaces={rootWorkspaceOptions}
                 selectedWorkspaceId={newThread.rootWorkspaceId || rootWorkspaceOptions[0]?.id || ""}
@@ -1192,10 +1193,9 @@ export default function App() {
                 ) : null}
                 <ComposerPanel
                   workflow={{
+                    ...suggestions,
                     suggestion,
                     pending: suggestions.pending || isTranscriptLoading,
-                    error: suggestions.error,
-                    act: suggestions.act,
                   }}
                   key={selectedSessionKey}
                   preparingTaskDraft={extensionHostActions.preparingTaskDraft}
@@ -1419,6 +1419,7 @@ export default function App() {
           </Workbench>
         ) : null}
       </main>
+      {snapshot.activeView === "threads" && suggestions.taskDialog}
       <SidebarDrawerBackdrop drawer={sidebarDrawer} />
       {scheduledEditor ? (
         <ScheduledTaskEditor

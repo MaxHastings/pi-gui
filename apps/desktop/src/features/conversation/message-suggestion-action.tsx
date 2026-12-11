@@ -118,7 +118,7 @@ export function PassageWorkflowActions({
   function showMenu(x: number, y: number) {
     showMenuAt({
       x: Math.max(4, Math.min(x, window.innerWidth - 152)),
-      y: Math.max(4, Math.min(y, window.innerHeight - 90)),
+      y: Math.max(4, Math.min(y, window.innerHeight - 126)),
     });
   }
   function choose(intent: WorkflowIntent) {
@@ -144,7 +144,7 @@ export function PassageWorkflowActions({
     <button
       type="button"
       className="message-suggestion-action"
-      aria-label="Build or Maintain this passage"
+      aria-label="Actions for this passage"
       onClick={(event) => {
         const button = event.currentTarget.getBoundingClientRect();
         showMenu(button.right, button.top);

@@ -193,6 +193,7 @@ export interface ConversationOwner {
       readonly toolMode?: "read-only" | "none";
       readonly messageTag?: string;
       readonly freshContext?: boolean;
+      readonly taskReference?: string;
     },
   ): Promise<void>;
   deliverBackgroundInstruction(
@@ -812,6 +813,7 @@ async function sendMessageToSession(
     readonly toolMode?: "read-only" | "none";
     readonly messageTag?: string;
     readonly freshContext?: boolean;
+    readonly taskReference?: string;
   } = {},
 ): Promise<void> {
   const key = sessionKey(sessionRef);
@@ -844,7 +846,12 @@ async function sendMessageToSession(
     .sendUserMessage(
       sessionRef,
       { text, attachments: toSessionAttachments(attachments) },
-      { toolMode: options.toolMode, messageTag: options.messageTag, freshContextId },
+      {
+        toolMode: options.toolMode,
+        messageTag: options.messageTag,
+        freshContextId,
+        taskReference: options.taskReference,
+      },
     )
     .catch((error: unknown) => {
       if (rollbackOptimisticMessageOnError) {

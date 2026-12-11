@@ -1,4 +1,4 @@
-import { MAX_PROJECT_GOAL_LENGTH } from "../../contracts/code-suggestion";
+import { MAX_PROJECT_GOAL_LENGTH, MAX_TASK_DRAFT_LENGTH } from "../../contracts/code-suggestion";
 import {
   parseExtensionAction,
   type ExtensionFlagValues,
@@ -231,6 +231,12 @@ export function expectCreateSessionInput(value: unknown): CreateSessionInput {
   };
 }
 
+export function expectTaskDraftText(value: unknown): string {
+  const text = expectNonEmptyString(value, "task");
+  if (text.length > MAX_TASK_DRAFT_LENGTH) throw new TypeError("The task draft is too long.");
+  return text;
+}
+
 export function expectStartThreadInput(value: unknown): StartThreadInput {
   const record = expectRecord(value, "input");
   const environment = record.environment;
@@ -253,11 +259,22 @@ export function expectStartThreadInput(value: unknown): StartThreadInput {
       throw new TypeError("Invalid suggestion thread input.");
     suggestion = { intent: input.intent, direction: { text, revision } };
   }
+  const directTask = record.directTask;
+  if (
+    directTask !== undefined &&
+    (directTask !== true || suggestion || record.attachments !== undefined)
+  ) {
+    throw new TypeError("Invalid direct task.");
+  }
   return {
     rootWorkspaceId: expectNonEmptyString(record.rootWorkspaceId, "input.rootWorkspaceId"),
     environment,
     ...(suggestion ? { suggestion } : {}),
-    prompt: expectOptionalString(record.prompt, "input.prompt"),
+    ...(directTask === true ? { directTask: true } : {}),
+    prompt:
+      directTask === true
+        ? expectTaskDraftText(record.prompt)
+        : expectOptionalString(record.prompt, "input.prompt"),
     attachments:
       record.attachments === undefined
         ? undefined

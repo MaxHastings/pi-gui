@@ -81,6 +81,81 @@ function expectFreshRequest(request: ScriptedChatRequest, text: string) {
   ]);
 }
 
+test("Create task opens a draft on new and existing threads and keeps a selected reply separate", async ({}, info) => {
+  const recommendation = "The editor forgets the last file. Would you like me to fix it?";
+  const { server, launch } = await setup((request) =>
+    request.messages.some(
+      ({ role, content }) =>
+        role === "system" && content.startsWith(DEFAULT_SUGGESTION_PROMPTS.prepare),
+    )
+      ? { text: "Restore the last file on startup." }
+      : { text: recommendation },
+  );
+  const app = await launch();
+  try {
+    const page = await app.firstWindow();
+    const dialog = page.getByRole("dialog", { name: "Create task" });
+    const task = dialog.getByRole("textbox", { name: "Task" });
+    const start = dialog.getByRole("button", { name: "Start task" });
+    await openNewThreadSurface(page);
+    await page.getByRole("button", { name: "Create task", exact: true }).click();
+    await expect(task).toBeFocused();
+    await expect(start).toBeDisabled();
+    expect(server.requests).toHaveLength(0);
+    await task.fill("Describe what the editor forgets.");
+    await start.click();
+    await expect(dialog).toHaveCount(0);
+    const reply = page.locator(".timeline-item--assistant").getByText(recommendation);
+    await expect(reply).toBeVisible();
+    await expect(page.getByRole("button", { name: "Stop run" })).toHaveCount(0);
+    expect(server.requests.map(requestText)).toEqual(["Describe what the editor forgets."]);
+
+    const actions = page.getByRole("group", { name: "Suggestion actions" });
+    await actions.getByRole("button", { name: "Create task" }).click();
+    await expect(task).toHaveValue("");
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    expect(server.requests).toHaveLength(1);
+
+    await waitForTimelineLayout(page);
+    await reply.click({ button: "right" });
+    await page
+      .locator("[data-message-workflow-menu]")
+      .getByRole("button", { name: "Create task" })
+      .click();
+    await expect(dialog.locator("pre")).toHaveText(recommendation);
+    await page.screenshot({ path: info.outputPath("create-task-reference.png") });
+    expect(server.requests).toHaveLength(1);
+    await task.fill("fix the reopen thing");
+    await dialog.getByRole("button", { name: "Refine", exact: true }).click();
+    await expect(task).toHaveValue("Restore the last file on startup.");
+    const refinement = server.requests.at(-1)!;
+    expect(refinement.toolNames).toEqual([]);
+    expect(refinement.messages.map(({ role }) => role)).toEqual(["system", "user", "user"]);
+    expect(refinement.messages[0]?.content).toContain(
+      "Refine the last user message as the task draft.",
+    );
+    expect(refinement.messages[1]?.content).toContain(
+      `<reference>\n${recommendation}\n</reference>`,
+    );
+    expect(requestText(refinement)).toBe("fix the reopen thing");
+
+    await start.click();
+    await expect(dialog).toHaveCount(0);
+    await expect.poll(() => server.requests.length).toBe(3);
+    const execution = server.requests.at(-1)!;
+    expect(execution.toolNames).toContain("write");
+    const messages = execution.messages.filter(({ role }) => role === "user");
+    expect(messages.at(-2)?.content).toContain(`<reference>\n${recommendation}\n</reference>`);
+    expect(messages.at(-1)?.content).toBe("Restore the last file on startup.");
+    await expect(
+      page.locator(".timeline-summary").filter({ hasText: "Fresh context" }),
+    ).toHaveCount(1);
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});
+
 test("project direction refinement uses the saved prompt and stays a draft until saved", async ({}, info) => {
   const rough = "make reopen show the most recent file";
   const defaultInstruction =

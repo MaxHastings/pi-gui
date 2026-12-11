@@ -1161,18 +1161,52 @@
 }
 
 .composer__guidance {
-  display: grid;
-  grid-template-columns: repeat(2, min(148px, 36%)) minmax(0, max-content);
-  grid-auto-rows: 48px;
+  display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
 .composer__workflow {
+  width: min(148px, 29%);
+  min-height: 48px;
   gap: 9px;
   min-width: 0;
   padding: 0 8px;
   font-size: 16px;
   line-height: 1.15;
+}
+
+.task-draft-dialog .extension-dialog__title {
+  margin: 0;
+}
+
+.task-draft-dialog__reference {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  padding: 8px 12px;
+}
+
+.task-draft-dialog__reference summary {
+  cursor: pointer;
+  color: var(--muted-strong);
+}
+
+.task-draft-dialog__reference pre {
+  margin-bottom: 0;
+  max-height: 140px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.task-draft-dialog .extension-dialog__editor {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 120px;
+}
+
+.task-draft-dialog__refine {
+  margin-inline-end: auto;
 }
 
 .composer__workflow svg {

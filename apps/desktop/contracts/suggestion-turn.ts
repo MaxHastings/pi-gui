@@ -1,9 +1,17 @@
 import type { SessionSnapshot, SessionTranscriptMessage } from "@pi-gui/session-driver";
-import type { ProjectSuggestionSource } from "./code-suggestion";
+import type {
+  DiscoveryIntent,
+  ProjectSuggestionSource,
+  ProjectTaskSource,
+} from "./code-suggestion";
 import type { SuggestionPromptAction } from "./suggestion-prompts";
 
 export type SuggestionAction =
-  | { readonly action: "discover"; readonly source: ProjectSuggestionSource }
+  | {
+      readonly action: "discover";
+      readonly source: ProjectSuggestionSource & { readonly intent: DiscoveryIntent };
+    }
+  | { readonly action: "create-task"; readonly text: string; readonly source: ProjectTaskSource }
   | { readonly action: "another" | "prepare" | "start"; readonly messageId: string };
 
 export const SUGGESTION_MESSAGE_TAGS = {

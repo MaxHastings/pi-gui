@@ -610,6 +610,10 @@ contextBridge.exposeInMainWorld("piApp", {
     >,
   refineSuggestionProjectGoal: (input) =>
     ipcRenderer.invoke(desktopIpc.refineSuggestionProjectGoal, input) as Promise<string>,
+  prepareTaskDraft: (input) =>
+    ipcRenderer.invoke(desktopIpc.prepareTaskDraft, input) as ReturnType<
+      PiDesktopApi["prepareTaskDraft"]
+    >,
   findRustReferences: (
     ...[workspaceId, sourcePath, symbol, kind]: Parameters<PiDesktopApi["findRustReferences"]>
   ) =>

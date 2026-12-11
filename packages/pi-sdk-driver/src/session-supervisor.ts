@@ -207,6 +207,7 @@ export interface SendMessageOptions {
   /** Sends as literal text and tags the persisted user message. */
   readonly messageTag?: string;
   readonly freshContextId?: string;
+  readonly taskReference?: string;
 }
 
 /** Only a direct send revives an archived thread. */
@@ -1122,7 +1123,7 @@ export class SessionSupervisor {
     const session = this.requireSession(record);
     if (this.restrictedSessions.has(session)) throw new Error(RESTRICTED_RUN_BUSY);
     if (
-      (input.toolMode || input.messageTag || input.freshContextId) &&
+      (input.toolMode || input.messageTag || input.freshContextId || input.taskReference) &&
       (isRecordBusy(record) || record.queuedMessages.length > 0 || record.queueStepsPending > 0)
     ) {
       throw new Error("Wait for this thread’s current and queued work to finish.");
@@ -1253,7 +1254,7 @@ export class SessionSupervisor {
         });
       } else {
         try {
-          const { messageTag, freshContextId } = input;
+          const { messageTag, freshContextId, taskReference } = input;
           const prompt = async (normalTools?: string[]) => {
             let unsubscribe: (() => void) | undefined;
             let tagged = false;
@@ -1265,12 +1266,15 @@ export class SessionSupervisor {
                   type: FRESH_CONTEXT_BOUNDARY,
                   id: freshContextId,
                 });
-                session.refreshContext();
               }
+              if (taskReference) {
+                manager.appendCustomMessageEntry("pi-gui.task.reference", taskReference, false);
+              }
+              if (freshContextId || taskReference) session.refreshContext();
               await session.prompt(promptText, {
                 ...(images && images.length > 0 ? { images } : {}),
                 source: "interactive",
-                ...(messageTag || normalTools || freshContextId
+                ...(messageTag || normalTools || freshContextId || taskReference
                   ? {
                       expandPromptTemplates: !messageTag,
                       preflightResult: (disposition) => {
@@ -1294,11 +1298,19 @@ export class SessionSupervisor {
                     }
                   : {}),
               });
-              if (freshContextId && !tagged)
-                throw new Error("Pi did not accept the fresh-context prompt.");
+              if ((freshContextId || taskReference) && !tagged)
+                throw new Error(
+                  taskReference
+                    ? "Pi did not accept the task prompt."
+                    : "Pi did not accept the fresh-context prompt.",
+                );
             } finally {
               unsubscribe?.();
-              if (freshContextId && !tagged && manager.getLeafId() !== previousLeaf) {
+              if (
+                (freshContextId || taskReference) &&
+                !tagged &&
+                manager.getLeafId() !== previousLeaf
+              ) {
                 // Preserve the original branch if Pi declined the prompt before recording it.
                 if (previousLeaf) manager.branch(previousLeaf);
                 else manager.resetLeaf();

@@ -15,7 +15,7 @@ import type {
   RuntimeSnapshot,
 } from "@pi-gui/session-driver/runtime-types";
 import type { SessionSchemaInfo } from "@pi-gui/session-driver";
-import type { SuggestionProjectGoal, WorkflowIntent } from "./code-suggestion";
+import type { DiscoveryIntent, SuggestionProjectGoal } from "./code-suggestion";
 export type { SessionSchemaInfo } from "@pi-gui/session-driver";
 export interface RunActivity {
   readonly response: "waiting" | "streaming" | "working";
@@ -438,10 +438,11 @@ export type StartThreadInput = {
   readonly rootWorkspaceId: string;
   readonly environment: NewThreadEnvironment;
   readonly suggestion?: {
-    readonly intent: WorkflowIntent;
+    readonly intent: DiscoveryIntent;
     readonly direction: SuggestionProjectGoal;
   };
   readonly prompt?: string;
+  readonly directTask?: true;
   readonly attachments?: readonly ComposerAttachment[];
   readonly provider?: string;
   readonly modelId?: string;

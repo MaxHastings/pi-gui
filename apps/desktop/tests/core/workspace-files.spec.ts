@@ -231,15 +231,22 @@ test("Files workbench puts the explorer to the right of an open file pane", asyn
       .toEqual([
         "Build",
         "Maintain",
+        "Create task",
         "Copy selection",
         "Copy relative path",
         reveal,
         "Open in Editor",
         "Toggle Line Wrap",
       ]);
-    expect((await menuState()).items[2]?.enabled).toBe(false);
-    expect((await menuState()).items[5]?.enabled).toBe(editorList.editors.length > 0);
-    expect((await menuState()).items[6]?.checked).toBe(true);
+    expect((await menuState()).items.find(({ label }) => label === "Copy selection")?.enabled).toBe(
+      false,
+    );
+    expect((await menuState()).items.find(({ label }) => label === "Open in Editor")?.enabled).toBe(
+      editorList.editors.length > 0,
+    );
+    expect(
+      (await menuState()).items.find(({ label }) => label === "Toggle Line Wrap")?.checked,
+    ).toBe(true);
 
     await firstLine.evaluate((line) => {
       const range = document.createRange();
@@ -250,7 +257,7 @@ test("Files workbench puts the explorer to the right of an open file pane", asyn
     });
     await choose("Copy selection");
     await expect
-      .poll(async () => (await menuState()).items[2])
+      .poll(async () => (await menuState()).items.find(({ label }) => label === "Copy selection"))
       .toMatchObject({
         label: "Copy selection",
         enabled: true,
@@ -277,7 +284,31 @@ test("Files workbench puts the explorer to the right of an open file pane", asyn
       .toBe(true);
     await choose("Toggle Line Wrap");
     await expect(firstLine).toHaveCSS("white-space", "pre-wrap");
-    expect((await menuState()).items[6]?.checked).toBe(false);
+    expect(
+      (await menuState()).items.find(({ label }) => label === "Toggle Line Wrap")?.checked,
+    ).toBe(false);
+
+    const taskDialog = window.getByRole("dialog", { name: "Create task" });
+    const beforeTaskDrafts = provider.requests.length;
+    await choose("Create task");
+    await expect(taskDialog.locator("pre")).toContainText(`${relativePath}:1`);
+    await expect(taskDialog.locator("pre")).toContainText("export const ready = true;");
+    await taskDialog.getByRole("button", { name: "Cancel" }).click();
+    await tree.locator(`[data-file-path="${relativePath}"]`).click({ button: "right" });
+    await window
+      .locator(".workflow-action-menu")
+      .getByRole("button", { name: "Create task" })
+      .click();
+    await expect(taskDialog.locator("pre")).toHaveText(`File: ${relativePath}`);
+    await taskDialog.getByRole("button", { name: "Cancel" }).click();
+    await nestedFolder.click({ button: "right" });
+    await window
+      .locator(".workflow-action-menu")
+      .getByRole("button", { name: "Create task" })
+      .click();
+    await expect(taskDialog.locator("pre")).toHaveText("Folder: src/nested");
+    await taskDialog.getByRole("button", { name: "Cancel" }).click();
+    expect(provider.requests).toHaveLength(beforeTaskDrafts);
 
     const providerPrompt = () =>
       provider.requests
@@ -404,6 +435,9 @@ test("keeps the active file tab visible when the tab strip overflows", async ({}
         .toBe(true);
       await expect(editor.getByRole("button", { name: "Build from this code" })).toBeEnabled();
       await expect(editor.getByRole("button", { name: "Maintain from this code" })).toBeEnabled();
+      await expect(
+        editor.getByRole("button", { name: "Create task from this code" }),
+      ).toBeEnabled();
     };
     const firstFile = tree.getByRole("button", { name: names[0], exact: true });
     await expect(firstFile).toHaveAttribute("aria-description", "1 line");

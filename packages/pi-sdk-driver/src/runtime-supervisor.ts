@@ -154,6 +154,7 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
       readonly model: SessionModelSelection;
       readonly systemPrompt: string;
       readonly text: string;
+      readonly reference?: string;
       readonly signal: AbortSignal;
     },
   ): Promise<string> {
@@ -164,7 +165,12 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
       model,
       {
         systemPrompt: options.systemPrompt,
-        messages: [{ role: "user", content: options.text, timestamp: Date.now() }],
+        messages: [
+          ...(options.reference
+            ? [{ role: "user" as const, content: options.reference, timestamp: Date.now() }]
+            : []),
+          { role: "user", content: options.text, timestamp: Date.now() },
+        ],
       },
       { signal: options.signal },
     );

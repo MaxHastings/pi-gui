@@ -16,6 +16,7 @@ export function NewThreadDirection({
   needsModel,
   startError,
   onStart,
+  onCreateTask,
   onClearError,
 }: {
   readonly api: PiDesktopApi;
@@ -25,6 +26,7 @@ export function NewThreadDirection({
   readonly startError?: string;
   readonly onClearError: () => void;
   readonly onStart: (suggestion: NonNullable<StartThreadInput["suggestion"]>) => void;
+  readonly onCreateTask: () => void;
 }) {
   const inputId = useId();
   const [direction, setDirection] = useState<SuggestionProjectGoal>();
@@ -94,14 +96,17 @@ export function NewThreadDirection({
             key={intent}
             className={`button button--${intent === "next-step" ? "primary" : "secondary"}`}
             type="button"
-            disabled={!canStart}
+            disabled={intent === "create-task" ? busy || needsModel : !canStart}
             title={
               intent === "next-step"
                 ? "Find a useful next capability"
-                : "Find something worth improving or fixing"
+                : intent === "maintain"
+                  ? "Find something worth improving or fixing"
+                  : "Draft a task for Pi"
             }
             onClick={() => {
-              if (direction) onStart({ intent, direction: { ...direction, text } });
+              if (intent === "create-task") onCreateTask();
+              else if (direction) onStart({ intent, direction: { ...direction, text } });
             }}
           >
             {intent === "next-step" && <SparkIcon />}

@@ -1,4 +1,4 @@
-import type { WorkflowIntent } from "../../contracts/code-suggestion";
+import type { DiscoveryIntent } from "../../contracts/code-suggestion";
 import { sessionKey } from "@pi-gui/session-driver";
 import type { PiSdkDriver } from "@pi-gui/pi-sdk-driver";
 import type { JsonCatalogStore } from "@pi-gui/catalogs/node";
@@ -98,7 +98,7 @@ export interface WorkspaceOwnerHost {
   getPendingAutoTitle(sessionRef: SessionRef): PendingAutoTitle | undefined;
   beginThreadSuggestion(
     sessionRef: SessionRef,
-    intent: WorkflowIntent,
+    intent: DiscoveryIntent,
   ): Promise<DesktopAppState | void>;
   sendMessageToSession(
     sessionRef: SessionRef,
@@ -106,6 +106,7 @@ export interface WorkspaceOwnerHost {
     attachments: readonly ComposerAttachment[],
     options?: {
       readonly rollbackOptimisticMessageOnError?: boolean;
+      readonly messageTag?: string;
     },
   ): Promise<void>;
 }

@@ -21,8 +21,10 @@ import {
 import {
   MAX_PROJECT_GOAL_LENGTH,
   type CodeSuggestionRequest,
+  type DiscoveryIntent,
   type MessageSuggestionSource,
   type ProjectSuggestionSource,
+  type ProjectTaskSource,
 } from "../../contracts/code-suggestion";
 import type { DesktopAppStore } from "../application/app-store";
 import type { NotificationPermissionService } from "../platform/notification-permission";
@@ -67,6 +69,7 @@ import {
   expectRecord,
   expectSetChildSupervisionLoopInput,
   expectStartThreadInput,
+  expectTaskDraftText,
   expectCreateScheduledTaskInput,
   expectUpdateScheduledTaskInput,
   expectString,
@@ -109,6 +112,7 @@ type WorkspaceOwner = Pick<
   | "getSuggestionProjectGoal"
   | "saveSuggestionProjectGoal"
   | "refineSuggestionProjectGoal"
+  | "prepareTaskDraft"
 >;
 
 type ConversationOwner = Pick<
@@ -726,8 +730,11 @@ export function registerDesktopIpc({
       assertComposerAttachmentPixels(input.attachments);
     }
     return run(event, () => {
-      if (input.suggestion && windows.viewForSender(event.sender).activeView !== "new-thread") {
-        throw new Error("Open New thread to start a project suggestion.");
+      if (
+        (input.suggestion || input.directTask) &&
+        windows.viewForSender(event.sender).activeView !== "new-thread"
+      ) {
+        throw new Error("Open New thread to start this action.");
       }
       return owners.conversation.startThread(input);
     });
@@ -1227,6 +1234,39 @@ function registerWorkspaceFileIpc(
     },
   );
   mainFrameHandler(windows)(
+    desktopIpc.prepareTaskDraft,
+    (raw) => {
+      const input = expectRecord(raw, "task draft");
+      const model = input.model === undefined ? undefined : expectRecord(input.model, "model");
+      return {
+        workspaceId: expectNonEmptyString(input.workspaceId, "workspaceId"),
+        sessionId:
+          input.sessionId === undefined
+            ? undefined
+            : expectNonEmptyString(input.sessionId, "sessionId"),
+        source: input.source === undefined ? undefined : expectTaskSource(input.source),
+        text: input.text === undefined ? undefined : expectTaskDraftText(input.text),
+        model: model
+          ? {
+              provider: expectNonEmptyString(model.provider, "provider"),
+              modelId: expectNonEmptyString(model.modelId, "modelId"),
+            }
+          : undefined,
+      };
+    },
+    (input, { contents }) => {
+      if (input.sessionId) {
+        const current = windows.targetForSender(contents);
+        if (current?.workspaceId !== input.workspaceId || current.sessionId !== input.sessionId) {
+          throw new Error("Return to the task’s thread first.");
+        }
+      } else if (input.source || windows.viewForSender(contents).activeView !== "new-thread") {
+        throw new Error("Open New thread to prepare a project task.");
+      }
+      return workspace.prepareTaskDraft(input);
+    },
+  );
+  mainFrameHandler(windows)(
     desktopIpc.sendSuggestion,
     (raw) => {
       const input = expectRecord(raw, "suggestion request");
@@ -1336,16 +1376,22 @@ async function openOwnedFileInFinder(
   await shell.openPath(path.dirname(resolvedPath));
 }
 
-function expectSuggestionSource(raw: unknown): ProjectSuggestionSource {
+function expectSuggestionSource(
+  raw: unknown,
+): ProjectSuggestionSource & { readonly intent: DiscoveryIntent } {
   const input = expectRecord(raw, "suggestion source");
   if (input.kind !== "project" || (input.intent !== "next-step" && input.intent !== "maintain")) {
     throw new Error("Invalid suggestion intent.");
   }
-  const source = { kind: input.kind, intent: input.intent } as const;
+  return { kind: input.kind, intent: input.intent, ...expectTaskSource(input) };
+}
+
+function expectTaskSource(raw: unknown): ProjectTaskSource {
+  const input = expectRecord(raw, "task reference");
   if (input.location === undefined) {
     return input.passage === undefined
-      ? source
-      : { ...source, passage: expectMessageSuggestionSource(input.passage) };
+      ? {}
+      : { passage: expectMessageSuggestionSource(input.passage) };
   }
   if (input.passage !== undefined) throw new Error("Choose one suggestion source.");
   const location = expectRecord(input.location, "suggestion location");
@@ -1354,11 +1400,9 @@ function expectSuggestionSource(raw: unknown): ProjectSuggestionSource {
   if (path.length > 4096 || path.includes("\0") || path.split("/").includes("..")) {
     throw new Error("Invalid suggestion location.");
   }
-  if (kind === "code")
-    return { ...source, location: { ...expectCodeSuggestionSource(location), kind } };
+  if (kind === "code") return { location: { ...expectCodeSuggestionSource(location), kind } };
   if (kind !== "file" && kind !== "directory") throw new Error("Invalid suggestion location.");
   return {
-    ...source,
     location: {
       kind,
       path,
@@ -1445,6 +1489,13 @@ function expectSuggestionAction(raw: unknown): SuggestionAction {
   const input = expectRecord(raw, "suggestion action");
   if (input.action === "discover") {
     return { action: "discover", source: expectSuggestionSource(input.source) };
+  }
+  if (input.action === "create-task") {
+    return {
+      action: "create-task",
+      source: expectTaskSource(input.source),
+      text: expectTaskDraftText(input.text),
+    };
   }
   const messageId = expectNonEmptyString(input.messageId, "messageId");
   if (messageId.length > 256) throw new Error("Invalid suggestion message.");

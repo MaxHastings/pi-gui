@@ -3,6 +3,7 @@ import { realpath } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import type { WorktreeCatalogEntry } from "@pi-gui/catalogs";
 import type { SessionRef, WorkspaceRef } from "@pi-gui/session-driver";
+import { CREATED_TASK_TAG } from "../../contracts/code-suggestion";
 import type {
   CreateWorktreeInput,
   DesktopAppState,
@@ -138,7 +139,7 @@ export async function startThread(
       requestToken: randomUUID(),
       cancel: () => autoTitleAbortController.abort(),
     };
-    if (prompt) store.setPendingAutoTitle(session.ref, pendingAutoTitle);
+    if (prompt && !input.directTask) store.setPendingAutoTitle(session.ref, pendingAutoTitle);
 
     // Fire message in background — assistantDelta events flow through
     // handleSessionEvent → emit() and update React while on the thread view
@@ -146,6 +147,7 @@ export async function startThread(
       void store
         .sendMessageToSession(session.ref, prompt, attachments, {
           rollbackOptimisticMessageOnError: false,
+          ...(input.directTask ? { messageTag: CREATED_TASK_TAG } : {}),
         })
         .catch((error) => {
           void store.withError(error).catch((error: unknown) => {
@@ -153,7 +155,7 @@ export async function startThread(
           });
         });
     }
-    if (prompt) {
+    if (prompt && !input.directTask) {
       void generateAndApplyAutoTitle(store, session.ref, targetWorkspace, {
         prompt,
         requestToken: pendingAutoTitle.requestToken,
@@ -218,7 +220,9 @@ async function prepareThread(
         ? input.suggestion.intent === "next-step"
           ? "Build"
           : "Maintain"
-        : NEW_THREAD_PLACEHOLDER_TITLE,
+        : input.directTask
+          ? "Task"
+          : NEW_THREAD_PLACEHOLDER_TITLE,
       ...(initialModel ? { initialModel } : {}),
       ...(initialThinkingLevel ? { initialThinkingLevel } : {}),
       extensionFlagValues: extensionFlags.applied,

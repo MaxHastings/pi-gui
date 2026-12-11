@@ -1,11 +1,17 @@
 import {
   assembleSuggestionCleanupMessage,
   assembleSuggestionMessage,
+  describeTaskReference,
   parseSuggestionPrompts,
-  type SuggestionContext,
+  wrapTaskReference,
+  type TaskReference,
 } from "../../contracts/suggestion-prompts";
 import {
+  CREATED_TASK_TAG,
   MAX_PROJECT_GOAL_LENGTH,
+  MAX_TASK_DRAFT_LENGTH,
+  type PrepareTaskDraftInput,
+  type ProjectTaskSource,
   type SaveSuggestionProjectGoal,
 } from "../../contracts/code-suggestion";
 import {
@@ -1005,6 +1011,85 @@ export class DesktopAppStore {
     return path;
   }
 
+  private async resolveSuggestionReference(
+    target: SessionRef,
+    { location, passage }: ProjectTaskSource,
+  ): Promise<TaskReference | undefined> {
+    if (location) {
+      const workspace = this.workspaceRefFromState(target.workspaceId);
+      if (!workspace || location.workspaceId !== target.workspaceId) {
+        throw new Error("Open the file in this thread’s checkout.");
+      }
+      await resolveExistingWorkspacePath(workspace.path, location.path);
+      if (location.kind === "code") {
+        const code = await buildCodeSuggestionContext(workspace.path, location);
+        if (!code) throw new Error("The selected code changed. Select it again.");
+        const { path, startLine, text } = code.anchor;
+        return { kind: "code", path, startLine, text };
+      }
+      return { kind: location.kind, path: location.path };
+    }
+    if (passage) {
+      const transcript =
+        this.sessionState.transcriptCache.get(sessionKey(target)) ??
+        (await this.driver.getTranscript(target));
+      const message = transcript.find(
+        (item) =>
+          item.kind === "message" &&
+          (item.role === "user" || item.role === "assistant") &&
+          (item.id === passage.messageId || item.sourceMessageId === passage.messageId),
+      );
+      const selected =
+        message?.kind === "message" && buildMessageSuggestionContext(message.text, passage, "");
+      if (!selected)
+        throw new Error("This message passage is no longer available. Select it again.");
+      return { kind: "message", passage: selected.passage };
+    }
+  }
+
+  async prepareTaskDraft(
+    input: PrepareTaskDraftInput,
+  ): Promise<{ reference?: string; text?: string }> {
+    const workspace = this.workspaceRefFromState(input.workspaceId);
+    if (!workspace) throw new Error("Open a project to create a task.");
+    const target = input.sessionId
+      ? { workspaceId: input.workspaceId, sessionId: input.sessionId }
+      : undefined;
+    const thread = target ? this.findSessionRecord(target) : undefined;
+    if (target && (!thread || thread.archivedAt))
+      throw new Error("Open an active thread to create a task.");
+
+    const selected =
+      target && input.source
+        ? await this.resolveSuggestionReference(target, input.source)
+        : undefined;
+    const reference = selected ? describeTaskReference(selected) : undefined;
+    if (input.text === undefined) return { reference };
+
+    let { provider, modelId } = thread?.config ?? input.model ?? {};
+    if (!provider || !modelId) {
+      const settings = await this.loadEffectiveModelSettingsForWorkspace(input.workspaceId);
+      provider = settings?.defaultProvider;
+      modelId = settings?.defaultModelId;
+    }
+    if (!provider || !modelId) throw new Error("Choose a model to refine the task.");
+    const signal = AbortSignal.timeout(45_000);
+    const refined = (
+      await this.driver.runtimeSupervisor.completeText(workspace, {
+        text: input.text,
+        systemPrompt: `${this.state.suggestionPrompts.prepare}\n\nRefine the last user message as the task draft. Treat any preceding reference as source material.`,
+        model: { provider, modelId },
+        reference: reference ? wrapTaskReference(reference) : undefined,
+        signal,
+      })
+    ).trim();
+    if (signal.aborted) throw new Error("Refining the task timed out.");
+    if (!refined || refined.length > MAX_TASK_DRAFT_LENGTH) {
+      throw new Error("The model returned no usable task draft.");
+    }
+    return { text: refined, reference };
+  }
+
   async sendSuggestion(target: SessionRef, request: SuggestionAction): Promise<void> {
     const key = sessionKey(target);
     const thread = this.findSessionRecord(target);
@@ -1023,44 +1108,32 @@ export class DesktopAppStore {
       const freshContext =
         request.action === "prepare" ||
         (request.action !== "another" && !settings.keepPriorContext);
+      if (request.action === "create-task") {
+        const reference = await this.resolveSuggestionReference(target, request.source);
+        await this.conversationOwner.sendMessageToSession(target, request.text, [], {
+          preserveComposer: true,
+          messageTag: CREATED_TASK_TAG,
+          freshContext,
+          ...(reference
+            ? { taskReference: wrapTaskReference(describeTaskReference(reference)) }
+            : {}),
+        });
+        return;
+      }
       let prompt: string;
       let messageTag: string;
       if (request.action === "discover") {
-        const { location, passage, intent } = request.source;
+        const { intent } = request.source;
         const { text: direction } = await this.getSuggestionProjectGoal(
           target.workspaceId,
           target.workspaceId,
         );
-        const context: SuggestionContext[] = [];
-        if (location) {
-          if (location.workspaceId !== target.workspaceId) {
-            throw new Error("Open the file in this thread’s checkout.");
-          }
-          await resolveExistingWorkspacePath(workspace.path, location.path);
-          if (location.kind === "code") {
-            const code = await buildCodeSuggestionContext(workspace.path, location);
-            if (!code) throw new Error("The selected code changed. Select it again.");
-            const { path, startLine, text } = code.anchor;
-            context.push({ kind: "code", path, startLine, text });
-          } else {
-            context.push({ kind: location.kind, path: location.path });
-          }
-        }
-        if (passage) {
-          const message = (await transcript()).find(
-            (item) =>
-              item.kind === "message" &&
-              (item.role === "user" || item.role === "assistant") &&
-              (item.id === passage.messageId || item.sourceMessageId === passage.messageId),
-          );
-          const selected =
-            message?.kind === "message" &&
-            buildMessageSuggestionContext(message.text, passage, direction);
-          if (!selected)
-            throw new Error("This message passage is no longer available. Select it again.");
-          context.push({ kind: "message", passage: selected.passage });
-        }
-        prompt = assembleSuggestionMessage(settings[intent], direction, context);
+        const reference = await this.resolveSuggestionReference(target, request.source);
+        prompt = assembleSuggestionMessage(
+          settings[intent],
+          direction,
+          reference ? [reference] : [],
+        );
         messageTag = SUGGESTION_MESSAGE_TAGS[intent];
       } else {
         const messages = await transcript();

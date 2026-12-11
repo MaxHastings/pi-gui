@@ -35,12 +35,15 @@ import { ModelSelector } from "../conversation/model-selector";
 import { ExtensionFlagsSelector } from "./extension-flags-selector";
 import { NewThreadDirection } from "./new-thread-direction";
 import type { PiDesktopApi } from "../../../contracts/ipc";
+import type { PrepareTaskDraftInput } from "../../../contracts/code-suggestion";
+import { TaskDraftDialog } from "../conversation/task-draft-dialog";
 
 interface NewThreadViewProps {
   readonly api: PiDesktopApi;
   readonly startingSuggestion: boolean;
   readonly suggestionError?: string;
   readonly onStartSuggestion: (suggestion: NonNullable<StartThreadInput["suggestion"]>) => void;
+  readonly onStartTask: (text: string) => Promise<void>;
   readonly onClearError: () => void;
   readonly workspaces: readonly WorkspaceRecord[];
   readonly selectedWorkspaceId: string;
@@ -95,6 +98,7 @@ export function NewThreadView({
   startingSuggestion,
   suggestionError,
   onStartSuggestion,
+  onStartTask,
   onClearError,
   workspaces,
   selectedWorkspaceId,
@@ -145,6 +149,7 @@ export function NewThreadView({
   const chatOpen = chatRequested || Boolean(prompt) || attachments.length > 0;
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const workspace = workspaces.find((entry) => entry.id === selectedWorkspaceId);
+  const [taskDraft, setTaskDraft] = useState<PrepareTaskDraftInput>();
 
   useEffect(() => {
     if (chatOpen) composerRef.current?.focus();
@@ -210,8 +215,22 @@ export function NewThreadView({
           needsModel={modelOnboarding.requiresModelSelection}
           startError={suggestionError}
           onStart={onStartSuggestion}
+          onCreateTask={() => {
+            setTaskDraft({
+              workspaceId: workspace.id,
+              ...(provider && modelId ? { model: { provider, modelId } } : {}),
+            });
+          }}
           onClearError={onClearError}
         />
+        {taskDraft?.workspaceId === workspace.id && (
+          <TaskDraftDialog
+            api={api}
+            target={taskDraft}
+            onStart={onStartTask}
+            onClose={() => setTaskDraft(undefined)}
+          />
+        )}
         <div className="new-thread__setup" inert={startingSuggestion}>
           <NewThreadConfiguration
             runtime={runtime}

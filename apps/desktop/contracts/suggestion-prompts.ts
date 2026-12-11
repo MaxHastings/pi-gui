@@ -79,6 +79,29 @@ export type SuggestionContext =
   | { readonly kind: "message"; readonly passage: string }
   | { readonly kind: "task"; readonly text: string };
 
+export type TaskReference = Exclude<SuggestionContext, { kind: "task" }>;
+
+export function describeTaskReference(reference: TaskReference): string {
+  switch (reference.kind) {
+    case "file":
+      return `File: ${reference.path}`;
+    case "directory":
+      return `Folder: ${reference.path}`;
+    case "code":
+      return `${reference.path}:${reference.startLine}\n${reference.text}`;
+    case "message":
+      return reference.passage;
+  }
+}
+
+export function wrapTaskReference(reference: string): string {
+  const escaped = reference
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
+  return `Reference material. Use this block as context for the task.\n<reference>\n${escaped}\n</reference>`;
+}
+
 export function assembleSuggestionMessage(
   prompt: string,
   direction = "",

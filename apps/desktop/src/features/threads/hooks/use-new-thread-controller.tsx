@@ -287,9 +287,9 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
     onEnableExtension: enableMentionExtension,
   });
 
-  const startThread = useCallback(
-    (options: Pick<StartThreadInput, "prompt" | "suggestion"> = {}) => {
-      const suggestion = options.suggestion;
+  const beginThread = useCallback(
+    (options: Pick<StartThreadInput, "prompt" | "suggestion" | "directTask"> = {}) => {
+      const { suggestion, directTask } = options;
       const setStartError = suggestion ? setSuggestionError : setComposerError;
       const submittedPrompt = suggestion ? "" : (options.prompt ?? prompt);
       // The prompt clears only once the thread exists, so a second Enter or click before
@@ -304,7 +304,7 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
       if (modelOnboarding.requiresModelSelection) {
         return;
       }
-      const treeCommand = parseTreeComposerCommand(submittedPrompt);
+      const treeCommand = directTask ? undefined : parseTreeComposerCommand(submittedPrompt);
       if (treeCommand?.type === "error") {
         setStartError(treeCommand.message);
         return;
@@ -316,7 +316,11 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
       const input: StartThreadInput = {
         rootWorkspaceId: workspace.id,
         environment,
-        ...(suggestion ? { suggestion } : { prompt: submittedPrompt, attachments }),
+        ...(suggestion
+          ? { suggestion }
+          : directTask
+            ? { prompt: submittedPrompt, directTask }
+            : { prompt: submittedPrompt, attachments }),
         provider: resolvedProvider,
         modelId: resolvedModelId,
         thinkingLevel: resolvedThinkingLevel,
@@ -325,10 +329,11 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
       startingGenerationRef.current = generation;
       setStartError(undefined);
       if (suggestion) setStartingSuggestion(true);
-      void updateSnapshot(setSnapshot, () => api.startThread(input))
+      return updateSnapshot(setSnapshot, () => api.startThread(input))
         .then((state) => {
           if (surfaceGenerationRef.current !== generation) return;
           if (state.activeView === "new-thread") {
+            if (directTask) throw new Error(state.lastError || "Couldn’t start the task.");
             setStartError(state.lastError);
             return;
           }
@@ -341,6 +346,7 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
           setEnvironment("local");
         })
         .catch((error: unknown) => {
+          if (directTask) throw error;
           if (surfaceGenerationRef.current === generation) {
             setStartError(
               error instanceof Error
@@ -370,6 +376,20 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
       workspace,
       setSnapshot,
     ],
+  );
+
+  const startThread = useCallback(
+    (options?: Pick<StartThreadInput, "prompt" | "suggestion">) => {
+      beginThread(options)?.catch(console.error);
+    },
+    [beginThread],
+  );
+
+  const startDirectTask = useCallback(
+    (prompt: string) =>
+      beginThread({ prompt, directTask: true }) ??
+      Promise.reject(new Error("The task couldn’t be started.")),
+    [beginThread],
   );
 
   const handleComposerPaste = useCallback(
@@ -525,6 +545,7 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
       handleComposerDrop,
       handleComposerKeyDown,
       startThread,
+      startDirectTask,
       openSurface,
       resetSurface,
       setComposerError,
@@ -556,6 +577,7 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
       handleComposerDrop,
       handleComposerKeyDown,
       startThread,
+      startDirectTask,
       openSurface,
       resetSurface,
     ],

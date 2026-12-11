@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { WORKFLOW_ACTIONS } from "../../../contracts/code-suggestion";
+import { WORKFLOW_ACTIONS, type ProjectSuggestionSource } from "../../../contracts/code-suggestion";
 import type { latestSuggestionTurn, SuggestionAction } from "../../../contracts/suggestion-turn";
 import { SparkIcon } from "../../ui/icons";
 
@@ -8,6 +8,7 @@ export interface ComposerSuggestionWorkflow {
   readonly pending: boolean;
   readonly error?: string;
   readonly act: (action: SuggestionAction) => void;
+  readonly open: (source: ProjectSuggestionSource) => void;
 }
 
 export function ComposerSuggestionActions({
@@ -87,7 +88,7 @@ export function ComposerSuggestionActions({
               type="button"
               className="button button--secondary composer__workflow"
               disabled={disabled}
-              onClick={() => act({ action: "discover", source: { kind: "project", intent } })}
+              onClick={() => workflow.open({ kind: "project", intent })}
             >
               {intent === "next-step" && <SparkIcon />}
               {label}

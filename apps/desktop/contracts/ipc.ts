@@ -1,6 +1,7 @@
 import type { SuggestionPromptSettings } from "./suggestion-prompts";
 import type { SuggestionAction } from "./suggestion-turn";
 import type {
+  PrepareTaskDraftInput,
   SaveSuggestionProjectGoal,
   SuggestionProjectGoal,
   WorkflowIntent,
@@ -245,6 +246,7 @@ export const desktopIpc = {
   getSuggestionProjectGoal: "pi-gui:get-suggestion-project-goal",
   saveSuggestionProjectGoal: "pi-gui:save-suggestion-project-goal",
   refineSuggestionProjectGoal: "pi-gui:refine-suggestion-project-goal",
+  prepareTaskDraft: "pi-gui:prepare-task-draft",
   readWorkspaceFile: "pi-gui:read-workspace-file",
   revealWorkspaceFile: "pi-gui:reveal-workspace-file",
   showFilePreviewMenu: "pi-gui:show-file-preview-menu",
@@ -948,6 +950,7 @@ export interface PiDesktopApi {
   getSuggestionProjectGoal(workspaceId: string): Promise<SuggestionProjectGoal>;
   saveSuggestionProjectGoal(input: SaveSuggestionProjectGoal): Promise<SuggestionProjectGoal>;
   refineSuggestionProjectGoal(input: { workspaceId: string; text: string }): Promise<string>;
+  prepareTaskDraft(input: PrepareTaskDraftInput): Promise<{ reference?: string; text?: string }>;
   findRustReferences(
     workspaceId: string,
     sourcePath: string,

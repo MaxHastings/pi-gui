@@ -25,14 +25,30 @@ export type SuggestionLocation =
 export const WORKFLOW_ACTIONS = [
   { intent: "next-step", label: "Build" },
   { intent: "maintain", label: "Maintain" },
+  { intent: "create-task", label: "Create task" },
 ] as const;
 export type WorkflowIntent = (typeof WORKFLOW_ACTIONS)[number]["intent"];
+export type DiscoveryIntent = Exclude<WorkflowIntent, "create-task">;
 
-export interface ProjectSuggestionSource {
-  readonly kind: "project";
-  readonly intent: WorkflowIntent;
+export interface ProjectTaskSource {
   readonly location?: SuggestionLocation;
   readonly passage?: MessageSuggestionSource;
+}
+
+export interface ProjectSuggestionSource extends ProjectTaskSource {
+  readonly kind: "project";
+  readonly intent: WorkflowIntent;
+}
+
+export const MAX_TASK_DRAFT_LENGTH = 16_000;
+export const CREATED_TASK_TAG = "pi-gui.task.start";
+
+export interface PrepareTaskDraftInput {
+  readonly workspaceId: string;
+  readonly sessionId?: string;
+  readonly source?: ProjectTaskSource;
+  readonly text?: string;
+  readonly model?: { readonly provider: string; readonly modelId: string };
 }
 
 export interface MessageSuggestionContext {
