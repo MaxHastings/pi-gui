@@ -100,8 +100,12 @@ export interface CodeSuggestion {
   readonly description: string;
 }
 
+export interface SuggestionCard extends CodeSuggestion {
+  readonly plan?: Exclude<CodeSuggestionPlanResult, { state: "unavailable" }>;
+}
+
 export type CodeSuggestionResult = (
-  | { readonly state: "suggestion"; readonly suggestions: readonly CodeSuggestion[] }
+  | { readonly state: "suggestion"; readonly suggestions: readonly SuggestionCard[] }
   | { readonly state: "none" }
   | { readonly state: "unavailable"; readonly message: string }
 ) & { readonly context?: SuggestionContext };

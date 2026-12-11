@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { CloseIcon } from "../../ui/icons";
+import type { CodeSuggestionPlanResult } from "../../../contracts/code-suggestion";
 import type { PiDesktopApi } from "../../../contracts/ipc";
 import type { SuggestionHistoryEntry } from "../../../contracts/suggestion-history";
 
@@ -118,9 +119,15 @@ function HistoryEvent({ entry }: { readonly entry: SuggestionHistoryEntry }) {
           <strong>Suggestions</strong>
           {entry.result.state === "suggestion" ? (
             <ul>
-              {entry.result.suggestions.map(({ title, description }) => (
+              {entry.result.suggestions.map(({ title, description, plan }) => (
                 <li key={title}>
                   <strong>{title}</strong> · {description}
+                  {plan && (
+                    <details className="suggestions-pane__context">
+                      <summary>Plan included</summary>
+                      <RecordedPlan result={plan} />
+                    </details>
+                  )}
                 </li>
               ))}
             </ul>
@@ -139,27 +146,7 @@ function HistoryEvent({ entry }: { readonly entry: SuggestionHistoryEntry }) {
     case "plan":
       content = (
         <>
-          {entry.result.state === "question" ? (
-            <>
-              <strong>{entry.result.question}</strong>
-              <ol>
-                {entry.result.options.map((option) => (
-                  <li key={option}>{option}</li>
-                ))}
-              </ol>
-            </>
-          ) : entry.result.state === "ready" ? (
-            <>
-              <strong>Ready to build</strong>
-              <p>{entry.result.step.outcome}</p>
-              <p>{entry.result.step.work}</p>
-              <p>Verify · {entry.result.step.verify}</p>
-            </>
-          ) : (
-            <p>
-              {entry.result.state === "blocked" ? entry.result.prerequisite : entry.result.message}
-            </p>
-          )}
+          <RecordedPlan result={entry.result} />
           {entry.context ? (
             <details className="suggestions-pane__context">
               <summary>Planning context</summary>
@@ -250,4 +237,30 @@ function HistoryEvent({ entry }: { readonly entry: SuggestionHistoryEntry }) {
       break;
   }
   return <>{content}</>;
+}
+
+function RecordedPlan({ result }: { readonly result: CodeSuggestionPlanResult }) {
+  if (result.state === "question") {
+    return (
+      <>
+        <strong>{result.question}</strong>
+        <ol>
+          {result.options.map((option) => (
+            <li key={option}>{option}</li>
+          ))}
+        </ol>
+      </>
+    );
+  }
+  if (result.state === "ready") {
+    return (
+      <>
+        <strong>Ready to build</strong>
+        <p>{result.step.outcome}</p>
+        <p>{result.step.work}</p>
+        <p>Verify · {result.step.verify}</p>
+      </>
+    );
+  }
+  return <p>{result.state === "blocked" ? result.prerequisite : result.message}</p>;
 }

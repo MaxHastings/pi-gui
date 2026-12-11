@@ -43,6 +43,7 @@ function selectedChoices(decisions: readonly Decision[]): SuggestionChoice[] {
 
 export function SuggestionWorkflow({
   suggestion,
+  initialPlan,
   savedStep,
   savedPlaytest,
   progress,
@@ -56,11 +57,13 @@ export function SuggestionWorkflow({
   run,
   onAddToDraft,
   onAnswer,
+  onMoreLike,
   onMakeSmaller,
   onBuildStarted,
   onBack,
 }: {
   readonly suggestion: CodeSuggestionPlanRequest["suggestion"];
+  readonly initialPlan?: CodeSuggestionPlanResult;
   readonly savedStep?: SavedSuggestionStep;
   readonly savedPlaytest?: PlaytestResult;
   readonly progress?: PlanProgress;
@@ -80,6 +83,7 @@ export function SuggestionWorkflow({
     stepId: string,
   ) => void;
   readonly onAnswer: (choice: SuggestionChoice, previousAnswer?: string) => void;
+  readonly onMoreLike?: (discardStepId?: string) => void;
   readonly onMakeSmaller: () => void;
   readonly onBuildStarted: (stepId: string) => void;
   readonly onBack: () => void;
@@ -90,7 +94,9 @@ export function SuggestionWorkflow({
   const [result, setResult] = useState<CodeSuggestionPlanResult | undefined>(
     savedStep || savedPlaytest
       ? { state: "ready", step: (savedStep ?? savedPlaytest)!.step }
-      : progress?.result,
+      : progress
+        ? progress.result
+        : initialPlan,
   );
   const [stepId] = useState(
     () => savedStep?.id ?? savedPlaytest?.id ?? progress?.stepId ?? crypto.randomUUID(),
@@ -112,6 +118,23 @@ export function SuggestionWorkflow({
   const smallerThan = useRef(progress?.smallerThan);
   const warmedQuestion = useRef<Question | undefined>(undefined);
 
+  function remember(nextDecisions: readonly Decision[], nextResult: CodeSuggestionPlanResult) {
+    onProgress({
+      stepId,
+      decisions: nextDecisions,
+      result: nextResult,
+      smallerThan: smallerThan.current,
+    });
+    if (nextResult.state === "ready" && suggestion.availability === "try-now") {
+      onSaveStep({
+        id: stepId,
+        action: "playtest",
+        step: nextResult.step,
+        choices: selectedChoices(nextDecisions),
+      }).catch(showActionError);
+    }
+  }
+
   function next(nextDecisions: readonly Decision[]) {
     if (busy.current) return;
     busy.current = true;
@@ -123,20 +146,7 @@ export function SuggestionWorkflow({
     const finish = (nextResult: CodeSuggestionPlanResult) => {
       busy.current = false;
       if (!active.current) return;
-      onProgress({
-        stepId,
-        decisions: nextDecisions,
-        result: nextResult,
-        smallerThan: smallerThan.current,
-      });
-      if (nextResult.state === "ready" && suggestion.availability === "try-now") {
-        onSaveStep({
-          id: stepId,
-          action: "playtest",
-          step: nextResult.step,
-          choices: selectedChoices(nextDecisions),
-        }).catch(showActionError);
-      }
+      remember(nextDecisions, nextResult);
       setResult(nextResult);
     };
     plan({
@@ -151,7 +161,9 @@ export function SuggestionWorkflow({
   useEffect(() => {
     if (didStart.current) return;
     didStart.current = true;
-    if (!savedPlaytest && !savedStep && !result) next(decisions);
+    if (savedPlaytest || savedStep) return;
+    if (!result) next(decisions);
+    else if (!progress) remember(decisions, result);
   });
 
   useEffect(() => {
@@ -251,6 +263,8 @@ export function SuggestionWorkflow({
   const availability = suggestion.availability;
   const saveForLater = running && (!availability || availability === "after");
   const question = editing ?? (result?.state === "question" ? result : undefined);
+  const canShrink = result?.state === "ready" && availability !== "try-now" && !savedStep;
+  const discuss = !savedStep && !availability ? onAddToDraft : undefined;
 
   function answer(current: Pick<Question, "question" | "options">, selected: string) {
     if (busy.current) return;
@@ -383,19 +397,6 @@ export function SuggestionWorkflow({
                   Plan a build for this idea
                 </button>
               </>
-            ) : !savedStep ? (
-              <button
-                type="button"
-                className="button button--secondary"
-                disabled={starting}
-                onClick={() => {
-                  smallerThan.current = result.step;
-                  onMakeSmaller();
-                  next(decisions);
-                }}
-              >
-                Make it smaller
-              </button>
             ) : null}
           </div>
           {failedPlaytest && running ? (
@@ -502,17 +503,47 @@ export function SuggestionWorkflow({
             >
               Back to suggestions
             </button>
-            {onAddToDraft && !savedStep && !availability && (
+            {(canShrink || discuss || onMoreLike) && (
               <details className="suggestions-pane__context">
                 <summary>More options</summary>
-                <button
-                  type="button"
-                  className="button button--secondary"
-                  disabled={starting}
-                  onClick={() => onAddToDraft(selectedChoices(decisions), result, stepId)}
-                >
-                  Discuss this idea in chat
-                </button>
+                <div className="suggestions-pane__actions">
+                  {canShrink && (
+                    <button
+                      type="button"
+                      className="button button--secondary"
+                      disabled={starting}
+                      onClick={() => {
+                        smallerThan.current = result.step;
+                        onMakeSmaller();
+                        next(decisions);
+                      }}
+                    >
+                      Make it smaller
+                    </button>
+                  )}
+                  {onMoreLike && (
+                    <button
+                      type="button"
+                      className="button button--secondary"
+                      disabled={starting}
+                      onClick={() =>
+                        onMoreLike(result === initialPlan && !decisions.length ? stepId : undefined)
+                      }
+                    >
+                      More like this
+                    </button>
+                  )}
+                  {discuss && (
+                    <button
+                      type="button"
+                      className="button button--secondary"
+                      disabled={starting}
+                      onClick={() => discuss(selectedChoices(decisions), result, stepId)}
+                    >
+                      Discuss this idea in chat
+                    </button>
+                  )}
+                </div>
               </details>
             )}
           </>

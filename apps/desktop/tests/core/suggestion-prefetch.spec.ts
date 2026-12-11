@@ -15,22 +15,35 @@ import { startScriptedOpenAiServer } from "../helpers/scripted-openai-server";
 
 const execFileAsync = promisify(execFile);
 
-test("prefetches the next step and each visible branch without recording unseen choices", async () => {
+test("loads plans with the cards and prefetches only answers to opened questions", async () => {
   const ideas = ["Show recent photos", "Organize albums", "Search by camera"].map((title) => ({
     scope: "small",
     title,
     description: "Make the photo library easier to navigate.",
   }));
-  const suggestionsWhileWorking = [
-    { ...ideas[0]!, availability: "try-now" },
-    { ...ideas[1]!, availability: "parallel" },
-    { ...ideas[2]!, availability: "after" },
-  ];
   const workerReply = "The separate album task is underway.";
   const queuedPrompt = "Publish the photo import notes.";
   const steering = "Keep the current album layout.";
   const answers = ["Last day", "Last week", "Last month"];
   const question = "Which photos should appear first?";
+  const photoPlan = {
+    state: "ready",
+    step: {
+      outcome: "Show photos from the last week",
+      work: "Apply the chosen date filter.",
+      verify: "Open the library and check the dates.",
+    },
+  };
+  const readyIdeas = [
+    { ...ideas[0]!, plan: { state: "question", question, options: answers } },
+    { ...ideas[1]!, plan: photoPlan },
+    { ...ideas[2]!, plan: { state: "ready", step: { outcome: "Incomplete model output" } } },
+  ];
+  const suggestionsWhileWorking = [
+    { ...readyIdeas[0]!, availability: "try-now" },
+    { ...readyIdeas[1]!, availability: "parallel" },
+    { ...ideas[2]!, availability: "after" },
+  ];
   const reply = "The photo library is ready to browse.";
   const workPrompt = "Implement the photo import filter.";
   const childWorkPrompt = "Check the album names.";
@@ -57,7 +70,7 @@ test("prefetches the next step and each visible branch without recording unseen 
     if (content.startsWith('{"kind":"project"')) {
       return {
         text: JSON.stringify(
-          content.includes('"inProgressRequest"') ? suggestionsWhileWorking : ideas,
+          content.includes('"inProgressRequest"') ? suggestionsWhileWorking : readyIdeas,
         ),
       };
     }
@@ -66,6 +79,7 @@ test("prefetches the next step and each visible branch without recording unseen 
         suggestion: (typeof ideas)[number] & { availability?: string };
         choices: readonly { answer: string }[];
       };
+      if (suggestion.availability === "parallel") return { text: JSON.stringify(photoPlan) };
       return {
         finishAfter: suggestion.availability === "after" ? finishPlanAfter : undefined,
         text: JSON.stringify(
@@ -145,18 +159,14 @@ test("prefetches the next step and each visible branch without recording unseen 
     await expect.poll(() => projectRequests().length).toBe(1);
     const pane = page.getByRole("region", { name: "Suggestions" });
     await expect(pane).toBeHidden();
-    await expect.poll(() => planRequests().length).toBe(3);
-    for (const idea of ideas)
-      expect(
-        planRequests().some((value) => typeof value === "string" && value.includes(idea.title)),
-      ).toBe(true);
+    expect(planRequests()).toHaveLength(0);
     await page.getByRole("button", { name: "Next step", exact: true }).click();
     await expect(pane.getByRole("button", { name: /Show recent photos/ })).toBeVisible();
     expect(projectRequests()).toHaveLength(1);
     await pane.getByRole("button", { name: /Show recent photos/ }).click();
     await expect(pane.getByRole("heading", { name: question })).toBeVisible();
 
-    await expect.poll(() => planRequests().length).toBe(6);
+    await expect.poll(() => planRequests().length).toBe(3);
     for (const answer of answers)
       expect(
         planRequests().some(
@@ -166,12 +176,12 @@ test("prefetches the next step and each visible branch without recording unseen 
     await pane.getByRole("button", { name: "Back to suggestions" }).click();
     await pane.getByRole("button", { name: /Resume plan.*Show recent photos/ }).click();
     await expect(pane.getByRole("heading", { name: question })).toBeVisible();
-    expect(planRequests()).toHaveLength(6);
+    expect(planRequests()).toHaveLength(3);
     await pane.getByRole("button", { name: answers[1]!, exact: true }).click();
     await expect(
       pane.getByRole("heading", { name: "Show photos from the last week" }),
     ).toBeVisible();
-    expect(planRequests()).toHaveLength(6);
+    expect(planRequests()).toHaveLength(3);
 
     await pane.getByRole("button", { name: "Close suggestions" }).click();
     await page.getByRole("button", { name: "Thread actions" }).click();
@@ -179,6 +189,7 @@ test("prefetches the next step and each visible branch without recording unseen 
     const history = page.getByRole("region", { name: "Suggestion history" });
     await expect(history.locator("details.suggestion-history__run")).toHaveCount(1);
     await expect(history).toContainText("Show photos from the last week");
+    await expect(history.getByText("Plan included", { exact: true })).toHaveCount(2);
     await expect(history).not.toContainText("Show photos from the last month");
 
     await history.getByRole("button", { name: "Close history" }).click();
@@ -263,7 +274,6 @@ test("prefetches the next step and each visible branch without recording unseen 
     await composer.fill("Keep this unrelated draft.");
 
     await pane.getByRole("button", { name: /Organize albums/ }).click();
-    await pane.getByRole("button", { name: answers[1]!, exact: true }).click();
     await expect(
       pane.getByRole("button", { name: "Start in separate worktree", exact: true }),
     ).toBeVisible();
@@ -328,7 +338,6 @@ test("prefetches the next step and each visible branch without recording unseen 
     await expect(page.getByTestId("timeline-working")).toBeVisible();
     await page.getByRole("button", { name: "Next step", exact: true }).click();
     await pane.getByRole("button", { name: /Organize albums/ }).click();
-    await pane.getByRole("button", { name: answers[1]!, exact: true }).click();
     await pane.getByRole("button", { name: "Start in separate worktree", exact: true }).click();
     await expect(pane.getByRole("heading", { name: "Separate task started" })).toBeVisible();
     const { stdout: nestedWorktrees } = await execFileAsync("git", [

@@ -2,7 +2,7 @@ import {
   SUGGESTION_AVAILABILITIES,
   MAX_SUGGESTION_STEP_LENGTH,
   type CodeLocation,
-  type CodeSuggestion,
+  type SuggestionCard,
   type CodeSuggestionContext,
   type CodeSuggestionExcerpt,
   type CodeSuggestionRequest,
@@ -221,19 +221,24 @@ export function parseCodeSuggestions(
     readonly allowManualChecks?: boolean;
     readonly excludedTitles?: readonly string[];
   } = {},
-): readonly CodeSuggestion[] {
+): readonly SuggestionCard[] {
   const value = parseModelJson(text);
   if (value === null || (Array.isArray(value) && value.length === 0)) return [];
   if (!Array.isArray(value)) {
     throw new Error("The model returned invalid suggestions.");
   }
 
-  const suggestions: CodeSuggestion[] = [];
+  const suggestions: SuggestionCard[] = [];
   let validEntry = false;
   const titles = new Set(options.excludedTitles?.map((title) => title.trim().toLowerCase()));
   for (const entry of value as unknown[]) {
     if (!entry || typeof entry !== "object") continue;
-    const { title, description, availability: rawAvailability } = entry as Record<string, unknown>;
+    const {
+      title,
+      description,
+      availability: rawAvailability,
+      plan: rawPlan,
+    } = entry as Record<string, unknown>;
     if (typeof title !== "string" || typeof description !== "string") continue;
     const cleanTitle = title.trim();
     const cleanDescription = description.trim();
@@ -246,10 +251,12 @@ export function parseCodeSuggestions(
       options.includeAvailability || (options.allowManualChecks && rawAvailability === "try-now")
         ? SUGGESTION_AVAILABILITIES.find((candidate) => candidate === rawAvailability)
         : undefined;
+    const plan = decodeSuggestionPlan(rawPlan, []);
     suggestions.push({
       title: cleanTitle,
       description: cleanDescription,
       ...(availability ? { availability } : {}),
+      ...(plan ? { plan } : {}),
     });
     if (suggestions.length === 3) break;
   }
@@ -263,7 +270,15 @@ export function parseSuggestionPlan(
   response: string,
   choices: readonly SuggestionChoice[],
 ): Exclude<CodeSuggestionPlanResult, { state: "unavailable" }> {
-  const value = parseModelJson(response);
+  const plan = decodeSuggestionPlan(parseModelJson(response), choices);
+  if (!plan) throw new Error("The model returned an invalid next step.");
+  return plan;
+}
+
+function decodeSuggestionPlan(
+  value: unknown,
+  choices: readonly SuggestionChoice[],
+): SuggestionCard["plan"] {
   const validText = (value: unknown, maxLength = 150): value is string =>
     typeof value === "string" &&
     Boolean(value.trim()) &&
@@ -319,5 +334,5 @@ export function parseSuggestionPlan(
       }
     }
   }
-  throw new Error("The model returned an invalid next step.");
+  return undefined;
 }

@@ -1105,15 +1105,25 @@ export class DesktopAppStore {
             "files" in context &&
             Boolean(context.inProgressRequest),
           excludedTitles: previous.map((idea) => idea.title),
-        }).filter(
-          (suggestion) =>
-            suggestion.availability !== "try-now" ||
-            !("files" in context) ||
-            !context.playtestResults?.some(
-              ({ title, result }) =>
-                result === "still-broken" && title.toLowerCase() === suggestion.title.toLowerCase(),
-            ),
-        );
+        })
+          .filter(
+            (suggestion) =>
+              suggestion.availability !== "try-now" ||
+              !("files" in context) ||
+              !context.playtestResults?.some(
+                ({ title, result }) =>
+                  result === "still-broken" &&
+                  title.toLowerCase() === suggestion.title.toLowerCase(),
+              ),
+          )
+          .map((suggestion) =>
+            suggestion.plan
+              ? {
+                  ...suggestion,
+                  plan: this.withParallelBasis(suggestion, suggestion.plan, context),
+                }
+              : suggestion,
+          );
         return suggestions.length
           ? { state: "suggestion", suggestions, context }
           : { state: "none", context };
@@ -1122,23 +1132,7 @@ export class DesktopAppStore {
       }
     };
     if (prefetchKey && !runId) {
-      const result = await this.nextStepPrefetch.warm(prefetchKey, signal, generate);
-      if (
-        result?.state === "suggestion" &&
-        !signal.aborted &&
-        this.findSessionRecord(target)?.status !== "running"
-      ) {
-        for (const suggestion of result.suggestions) {
-          this.planFromSuggestionContext(
-            target,
-            { sessionId: target.sessionId, source: request, suggestion, choices: [] },
-            input,
-            signal,
-            true,
-          ).catch(() => {});
-        }
-      }
-      return result ?? { state: "none" };
+      return (await this.nextStepPrefetch.warm(prefetchKey, signal, generate)) ?? { state: "none" };
     }
     const prepared = prefetchKey ? await this.nextStepPrefetch.get(prefetchKey, signal) : undefined;
     return finish(prepared ?? (await generate(signal)));
@@ -1247,22 +1241,30 @@ export class DesktopAppStore {
           message: "The model returned a plan the app couldn’t read.",
         };
       }
-      if (plan.state !== "ready" || request.suggestion.availability !== "parallel") return plan;
-      if (!("files" in context) || !context.checkoutHead || !context.workRevision) {
-        return {
-          state: "blocked",
-          prerequisite: "A committed project checkout is needed to run separately.",
-        };
-      }
-      return {
-        ...plan,
-        parallelBasis: { commit: context.checkoutHead, workRevision: context.workRevision },
-      };
+      return this.withParallelBasis(request.suggestion, plan, context);
     };
     if (prefetch)
       return (await this.questionPrefetch.warm(prefetchKey, signal, generate)) ?? unavailable;
     const prepared = await this.questionPrefetch.get(prefetchKey, signal);
     return prepared ?? generate(signal);
+  }
+
+  private withParallelBasis<Plan extends CodeSuggestionPlanResult>(
+    suggestion: CodeSuggestion,
+    plan: Plan,
+    context: SuggestionContext,
+  ): Plan | Extract<CodeSuggestionPlanResult, { state: "blocked" }> {
+    if (plan.state !== "ready" || suggestion.availability !== "parallel") return plan;
+    if (!("files" in context) || !context.checkoutHead || !context.workRevision) {
+      return {
+        state: "blocked",
+        prerequisite: "A committed project checkout is needed to run separately.",
+      };
+    }
+    return {
+      ...plan,
+      parallelBasis: { commit: context.checkoutHead, workRevision: context.workRevision },
+    };
   }
 
   async runSuggestionSeparately(

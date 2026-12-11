@@ -185,7 +185,17 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
               ? [projectIdeas[0], ...similarProjectIdeas, alternativeProject]
               : content.includes("previousSuggestions")
                 ? [projectIdeas[0], alternativeProject]
-                : projectIdeas,
+                : [
+                    { ...projectIdeas[0], plan: { state: "ready", step: projectStep } },
+                    {
+                      ...projectIdeas[1],
+                      plan: {
+                        state: "question",
+                        question: projectQuestion,
+                        options: [projectAnswer, "Open the account with an unresolved request."],
+                      },
+                    },
+                  ],
         ),
       };
     }
@@ -895,10 +905,13 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     const paneBounds = await projectPane.boundingBox();
     expect(threadBounds!.x).toBeLessThan(paneBounds!.x);
 
-    const firstCard = projectChoices
-      .locator(".suggestions-pane__card")
-      .filter({ hasText: projectIdeas[0]!.title });
-    await firstCard.getByRole("button", { name: "More like this" }).click();
+    const requestsBeforeCard = server.requests.length;
+    await projectChoices.getByRole("button", { name: new RegExp(projectIdeas[0]!.title) }).click();
+    await expect(projectPane.getByRole("button", { name: "Build this step" })).toBeVisible();
+    expect(server.requests).toHaveLength(requestsBeforeCard);
+    await expect(projectPane.getByRole("button", { name: "More like this" })).toBeHidden();
+    await projectPane.getByText("More options", { exact: true }).click();
+    await projectPane.getByRole("button", { name: "More like this" }).click();
     await expect(projectChoices.locator(".suggestions-pane__choice")).toHaveCount(3);
     await expect(
       projectChoices.getByRole("button", { name: new RegExp(similarProjectIdeas[0]!.title) }),
@@ -926,14 +939,6 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     await projectPane.getByRole("button", { name: "Previous suggestions" }).click();
     await expect(projectChoices.locator(".suggestions-pane__choice")).toHaveCount(3);
 
-    await projectPane.getByRole("button", { name: "Build on recent work" }).click();
-    await expect(
-      projectPane.getByRole("heading", { name: "How should we build on this?" }),
-    ).toBeVisible();
-    await expect(projectChoices.locator(".suggestions-pane__choice")).toHaveCount(2);
-    const continueRequest = server.requests.at(-1)?.messages.at(-1)?.content;
-    expect(continueRequest).toContain('"intent":"continue"');
-    expect(continueRequest).toContain('"recentReply"');
     await projectPane.getByRole("button", { name: "Explore other directions" }).click();
     await expect(
       projectPane.getByRole("heading", { name: "What else should we work on?" }),
@@ -942,7 +947,7 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     expect(server.requests.at(-1)?.messages.at(-1)?.content).toContain('"intent":"pivot"');
 
     const requestCountBeforeReturn = server.requests.length;
-    await projectPane.getByRole("button", { name: "Next steps", exact: true }).click();
+    await projectPane.getByRole("button", { name: "Back to next steps", exact: true }).click();
     await expect(projectChoices.locator(".suggestions-pane__choice")).toHaveCount(3);
     expect(server.requests).toHaveLength(requestCountBeforeReturn);
 
@@ -967,6 +972,7 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     await nextStep.click();
     await expect(projectChoices.locator(".suggestions-pane__choice")).toHaveCount(2);
 
+    await projectPane.getByText("More options", { exact: true }).click();
     await projectPane.getByRole("button", { name: "Something feels off" }).click();
     await expect(projectPane.getByRole("heading", { name: "What feels off?" })).toBeFocused();
     await expect(projectChoices.locator(".suggestions-pane__choice")).toHaveCount(2);
@@ -987,6 +993,8 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     await expect(projectPane.getByRole("heading", { name: projectQuestion })).toBeFocused();
     await projectPane.getByRole("button", { name: projectAnswer }).click();
     await expect(projectPane.getByRole("heading", { name: projectStep.outcome })).toBeFocused();
+    await expect(projectPane.getByRole("button", { name: "Make it smaller" })).toBeHidden();
+    await projectPane.getByText("More options", { exact: true }).click();
     await projectPane.getByRole("button", { name: "Make it smaller" }).click();
     await expect(
       projectPane.getByRole("heading", { name: narrowProjectStep.outcome }),

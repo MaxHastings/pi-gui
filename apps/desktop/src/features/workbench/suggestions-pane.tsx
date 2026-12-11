@@ -25,6 +25,7 @@ import {
   type CodeSuggestionResult,
   type ProjectSuggestionSource,
   type SuggestionSource,
+  type SuggestionCard,
 } from "../../../contracts/code-suggestion";
 import type { SessionRef } from "@pi-gui/session-driver/types";
 import type { WorkspaceSessionTarget } from "../../../contracts/desktop-state";
@@ -65,13 +66,6 @@ interface UnfinishedPlan {
   readonly batch?: SuggestionBatch;
   readonly continuePlaytestId?: string;
 }
-
-const directions = [
-  ["next-step", "Next steps"],
-  ["continue", "Build on recent work"],
-  ["pivot", "Explore other directions"],
-  ["investigate", "Something feels off"],
-] as const;
 
 export function useSuggestionsPane(
   threadKey: string,
@@ -291,7 +285,7 @@ export function SuggestionsPane({
   const [previousSets, setPreviousSets] = useState<readonly SuggestionSet[]>(
     direction?.previousSets ?? [],
   );
-  const [selected, setSelected] = useState(resume?.suggestion);
+  const [selected, setSelected] = useState<SuggestionCard | undefined>(resume?.suggestion);
   const [resuming, setResuming] = useState(Boolean(resume));
   const [savedPlaytest, setSavedPlaytest] = useState<PlaytestResult>();
   const [passedPlaytest, setPassedPlaytest] = useState<PlaytestResult>();
@@ -304,7 +298,6 @@ export function SuggestionsPane({
   const [savedStepError, setSavedStepError] = useState(false);
   const started = useRef(false);
   const requestVersion = useRef(0);
-  const warmedSet = useRef<CodeSuggestionResult | undefined>(undefined);
   const seen = useRef<readonly CodeSuggestion[]>(direction?.seen ?? []);
   const pane = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -315,7 +308,7 @@ export function SuggestionsPane({
     });
   }
 
-  function pick(idea: CodeSuggestion) {
+  function pick(idea: SuggestionCard) {
     track({ type: "picked", suggestion: idea });
     setSelected(idea);
   }
@@ -390,15 +383,6 @@ export function SuggestionsPane({
     if (!batch) load(similarTo);
   });
 
-  useEffect(() => {
-    if (result?.state !== "suggestion" || warmedSet.current === result) return;
-    warmedSet.current = result;
-    for (const suggestion of result.suggestions) {
-      api
-        .planCodeSuggestion({ source, sessionId, runId, suggestion, choices: [], prefetch: true })
-        .catch(() => {});
-    }
-  }, [api, result, runId, sessionId, source]);
   useEffect(() => {
     const active = document.activeElement;
     if (
@@ -534,6 +518,7 @@ export function SuggestionsPane({
           <SuggestionWorkflow
             key={continuePlaytestId ?? "suggestion"}
             suggestion={selected}
+            initialPlan={selected.plan}
             savedStep={savedStep}
             savedPlaytest={savedPlaytest}
             progress={resuming ? resume?.progress : undefined}
@@ -613,6 +598,17 @@ export function SuggestionsPane({
               setContinuePlaytestId(undefined);
               setSelected(undefined);
             }}
+            onMoreLike={
+              batch && !savedStep && !savedPlaytest
+                ? (discardStepId) => {
+                    if (discardStepId) onProgress(discardStepId);
+                    setResuming(false);
+                    setContinuePlaytestId(undefined);
+                    setSelected(undefined);
+                    getMore(selected);
+                  }
+                : undefined
+            }
             onMakeSmaller={() => track({ type: "smaller" })}
             onBuildStarted={(stepId) => {
               onProgress(stepId);
@@ -672,17 +668,35 @@ export function SuggestionsPane({
                 role="group"
                 aria-label="Suggestion direction"
               >
-                {directions.map(([intent, label]) => (
+                {source.intent === "next-step" ? (
+                  <>
+                    <button
+                      className="button button--secondary"
+                      type="button"
+                      onClick={() => changeIntent("pivot")}
+                    >
+                      Explore other directions
+                    </button>
+                    <details className="suggestions-pane__context">
+                      <summary>More options</summary>
+                      <button
+                        className="button button--secondary"
+                        type="button"
+                        onClick={() => changeIntent("investigate")}
+                      >
+                        Something feels off
+                      </button>
+                    </details>
+                  </>
+                ) : (
                   <button
+                    className="button button--secondary"
                     type="button"
-                    key={intent}
-                    className={`button ${source.intent === intent ? "button--primary" : "button--secondary"}`}
-                    aria-pressed={source.intent === intent}
-                    onClick={() => changeIntent(intent)}
+                    onClick={() => changeIntent("next-step")}
                   >
-                    {label}
+                    Back to next steps
                   </button>
-                ))}
+                )}
               </div>
             )}
             {unfinishedPlans
@@ -851,14 +865,6 @@ export function SuggestionsPane({
                       <strong>{idea.title}</strong>
                       <span>{idea.description}</span>
                     </span>
-                  </button>
-                  <button
-                    type="button"
-                    className="suggestions-pane__refine"
-                    aria-description={idea.title}
-                    onClick={() => getMore(idea)}
-                  >
-                    More like this
                   </button>
                 </div>
               ))}
