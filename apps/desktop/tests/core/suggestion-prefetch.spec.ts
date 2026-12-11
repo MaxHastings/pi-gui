@@ -274,8 +274,9 @@ test("loads plans with the cards and prefetches only answers to opened questions
     await expect(
       pane.getByRole("button", { name: /Saved for later.*Search by camera/ }),
     ).toBeVisible();
-    await page.getByRole("button", { name: "Cancel", exact: true }).click();
-    await composer.fill("Keep this unrelated draft.");
+    const cancelQueuedEdit = page.getByRole("button", { name: "Cancel", exact: true });
+    await cancelQueuedEdit.click();
+    await expect(cancelQueuedEdit).toBeHidden();
 
     await pane.getByRole("button", { name: /Organize albums/ }).click();
     await expect(
@@ -285,7 +286,6 @@ test("loads plans with the cards and prefetches only answers to opened questions
     await composer.press("Control+Enter");
     await expect(page.getByText(steering, { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: `Working on ${workPrompt}` })).toBeVisible();
-    await composer.fill("Keep this unrelated draft.");
     await pane.getByRole("button", { name: "Start in separate worktree", exact: true }).click();
     await expect(pane.getByRole("alert")).toContainText("active work changed");
     await pane.getByRole("button", { name: "Refresh plan", exact: true }).click();
@@ -293,6 +293,8 @@ test("loads plans with the cards and prefetches only answers to opened questions
       pane.getByRole("heading", { name: "Show photos from the last week" }),
     ).toBeVisible();
     expect(planRequests().at(-1)).toContain(`"steeringAmendments":["${steering}"]`);
+    await composer.fill("Keep this unrelated draft.");
+    await expect(composer).toHaveValue("Keep this unrelated draft.");
     await pane.getByRole("button", { name: "Start in separate worktree", exact: true }).click();
     await expect(pane.getByRole("heading", { name: "Separate task started" })).toBeVisible();
     await expect(page.getByTestId("timeline-working")).toBeVisible();
