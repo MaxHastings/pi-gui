@@ -1,7 +1,7 @@
 import {
+  assembleSuggestionCleanupMessage,
   assembleSuggestionMessage,
   parseSuggestionPrompts,
-  SUGGESTION_CLEANUP_PROMPT,
   type SuggestionContext,
 } from "../../contracts/suggestion-prompts";
 import type { SaveSuggestionProjectGoal } from "../../contracts/code-suggestion";
@@ -1049,7 +1049,7 @@ export class DesktopAppStore {
           if (turn.retry || !turn.reply) {
             throw new Error("This reply is incomplete. Ask for a fresh recommendation.");
           }
-          prompt = `${turn.reply.text}\n\n${SUGGESTION_CLEANUP_PROMPT}`;
+          prompt = assembleSuggestionCleanupMessage(turn.reply.text, settings.prepare);
           messageTag = SUGGESTION_MESSAGE_TAGS.prepare;
         } else if (turn.retry) {
           prompt = turn.prompt.text;

@@ -152,11 +152,11 @@ export const en = {
   "settings.nav.providers": "Providers",
   "settings.nav.models": "Models",
   "settings.nav.prompts": "Prompts",
-  "settings.section.prompts.description":
-    "Customize the messages behind Build, Maintain, Give me another, and Try this.",
+  "settings.section.prompts.description": "Customize suggestion, cleanup, and task prompts.",
   "settings.prompts.build": "Build",
   "settings.prompts.maintain": "Maintain",
   "settings.prompts.another": "Give me another",
+  "settings.prompts.prepare": "Clean up task",
   "settings.prompts.try": "Try this",
   "settings.prompts.action": "Action",
   "settings.prompts.editor": "{action} prompt",
@@ -171,6 +171,8 @@ export const en = {
   "settings.prompts.preview": "Message preview",
   "settings.prompts.freshPreviewDescription":
     "This action starts a fresh context. Pi receives this message and the current session instructions.",
+  "settings.prompts.example.recommendation":
+    "Try this sends the accepted recommendation followed by this prompt. The preview uses an example recommendation.",
   "settings.prompts.example.task":
     "Try this prepares a task for you to review. This message is sent when you click Start task.",
   "settings.prompts.previewDescription":

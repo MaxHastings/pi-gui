@@ -4,11 +4,10 @@ export const DEFAULT_SUGGESTION_PROMPTS = {
   maintain:
     "Given the current project direction and recent work, look for areas of friction we should focus on reducing so that building towards the direction is smoother.",
   another: "Given the same context, suggest another direction we could take.",
+  prepare:
+    "Clean up the recommendation above into a concise, self-contained implementation task. Keep the intended change, its scope, any explicit constraints, and any requested checks. Remove conversational framing and repeated rationale. Return only the task.",
   start: "Let's work on this. Start by checking that it still makes sense.",
 };
-
-export const SUGGESTION_CLEANUP_PROMPT =
-  "Clean up the recommendation above into a concise, self-contained implementation task. Keep the intended change, its scope, any explicit constraints, and any requested checks. Remove conversational framing and repeated rationale. Return only the task.";
 
 export type SuggestionPromptAction = keyof typeof DEFAULT_SUGGESTION_PROMPTS;
 export type SuggestionPrompts = Readonly<Record<SuggestionPromptAction, string>>;
@@ -17,11 +16,17 @@ export const DEFAULT_SUGGESTION_PROMPT_SETTINGS: SuggestionPromptSettings = {
   ...DEFAULT_SUGGESTION_PROMPTS,
   keepPriorContext: false,
 };
-export const SUGGESTION_PROMPT_ACTIONS = ["next-step", "maintain", "another", "start"] as const;
+export const SUGGESTION_PROMPT_ACTIONS = [
+  "next-step",
+  "maintain",
+  "another",
+  "prepare",
+  "start",
+] as const;
 
 export function parseSuggestionPrompts(value: unknown): SuggestionPromptSettings {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error("Expected four suggestion prompts.");
+    throw new Error("Expected suggestion prompt settings.");
   }
   const record = value as Record<string, unknown>;
   if (
@@ -37,7 +42,7 @@ export function parseSuggestionPrompts(value: unknown): SuggestionPromptSettings
   const read = (key: SuggestionPromptAction) => {
     const text = record[key];
     if (!Object.hasOwn(record, key) || typeof text !== "string" || !text.trim()) {
-      throw new Error("All four prompts must contain text.");
+      throw new Error("All prompts must contain text.");
     }
     return text.trim();
   };
@@ -45,9 +50,16 @@ export function parseSuggestionPrompts(value: unknown): SuggestionPromptSettings
     "next-step": read("next-step"),
     maintain: read("maintain"),
     another: read("another"),
+    prepare: Object.hasOwn(record, "prepare")
+      ? read("prepare")
+      : DEFAULT_SUGGESTION_PROMPTS.prepare,
     start: read("start"),
     keepPriorContext: record.keepPriorContext === true,
   };
+}
+
+export function assembleSuggestionCleanupMessage(recommendation: string, prompt: string): string {
+  return `${recommendation}\n\n${prompt.trim()}`;
 }
 
 export type SuggestionContext =

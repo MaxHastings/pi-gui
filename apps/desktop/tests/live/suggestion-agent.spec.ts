@@ -1,7 +1,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { expect, test, type Locator } from "@playwright/test";
-import { SUGGESTION_CLEANUP_PROMPT } from "../../contracts/suggestion-prompts";
+import { DEFAULT_SUGGESTION_PROMPTS } from "../../contracts/suggestion-prompts";
 import {
   launchDesktop,
   makeGitWorkspace,
@@ -143,7 +143,7 @@ test("shows real Build and Maintain conversation turns and inline actions", asyn
 
     await waitForTimelineLayout(page);
     await choices.getByRole("button", { name: "Try this", exact: true }).click();
-    await expect(users.last()).toContainText(SUGGESTION_CLEANUP_PROMPT);
+    await expect(users.last()).toContainText(DEFAULT_SUGGESTION_PROMPTS.prepare);
     const startTask = choices.getByRole("button", { name: "Start task", exact: true });
     await expect(startTask).toBeEnabled({ timeout: 75_000 });
     await expect(replies.last()).not.toBeEmpty();

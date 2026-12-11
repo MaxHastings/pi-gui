@@ -12,7 +12,7 @@ export const SUGGESTION_MESSAGE_TAGS = {
   another: "pi-gui.suggestion.another",
   prepare: "pi-gui.suggestion.prepare",
   start: "pi-gui.suggestion.try",
-} as const satisfies Record<SuggestionPromptAction | "prepare", string>;
+} as const satisfies Record<SuggestionPromptAction, string>;
 
 type SuggestionTranscriptItem =
   | SessionTranscriptMessage

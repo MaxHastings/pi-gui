@@ -1,5 +1,6 @@
 import { useId, useState, type FormEvent } from "react";
 import {
+  assembleSuggestionCleanupMessage,
   assembleSuggestionMessage,
   DEFAULT_SUGGESTION_PROMPTS,
   SUGGESTION_PROMPT_ACTIONS,
@@ -13,6 +14,7 @@ const ACTION_LABELS: Record<SuggestionPromptAction, MessageKey> = {
   "next-step": "settings.prompts.build",
   maintain: "settings.prompts.maintain",
   another: "settings.prompts.another",
+  prepare: "settings.prompts.prepare",
   start: "settings.prompts.try",
 };
 
@@ -46,6 +48,8 @@ const EXAMPLES: readonly {
   },
 ];
 
+const EXAMPLE_TASK = "Remember the last open file and restore it when the editor starts.";
+
 export function SettingsPromptsSection({
   prompts,
   onSave,
@@ -67,21 +71,19 @@ export function SettingsPromptsSection({
   const dirty =
     draft.keepPriorContext !== prompts.keepPriorContext ||
     SUGGESTION_PROMPT_ACTIONS.some((key) => draft[key].trim() !== prompts[key]);
-  const startsFresh = action !== "another" && !draft.keepPriorContext;
-  const preview = assembleSuggestionMessage(
-    draft[action],
-    isDiscovery && withDirection ? "Make it easy to reopen a working file." : "",
-    isDiscovery
-      ? EXAMPLES[scenario]?.context
-      : action === "start"
-        ? [
-            {
-              kind: "task",
-              text: "Remember the last open file and restore it when the editor starts.",
-            },
-          ]
-        : undefined,
-  );
+  const startsFresh = action === "prepare" || (action !== "another" && !draft.keepPriorContext);
+  const preview =
+    action === "prepare"
+      ? assembleSuggestionCleanupMessage(EXAMPLE_TASK, draft.prepare)
+      : assembleSuggestionMessage(
+          draft[action],
+          isDiscovery && withDirection ? "Make it easy to reopen a working file." : "",
+          isDiscovery
+            ? EXAMPLES[scenario]?.context
+            : action === "start"
+              ? [{ kind: "task", text: EXAMPLE_TASK }]
+              : undefined,
+        );
 
   const update = (text: string) => {
     setEdits((current) => ({ ...current, [action]: text }));
@@ -187,6 +189,11 @@ export function SettingsPromptsSection({
                 : "settings.prompts.previewDescription",
             )}
           </p>
+          {action === "prepare" && (
+            <p className="settings-row__description">
+              {t("settings.prompts.example.recommendation")}
+            </p>
+          )}
           {action === "start" && (
             <p className="settings-row__description">{t("settings.prompts.example.task")}</p>
           )}
