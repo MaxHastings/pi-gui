@@ -558,7 +558,9 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     await expect(line).toBeInViewport();
     await page.screenshot({ path: info.outputPath("suggestion-question.png") });
     await page.keyboard.press("1");
-    await expect(workflow.getByRole("alert")).toContainText("Couldn’t get the next step");
+    await expect(workflow.getByRole("alert")).toContainText(
+      "The model returned a plan the app couldn’t read",
+    );
     await workflow.getByRole("button", { name: "Retry" }).click();
     await expect(workflow.getByRole("heading", { name: secondQuestion })).toBeFocused();
     await expect(workflow.getByRole("heading", { name: firstQuestion })).toHaveCount(0);

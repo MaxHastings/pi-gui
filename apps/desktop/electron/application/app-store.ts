@@ -1199,8 +1199,9 @@ export class DesktopAppStore {
     };
     const generate = async (signal: AbortSignal): Promise<CodeSuggestionPlanResult> => {
       if (signal.aborted) return unavailable;
+      let response: string | null;
       try {
-        const response = await this.driver.generateCodeSuggestion(
+        response = await this.driver.generateCodeSuggestion(
           workspace,
           payload,
           model,
@@ -1211,29 +1212,34 @@ export class DesktopAppStore {
               ? `${SUGGESTION_PLANNING_PROMPT} Help confirm the selected symptom before committing to a fix. If evidence is missing, offer a short question or a diagnostic first step.`
               : SUGGESTION_PLANNING_PROMPT,
         );
-        if (signal.aborted) return unavailable;
-        if (response === null)
-          return { state: "unavailable", message: "The selected model is unavailable." };
-        const plan = parseSuggestionPlan(response, request.choices);
-        if (plan.state !== "ready" || request.suggestion.availability !== "parallel") return plan;
-        if (!("files" in context) || !context.checkoutHead || !context.workRevision) {
-          return {
-            state: "blocked",
-            prerequisite: "A committed project checkout is needed to run separately.",
-          };
-        }
-        return {
-          ...plan,
-          parallelBasis: { commit: context.checkoutHead, workRevision: context.workRevision },
-        };
+      } catch {
+        return signal.aborted
+          ? unavailable
+          : { state: "unavailable", message: "The model request failed. Try again." };
+      }
+      if (signal.aborted) return unavailable;
+      if (response === null)
+        return { state: "unavailable", message: "The selected model is unavailable." };
+      let plan: ReturnType<typeof parseSuggestionPlan>;
+      try {
+        plan = parseSuggestionPlan(response, request.choices);
       } catch {
         return {
           state: "unavailable",
-          message: signal.aborted
-            ? "The next step timed out. Try again."
-            : "Couldn’t get the next step. Try again.",
+          message: "The model returned a plan the app couldn’t read.",
         };
       }
+      if (plan.state !== "ready" || request.suggestion.availability !== "parallel") return plan;
+      if (!("files" in context) || !context.checkoutHead || !context.workRevision) {
+        return {
+          state: "blocked",
+          prerequisite: "A committed project checkout is needed to run separately.",
+        };
+      }
+      return {
+        ...plan,
+        parallelBasis: { commit: context.checkoutHead, workRevision: context.workRevision },
+      };
     };
     if (prefetch)
       return (await this.questionPrefetch.warm(prefetchKey, signal, generate)) ?? unavailable;
