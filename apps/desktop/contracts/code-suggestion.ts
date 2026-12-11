@@ -32,7 +32,7 @@ export type DiscoveryIntent = Exclude<WorkflowIntent, "create-task">;
 
 export interface ProjectTaskSource {
   /** Plain text shown in task review. Carries no path or checkout authority. */
-  readonly quote?: { readonly kind: "selection" | "fix"; readonly text: string };
+  readonly quote?: { readonly kind: "selection" | "fix" | "discovery"; readonly text: string };
   readonly location?: SuggestionLocation;
   readonly passage?: MessageSuggestionSource;
 }

@@ -5,7 +5,11 @@ import type {
   ProjectSuggestionSource,
 } from "../../../contracts/code-suggestion";
 import type { PiDesktopApi } from "../../../contracts/ipc";
-import { latestSuggestionTurn, type SuggestionAction } from "../../../contracts/suggestion-turn";
+import {
+  discoveryReference,
+  latestSuggestionTurn,
+  type SuggestionAction,
+} from "../../../contracts/suggestion-turn";
 import type { TimelineTranscriptItem } from "../../../contracts/timeline-types";
 import { TaskDraftDialog } from "./task-draft-dialog";
 
@@ -98,7 +102,13 @@ export function useSuggestionActions(
   return {
     act,
     review: (initialText: string) => {
-      if (target) setTaskDraft({ ...target, initialText });
+      if (!target) return;
+      const text = discoveryReference(transcript);
+      setTaskDraft({
+        ...target,
+        initialText,
+        source: text ? { quote: { kind: "discovery", text } } : undefined,
+      });
     },
     open,
     suggestion,

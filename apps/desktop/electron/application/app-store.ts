@@ -1098,12 +1098,17 @@ export class DesktopAppStore {
       modelId = settings?.defaultModelId;
     }
     if (!provider || !modelId) throw new Error("Choose a model to refine the task.");
-    const direction = await this.getSuggestionProjectGoal(input.workspaceId, input.workspaceId);
+    // Discovery already captured the direction. A later edit must not change
+    // the scope of an earlier recommendation while it is being prepared.
+    const direction =
+      input.source?.quote?.kind === "discovery"
+        ? ""
+        : (await this.getSuggestionProjectGoal(input.workspaceId, input.workspaceId)).text;
     const signal = AbortSignal.timeout(45_000);
     const refined = (
       await this.driver.runtimeSupervisor.completeText(workspace, {
         text: input.text,
-        systemPrompt: taskInstruction(this.state.suggestionPrompts.prepare, direction.text),
+        systemPrompt: taskInstruction(this.state.suggestionPrompts.prepare, direction),
         model: { provider, modelId },
         reference: reference && reference !== input.text ? wrapTaskReference(reference) : undefined,
         signal,

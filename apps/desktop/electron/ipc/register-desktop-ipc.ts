@@ -1393,7 +1393,7 @@ function expectTaskSource(raw: unknown): ProjectTaskSource {
       throw new Error("Choose one task reference.");
     }
     const quote = expectRecord(input.quote, "task context");
-    if (quote.kind !== "selection" && quote.kind !== "fix")
+    if (quote.kind !== "selection" && quote.kind !== "fix" && quote.kind !== "discovery")
       throw new Error("Unknown task context.");
     return { quote: { kind: quote.kind, text: expectTaskDraftText(quote.text) } };
   }

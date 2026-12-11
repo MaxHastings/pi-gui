@@ -1,5 +1,5 @@
 import type { SessionSnapshot, SessionTranscriptMessage } from "@pi-gui/session-driver";
-import { CREATED_TASK_TAG } from "./code-suggestion";
+import { CREATED_TASK_TAG, MAX_TASK_DRAFT_LENGTH } from "./code-suggestion";
 import type {
   DiscoveryIntent,
   ProjectSuggestionSource,
@@ -96,6 +96,30 @@ export function latestSuggestionTurn(
         (!sawPreparation && outcome !== undefined && outcome !== "completed") ||
         !isCompleteReply(reply),
     };
+  }
+}
+
+/** Follow consecutive alternatives back to their scoped Build or Maintain request.
+ * Never borrow context across a separate conversation or a fresh start. */
+export function discoveryReference(transcript: readonly SuggestionTranscriptItem[]) {
+  for (let i = transcript.length - 1; i >= 0; i--) {
+    const item = transcript[i];
+    if (separatesSuggestionContext(item)) return;
+    if (item?.kind !== "message" || item.role !== "user") continue;
+    if (item.messageTag === SUGGESTION_MESSAGE_TAGS.another) continue;
+    if (
+      item.messageTag !== SUGGESTION_MESSAGE_TAGS["next-step"] &&
+      item.messageTag !== SUGGESTION_MESSAGE_TAGS.maintain
+    )
+      return;
+    const request = item.text.endsWith("\n\n" + TOOL_CALL_GUIDANCE)
+      ? item.text.slice(0, -TOOL_CALL_GUIDANCE.length - 2)
+      : item.text;
+    const text = "Original discovery request (context only)\n" + request;
+    // Retain the selection at the end of unusually long custom prompts.
+    if (text.length <= MAX_TASK_DRAFT_LENGTH) return text;
+    const prefix = text.slice(0, 4000) + "\n… [excerpt omitted] …\n";
+    return prefix + text.slice(prefix.length - MAX_TASK_DRAFT_LENGTH);
   }
 }
 

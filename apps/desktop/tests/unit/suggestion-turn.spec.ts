@@ -1,6 +1,8 @@
 import type { SessionTranscriptMessage } from "@pi-gui/session-driver";
 import { expect, test } from "@playwright/test";
 import {
+  discoveryReference,
+  retrySuggestionPrompt,
   isUntitledDiscovery,
   latestSuggestionTurn,
   SUGGESTION_MESSAGE_TAGS,
@@ -48,4 +50,30 @@ test("only name discovery threads on their first task", () => {
   expect(isUntitledDiscovery("Build", [build, { ...build, messageTag: "pi-gui.task.start" }])).toBe(
     false,
   );
+});
+
+test("task scope follows alternatives and strips tool recovery instructions", () => {
+  const root = {
+    ...message(
+      "user",
+      "Project direction: Keep data local.\n\nCode excerpt in app.ts:4:\n    const data = [];",
+    ),
+    messageTag: SUGGESTION_MESSAGE_TAGS.maintain,
+  };
+  const malformed = message("assistant", "<tool_call>");
+  const retry = { ...root, text: retrySuggestionPrompt(latestSuggestionTurn([root, malformed])!) };
+  const follow = {
+    ...message("user", "Another idea"),
+    messageTag: SUGGESTION_MESSAGE_TAGS.another,
+  };
+  const divider = { kind: "contextBoundary" } as const;
+  expect(discoveryReference([divider, retry, follow, follow])).toBe(
+    "Original discovery request (context only)\n" + root.text,
+  );
+  expect(discoveryReference([root, divider, follow])).toBeUndefined();
+  expect(discoveryReference([root, message("user", "Unrelated"), follow])).toBeUndefined();
+  const long = discoveryReference([{ ...root, text: "x".repeat(17000) + root.text }])!;
+  expect(long.length).toBeLessThanOrEqual(16000);
+  expect(long).toContain("excerpt omitted");
+  expect(long.endsWith(root.text)).toBe(true);
 });
