@@ -20,7 +20,7 @@ test("shows real Build and Maintain conversation turns and inline actions", asyn
   const workspace = await makeGitWorkspace("inline-suggestion-live");
   await writeFile(
     join(workspace, "AGENTS.md"),
-    "# Product direction\n\nMake a local note-taking app.\n",
+    "# Product direction\n\nMake a local note-taking app. Read app.ts before proposing a recommendation.\n",
   );
   await writeFile(
     join(workspace, "app.ts"),
@@ -109,7 +109,7 @@ test("shows real Build and Maintain conversation turns and inline actions", asyn
     await measure(
       "another",
       choices.getByRole("button", { name: "Give me another" }),
-      /Give me another recommendation/,
+      /suggest another direction/,
     );
     await expect(draft).toHaveValue("Keep this draft.");
     expect(await readFile(file, "utf8")).toBe(before);
@@ -119,7 +119,7 @@ test("shows real Build and Maintain conversation turns and inline actions", asyn
     await measure(
       "maintain",
       page.getByRole("button", { name: "Maintain", exact: true }),
-      /one concrete thing worth fixing/,
+      /areas of friction/,
     );
     await expect(choices.getByRole("button", { name: "Try this", exact: true })).toBeVisible();
     await expect(
@@ -136,7 +136,7 @@ test("shows real Build and Maintain conversation turns and inline actions", asyn
     await waitForTimelineLayout(page);
     const startingAt = performance.now();
     await choices.getByRole("button", { name: "Try this", exact: true }).click();
-    await expect(users.last()).toContainText("Try the recommendation in your last reply.");
+    await expect(users.last()).toContainText("Start by checking that it still makes sense.");
     metrics.startPrompt = Math.round(performance.now() - startingAt);
     await writeFile(testInfo.outputPath("latency-ms.json"), JSON.stringify(metrics, null, 2));
     await expect(page.getByTestId("turn-changes").last()).toBeVisible({ timeout: 75_000 });

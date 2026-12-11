@@ -1,51 +1,49 @@
-import type { SessionTranscriptMessage } from "@pi-gui/session-driver";
-import type { ProjectSuggestionSource, WorkflowIntent } from "./code-suggestion";
+import type { SessionSnapshot, SessionTranscriptMessage } from "@pi-gui/session-driver";
+import type { ProjectSuggestionSource } from "./code-suggestion";
+import type { SuggestionPromptAction } from "./suggestion-prompts";
 
 export type SuggestionAction =
   | { readonly action: "discover"; readonly source: ProjectSuggestionSource }
   | { readonly action: "another" | "start"; readonly messageId: string };
 
-const requests: Record<WorkflowIntent, string> = {
-  "next-step": "What’s one useful capability to add next?",
-  maintain: "What’s one concrete thing worth fixing, and what did you observe?",
-};
-
-const replyFromContext = "Inspect the relevant files with read-only tools, then reply briefly.";
-
-export function suggestionPrompt(intent: WorkflowIntent, context: readonly string[]) {
-  return [requests[intent], replyFromContext, ...context].join("\n\n");
-}
-
-const anotherRequest =
-  "Give me another recommendation for the same scope using the context we already have.";
-export const anotherSuggestionPrompt = `${anotherRequest}\n\nUse read-only tools if you need more evidence.`;
-
-export const trySuggestionPrompt =
-  "Try the recommendation in your last reply. Check that it still applies before editing. If there’s no concrete recommendation yet, tell me what you need.";
+export const SUGGESTION_MESSAGE_TAGS = {
+  "next-step": "pi-gui.suggestion.build",
+  maintain: "pi-gui.suggestion.maintain",
+  another: "pi-gui.suggestion.another",
+  start: "pi-gui.suggestion.try",
+} as const satisfies Record<SuggestionPromptAction, string>;
 
 type SuggestionTranscriptItem =
   | SessionTranscriptMessage
   | { readonly kind: "tool" | "summary" | "activity" | "card" | "custom" | "pin" };
 
-export function latestSuggestionTurn(transcript: readonly SuggestionTranscriptItem[]) {
+export function latestSuggestionTurn(
+  transcript: readonly SuggestionTranscriptItem[],
+  outcome?: SessionSnapshot["lastRunOutcome"],
+) {
   let reply: SessionTranscriptMessage | undefined;
   for (let index = transcript.length - 1; index >= 0; index--) {
     const item = transcript[index];
     if (!item || item.kind !== "message") continue;
     if (item.role === "assistant" && item.text.trim()) reply ??= item;
     if (item.role !== "user") continue;
-    const request = item.text.split("\n", 1)[0];
+    const tag = item.messageTag;
     if (
-      request !== requests["next-step"] &&
-      request !== requests.maintain &&
-      request !== anotherRequest
-    )
+      tag !== SUGGESTION_MESSAGE_TAGS["next-step"] &&
+      tag !== SUGGESTION_MESSAGE_TAGS.maintain &&
+      tag !== SUGGESTION_MESSAGE_TAGS.another
+    ) {
       return;
+    }
     return {
       prompt: item,
+      tag,
       reply,
       retry:
-        !reply || reply.incomplete === true || reply.text.trimStart().startsWith("<tool_call>"),
+        (outcome !== undefined && outcome !== "completed") ||
+        !reply ||
+        reply.incomplete === true ||
+        reply.text.trimStart().startsWith("<tool_call>"),
     };
   }
 }

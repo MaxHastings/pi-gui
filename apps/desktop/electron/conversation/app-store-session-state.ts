@@ -53,7 +53,10 @@ export function updateSessionRecord(
   session: SessionRecord,
   options: {
     readonly snapshot?: Partial<
-      Pick<SessionSnapshot, "title" | "updatedAt" | "archivedAt" | "preview" | "status" | "config">
+      Pick<
+        SessionSnapshot,
+        "title" | "updatedAt" | "archivedAt" | "preview" | "status" | "config" | "lastRunOutcome"
+      >
     >;
     readonly status?: SessionRecord["status"];
     readonly transcript: readonly TranscriptMessage[];
@@ -86,6 +89,7 @@ export function updateSessionRecord(
       options.transcript,
     ),
     config: options.snapshot?.config ?? session.config,
+    lastRunOutcome: options.snapshot ? options.snapshot.lastRunOutcome : session.lastRunOutcome,
   };
 }
 

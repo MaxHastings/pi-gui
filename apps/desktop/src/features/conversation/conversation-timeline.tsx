@@ -1,3 +1,4 @@
+import type { SessionSnapshot } from "@pi-gui/session-driver";
 import type { ProjectSuggestionSource } from "../../../contracts/code-suggestion";
 import { latestSuggestionTurn, type SuggestionAction } from "../../../contracts/suggestion-turn";
 import { MessageSuggestionActionContext } from "./message-suggestion-action";
@@ -43,6 +44,7 @@ interface ConversationTimelineProps {
   readonly transcript: readonly TimelineTranscriptItem[];
   /** A run with nothing in the transcript yet still shows its Working line, not the empty state. */
   readonly running: boolean;
+  readonly lastRunOutcome?: SessionSnapshot["lastRunOutcome"];
   readonly onSuggestionAction?: (action: SuggestionAction) => void;
   readonly suggestionError?: string;
   readonly onSuggest?: (source: ProjectSuggestionSource) => void;
@@ -66,6 +68,7 @@ const NO_MARKERS: readonly AnnotationMarker[] = [];
 export function ConversationTimeline({
   transcript,
   running,
+  lastRunOutcome,
   onSuggest,
   onSuggestionAction,
   suggestionError,
@@ -125,8 +128,9 @@ export function ConversationTimeline({
     });
   }, [transcript]);
   const suggestion = useMemo(
-    () => (running || !onSuggestionAction ? undefined : latestSuggestionTurn(transcript)),
-    [onSuggestionAction, running, transcript],
+    () =>
+      running || !onSuggestionAction ? undefined : latestSuggestionTurn(transcript, lastRunOutcome),
+    [lastRunOutcome, onSuggestionAction, running, transcript],
   );
   const suggestionMessage = suggestion?.reply ?? suggestion?.prompt;
   const renderedMessageIndexById = useMemo(() => {

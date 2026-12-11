@@ -10,6 +10,7 @@ import type {
   SessionConfig,
   SessionQueuedMessage,
   SessionRef,
+  SessionTranscriptMessage,
 } from "@pi-gui/session-driver";
 import type {
   ComposerAttachment,
@@ -316,7 +317,10 @@ export function toSessionRef(target: WorkspaceSessionTarget): SessionRef {
   };
 }
 
-export function makeTranscriptMessage(role: "user" | "assistant", text: string): TranscriptMessage {
+export function makeTranscriptMessage(
+  role: "user" | "assistant",
+  text: string,
+): SessionTranscriptMessage {
   return {
     kind: "message",
     id: randomUUID(),
@@ -330,7 +334,7 @@ export function makeTranscriptMessageWithAttachments(
   role: "user" | "assistant",
   text: string,
   attachments: NonNullable<Extract<TranscriptMessage, { kind: "message" }>["attachments"]>,
-): TranscriptMessage {
+): SessionTranscriptMessage {
   return {
     ...makeTranscriptMessage(role, text),
     ...(attachments?.length

@@ -444,6 +444,8 @@ contextBridge.exposeInMainWorld("piApp", {
       sessionId,
       response,
     ) as Promise<DesktopAppState>,
+  setSuggestionPrompts: (prompts) =>
+    ipcRenderer.invoke(desktopIpc.setSuggestionPrompts, prompts) as Promise<DesktopAppState>,
   setNotificationPreferences: (preferences: Partial<NotificationPreferences>) =>
     ipcRenderer.invoke(
       desktopIpc.setNotificationPreferences,

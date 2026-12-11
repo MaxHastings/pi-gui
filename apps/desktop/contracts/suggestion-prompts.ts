@@ -1,0 +1,72 @@
+export const DEFAULT_SUGGESTION_PROMPTS = {
+  "next-step":
+    "Given the current project direction and recent work, find one useful capability to add next.",
+  maintain:
+    "Given the current project direction and recent work, look for areas of friction we should focus on reducing so that building towards the direction is smoother.",
+  another: "Given the same context, suggest another direction we could take.",
+  start: "Let's work on this. Start by checking that it still makes sense.",
+};
+
+export type SuggestionPromptAction = keyof typeof DEFAULT_SUGGESTION_PROMPTS;
+export type SuggestionPrompts = Readonly<Record<SuggestionPromptAction, string>>;
+export const SUGGESTION_PROMPT_ACTIONS = ["next-step", "maintain", "another", "start"] as const;
+
+export function parseSuggestionPrompts(value: unknown): SuggestionPrompts {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("Expected four suggestion prompts.");
+  }
+  const record = value as Record<string, unknown>;
+  if (Object.keys(record).length !== SUGGESTION_PROMPT_ACTIONS.length) {
+    throw new Error("Expected four suggestion prompts.");
+  }
+  const read = (key: SuggestionPromptAction) => {
+    const text = record[key];
+    if (!Object.hasOwn(record, key) || typeof text !== "string" || !text.trim()) {
+      throw new Error("All four prompts must contain text.");
+    }
+    return text.trim();
+  };
+  return {
+    "next-step": read("next-step"),
+    maintain: read("maintain"),
+    another: read("another"),
+    start: read("start"),
+  };
+}
+
+export type SuggestionContext =
+  | { readonly kind: "file" | "directory"; readonly path: string }
+  | {
+      readonly kind: "code";
+      readonly path: string;
+      readonly startLine: number;
+      readonly text: string;
+    }
+  | { readonly kind: "message"; readonly passage: string };
+
+export function assembleSuggestionMessage(
+  prompt: string,
+  direction = "",
+  context: readonly SuggestionContext[] = [],
+): string {
+  return [
+    prompt.trim(),
+    ...(direction ? [`Project direction: ${direction}`] : []),
+    ...context.map((selected) => {
+      switch (selected.kind) {
+        case "file":
+        case "directory":
+          return `Focus on this ${selected.kind}: ${selected.path}`;
+        case "code": {
+          const indented = selected.text
+            .split("\n")
+            .map((line) => `    ${line}`)
+            .join("\n");
+          return `Code excerpt in ${selected.path}:${selected.startLine}:\n\n${indented}`;
+        }
+        case "message":
+          return `Selected message passage:\n\n${selected.passage}`;
+      }
+    }),
+  ].join("\n\n");
+}

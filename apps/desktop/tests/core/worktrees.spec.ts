@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdir, realpath, rm, stat } from "node:fs/promises";
+import { mkdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { promisify } from "node:util";
 import { expect, test } from "@playwright/test";
@@ -13,6 +13,8 @@ import {
   launchDesktop,
   makeGitWorkspace,
   makeUserDataDir,
+  openNewThreadSurface,
+  selectSession,
   waitForWorkspaceByPath,
 } from "../helpers/electron-app";
 
@@ -55,15 +57,19 @@ test("creates and selects a worktree-backed workspace from the desktop UI", asyn
   test.setTimeout(90_000);
   const userDataDir = await makeUserDataDir();
   const workspacePath = await makeGitWorkspace("worktree-live-workspace");
-  const harness = await launchDesktop(userDataDir, {
-    initialWorkspaces: [workspacePath],
-    testMode: "background",
-  });
+  const agentsPath = join(workspacePath, "AGENTS.md");
+  const oldDirection = "## Product direction\n\nOld project instructions.\n";
+  await writeFile(agentsPath, oldDirection);
+  const launch = () =>
+    launchDesktop(userDataDir, {
+      initialWorkspaces: [workspacePath],
+      testMode: "background",
+    });
+  let harness = await launch();
 
   try {
     const window = await harness.firstWindow();
     const rootWorkspace = await waitForWorkspaceByPath(window, workspacePath);
-
     await window
       .getByRole("button", { name: `Workspace actions for ${rootWorkspace.name}` })
       .click();
@@ -98,13 +104,44 @@ test("creates and selects a worktree-backed workspace from the desktop UI", asyn
     await expect(window.locator(".empty-panel")).toContainText("Create a thread for this folder");
     await expect(window.locator(".empty-panel")).not.toContainText("/Users/");
 
-    await window
-      .getByRole("complementary")
-      .getByRole("button", { name: "New thread", exact: true })
-      .click();
-    await expect(window.getByLabel("Project direction", { exact: true })).toBeVisible();
+    await openNewThreadSurface(window);
+    const direction = window.getByLabel("Project direction", { exact: true });
+    await expect(direction).toBeEnabled();
+    await expect(direction).toHaveValue("");
+    await direction.fill("Restore the last file when the editor reopens.");
+    const saveDirection = window.getByRole("button", { name: "Save direction" });
+    await saveDirection.click();
+    await expect(saveDirection).toBeDisabled();
+
     await expect(window.getByRole("button", { name: "Local", exact: true })).toBeVisible();
     await expect(window.getByRole("button", { name: "Worktree", exact: true })).toBeVisible();
+
+    // Seed a thread in the existing permanent worktree so its direction editor is available.
+    await createNamedThread(window, "Worktree direction", {
+      workspaceName: worktreeWorkspace.name,
+    });
+    await window.getByRole("button", { name: "Edit project direction" }).click();
+    const dialog = window.getByRole("dialog", { name: "Project direction" });
+    const worktreeDirection = dialog.getByRole("textbox", { name: "Project direction" });
+    await expect(worktreeDirection).toBeEnabled();
+    await expect(worktreeDirection).toHaveValue("Restore the last file when the editor reopens.");
+    await worktreeDirection.fill("Remember recent files across restarts.");
+    await dialog.getByRole("button", { name: "Save goal" }).click();
+    await expect(dialog).toHaveCount(0);
+
+    await harness.close();
+    harness = await launch();
+    const reopened = await harness.firstWindow();
+    await selectSession(reopened, "Worktree direction");
+    await expect(reopened.getByRole("button", { name: "Edit project direction" })).toContainText(
+      "Remember recent files across restarts.",
+    );
+    await openNewThreadSurface(reopened);
+    await expect(reopened.getByLabel("Workspace", { exact: true })).toHaveValue(rootWorkspace.id);
+    await expect(reopened.getByLabel("Project direction", { exact: true })).toHaveValue(
+      "Remember recent files across restarts.",
+    );
+    expect(await readFile(agentsPath, "utf8")).toBe(oldDirection);
   } finally {
     await harness.close();
   }

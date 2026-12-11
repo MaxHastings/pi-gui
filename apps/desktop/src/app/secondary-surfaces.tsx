@@ -454,6 +454,10 @@ export function SecondarySurfaces({
               : undefined
           }
           section={settingsSection}
+          suggestionPrompts={snapshot.suggestionPrompts}
+          onSaveSuggestionPrompts={async (prompts) => {
+            await updateSnapshot(setSnapshot, () => api.setSuggestionPrompts(prompts));
+          }}
           notificationPreferences={snapshot.notificationPreferences}
           notificationPermissionStatus={notificationPermissionStatus}
           notificationPermissionPending={notificationPermissionPending}

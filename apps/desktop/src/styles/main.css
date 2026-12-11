@@ -2746,6 +2746,46 @@
   font-size: 12.5px;
 }
 
+.settings-prompts__panel {
+  display: grid;
+  gap: 14px;
+  padding: 16px;
+}
+
+.settings-prompts__editor {
+  width: 100%;
+  resize: vertical;
+  font-weight: 400;
+}
+
+.settings-prompts__buttons,
+.settings-prompts__checkbox {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.settings-prompts__checkbox {
+  color: var(--muted-soft);
+  font-size: 13px;
+}
+
+.settings-prompts__preview {
+  min-height: 3em;
+  max-height: 24em;
+  overflow: auto;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--text-strong);
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .custom-endpoint-model-list__item {
   display: flex;
   flex: 1;

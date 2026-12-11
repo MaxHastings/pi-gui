@@ -1,13 +1,10 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { expect, test } from "@playwright/test";
-import {
-  anotherSuggestionPrompt,
-  suggestionPrompt,
-  trySuggestionPrompt,
-} from "../../contracts/suggestion-turn";
+import { expect, test, type Page } from "@playwright/test";
+import { DEFAULT_SUGGESTION_PROMPTS } from "../../contracts/suggestion-prompts";
 import {
   createNamedThread,
+  desktopShortcut,
   getSelectedTranscript,
   launchDesktop,
   makeGitWorkspace,
@@ -26,6 +23,22 @@ import {
 const direction = "Make it easy to reopen a working file.";
 const response = "Restore the last file by remembering its path on shutdown.";
 const another = "Add a recent files list. Show the most recent paths after reopening.";
+const buildPrompt = "Find a small feature for the file picker.\nUse recent work for context.";
+const maintainPrompt = "Find friction in the way the editor opens files.";
+const anotherSuggestionPrompt = "Offer one different idea for the editor.";
+const trySuggestionPrompt = "Implement that idea if it still fits.";
+
+async function openPrompts(page: Page) {
+  await page.keyboard.press(desktopShortcut(","));
+  await page
+    .getByRole("navigation", { name: "Settings sections" })
+    .getByRole("button", { name: "Prompts", exact: true })
+    .click();
+}
+
+async function closeSettings(page: Page) {
+  await page.getByRole("button", { name: "Back to app" }).click();
+}
 
 function deferred() {
   let open!: () => void;
@@ -51,7 +64,7 @@ async function setup(
   await seedScriptedProvider(agentDir, server.baseUrl);
   const launch = () =>
     launchDesktop(profile, { agentDir, initialWorkspaces: [workspace], testMode: "background" });
-  return { server, launch, file };
+  return { server, launch, file, profile };
 }
 
 const requestText = (request: ScriptedChatRequest) =>
@@ -59,7 +72,7 @@ const requestText = (request: ScriptedChatRequest) =>
 
 test("Build and Maintain use visible, read-only conversation turns and send inline follow-ups", async ({}, testInfo) => {
   const finishBuild = deferred();
-  const { server, launch, file } = await setup((request) => {
+  const { server, launch, file, profile } = await setup((request) => {
     const input = requestText(request);
     if (input === trySuggestionPrompt) {
       if (request.messages.at(-1)?.role !== "tool") {
@@ -78,25 +91,80 @@ test("Build and Maintain use visible, read-only conversation turns and send inli
       }
       return { text: another };
     }
-    if (input.startsWith("What’s one concrete thing")) {
+    if (input.startsWith(maintainPrompt)) {
       if (last?.role !== "tool") return { tool: "read", args: { path: "../outside.txt" } };
       return { text: "I need more evidence. Which part of the editor is failing?" };
     }
     if (last?.role !== "tool") return { tool: "read", args: { path: "feature.ts" } };
     return { text: response, finishAfter: finishBuild.promise };
   });
-  const app = await launch();
+  let app = await launch();
   try {
-    const page = await app.firstWindow();
+    let page = await app.firstWindow();
+    await openPrompts(page);
+    const action = () => page.getByLabel("Action", { exact: true });
+    const preview = () => page.getByTestId("suggestion-message-preview");
+    const save = () => page.getByRole("button", { name: "Save prompts" });
+    const editor = () => page.getByRole("textbox", { name: / prompt$/ });
+    await expect(editor()).toHaveValue(DEFAULT_SUGGESTION_PROMPTS["next-step"]);
+    await editor().fill("  ");
+    await expect(save()).toBeDisabled();
+    await expect(page.getByRole("alert")).toHaveText("Enter a prompt for Build before saving.");
+    await page.getByRole("button", { name: "Reset to default" }).click();
+    await expect(editor()).toHaveValue(DEFAULT_SUGGESTION_PROMPTS["next-step"]);
+
+    for (const [label, prompt] of [
+      ["Build", buildPrompt],
+      ["Maintain", maintainPrompt],
+      ["Give me another", anotherSuggestionPrompt],
+      ["Try this", trySuggestionPrompt],
+    ] as const) {
+      await action().selectOption({ label });
+      const key = (await action().inputValue()) as keyof typeof DEFAULT_SUGGESTION_PROMPTS;
+      await editor().fill(prompt);
+      await page.getByRole("button", { name: "Reset to default" }).click();
+      await expect(editor()).toHaveValue(DEFAULT_SUGGESTION_PROMPTS[key]);
+      await editor().fill(prompt);
+      expect(await preview().textContent()).toBe(prompt);
+    }
+    await action().selectOption({ label: "Build" });
+    await page.getByLabel("Include an example project direction").check();
+    const buildMessage = `${buildPrompt}\n\nProject direction: ${direction}`;
+    for (const [label, context] of [
+      ["A file", "Focus on this file: src/recent-files.ts"],
+      ["A folder", "Focus on this directory: src/editor"],
+      [
+        "A code excerpt",
+        "Code excerpt in src/recent-files.ts:12:\n\n    const recentFiles: string[] = [];",
+      ],
+      [
+        "A conversation passage",
+        "Selected message passage:\n\nThe editor forgets its last file when it closes.",
+      ],
+    ] as const) {
+      await page.getByLabel("Example selected context").selectOption({ label });
+      expect(await preview().textContent()).toBe(`${buildMessage}\n\n${context}`);
+    }
+    await page.screenshot({ path: testInfo.outputPath("prompt-preview.png") });
+    await page
+      .getByLabel("Example selected context")
+      .selectOption({ label: "No selected context" });
+    expect(await preview().textContent()).toBe(buildMessage);
+    const promptsPath = join(profile, "suggestion-prompts.json");
+    await expect(readFile(promptsPath, "utf8")).rejects.toMatchObject({ code: "ENOENT" });
+    await save().click();
+    await expect(save()).toBeDisabled();
+    const savedBeforeEdits = await readFile(promptsPath, "utf8");
+    await closeSettings(page);
     await openNewThreadSurface(page);
-    const directionInput = page.getByLabel("Project direction", { exact: true });
+    let directionInput = page.getByLabel("Project direction", { exact: true });
     await directionInput.fill(direction);
     await expect(page.getByTestId("new-thread-composer")).toHaveCount(0);
     const startedAt = performance.now();
     await page.getByRole("button", { name: "Build", exact: true }).click();
-    const user = page.locator(".timeline-item--user");
-    const assistant = page.locator(".timeline-item--assistant");
-    await expect(user.first()).toContainText("What’s one useful capability to add next?");
+    let user = page.locator(".timeline-item--user");
+    let assistant = page.locator(".timeline-item--assistant");
+    await expect(user.first()).toContainText("Find a small feature for the file picker.");
     const promptMs = Math.round(performance.now() - startedAt);
     await expect(assistant.getByText("Restore the last file", { exact: false })).toBeVisible();
     await expect(page.getByRole("button", { name: "Stop run" })).toBeVisible();
@@ -107,21 +175,47 @@ test("Build and Maintain use visible, read-only conversation turns and send inli
     expect(server.requests[0]?.toolNames).not.toContain("write");
     await expect(page.locator(".timeline-tool").filter({ hasText: "feature.ts" })).toBeVisible();
     const exactPrompt = requestText(server.requests[0]!);
-    expect(
-      exactPrompt.startsWith(suggestionPrompt("next-step", [`Project direction: ${direction}`])),
-    ).toBe(true);
-    expect(exactPrompt).toBe(suggestionPrompt("next-step", [`Project direction: ${direction}`]));
+    expect(exactPrompt).toBe(buildMessage);
     expect((await getSelectedTranscript(page))?.transcript).toContainEqual(
       expect.objectContaining({ kind: "message", role: "user", text: exactPrompt }),
     );
     finishBuild.open();
-    const chooser = page.getByRole("group", { name: "Suggestion actions" });
+    let chooser = page.getByRole("group", { name: "Suggestion actions" });
     await expect(chooser.getByRole("button", { name: "Try this" })).toBeVisible();
     await writeFile(testInfo.outputPath("latency-ms.json"), JSON.stringify({ promptMs }));
     await page.screenshot({ path: testInfo.outputPath("inline-choices.png") });
 
-    const draft = page.getByTestId("composer");
+    let draft = page.getByTestId("composer");
     await draft.fill("Keep this unsent.");
+    await openPrompts(page);
+    await expect(editor()).toHaveValue(buildPrompt);
+    const changedBuild = "This edited Build prompt is for future suggestions.";
+    await editor().fill(changedBuild);
+    expect(await readFile(promptsPath, "utf8")).toBe(savedBeforeEdits);
+    await save().click();
+    await expect(save()).toBeDisabled();
+    await closeSettings(page);
+    await app.close();
+    app = await launch();
+    page = await app.firstWindow();
+    directionInput = page.getByLabel("Project direction", { exact: true });
+    user = page.locator(".timeline-item--user");
+    assistant = page.locator(".timeline-item--assistant");
+    chooser = page.getByRole("group", { name: "Suggestion actions" });
+    draft = page.getByTestId("composer");
+    await expect(draft).toHaveValue("Keep this unsent.");
+    await expect(chooser.getByRole("button", { name: "Try this" })).toBeVisible();
+    await openPrompts(page);
+    await expect(editor()).toHaveValue(changedBuild);
+    for (const [label, prompt] of [
+      ["Maintain", maintainPrompt],
+      ["Give me another", anotherSuggestionPrompt],
+      ["Try this", trySuggestionPrompt],
+    ] as const) {
+      await action().selectOption({ label });
+      await expect(editor()).toHaveValue(prompt);
+    }
+    await closeSettings(page);
     await waitForTimelineLayout(page);
     await chooser.getByRole("button", { name: "Give me another" }).click();
     await expect(user.last()).toContainText(anotherSuggestionPrompt);
@@ -134,29 +228,29 @@ test("Build and Maintain use visible, read-only conversation turns and send inli
     await chooser.getByRole("button", { name: "Try this" }).click();
     await expect(user.last()).toContainText(trySuggestionPrompt);
     await expect(assistant.getByText("Added the recent files list.")).toBeVisible();
+    const tryRequest = server.requests.find(
+      (request) => requestText(request) === trySuggestionPrompt,
+    );
+    expect(tryRequest?.toolNames).toContain("write");
     expect(
-      server.requests.some(
-        (request) =>
-          requestText(request) === trySuggestionPrompt &&
-          request.toolNames.includes("write") &&
-          request.messages.some(
-            (message) => message.role === "assistant" && message.content === another,
-          ),
-      ),
-    ).toBe(true);
+      tryRequest?.messages.filter(({ role }) => role === "assistant").map(({ content }) => content),
+    ).toEqual(expect.arrayContaining([expect.stringContaining(another)]));
     await expect(draft).toHaveValue("Keep this unsent.");
     expect(await readFile(file, "utf8")).toBe("export const recent = true;\n");
 
     await openNewThreadSurface(page);
     await expect(directionInput).toHaveValue(direction);
     await page.getByRole("button", { name: "Maintain", exact: true }).click();
-    await expect(user.first()).toContainText("What’s one concrete thing worth fixing");
+    await expect(user.first()).toContainText(maintainPrompt);
     await expect(assistant.getByText(/need more evidence/)).toBeVisible();
     await expect(chooser.getByRole("button", { name: "Give me another" })).toBeVisible();
     await expect(chooser.getByRole("button", { name: "Try this" })).toBeVisible();
     expect(await readFile(file, "utf8")).toBe("export const recent = true;\n");
     const maintainRequests = server.requests.filter((request) =>
-      requestText(request).startsWith("What’s one concrete thing"),
+      requestText(request).startsWith(maintainPrompt),
+    );
+    expect(requestText(maintainRequests[0]!)).toBe(
+      `${maintainPrompt}\n\nProject direction: ${direction}`,
     );
     expect(maintainRequests[0]?.toolNames).toContain("read");
     expect(maintainRequests.at(-1)?.messages.at(-1)?.content).toContain(
@@ -170,6 +264,10 @@ test("Build and Maintain use visible, read-only conversation turns and send inli
     expect(anotherRequests[0]?.toolNames).not.toContain("write");
     expect(anotherRequests.at(-1)?.messages.at(-1)?.content).not.toContain("unexpected edit");
   } finally {
+    await writeFile(
+      testInfo.outputPath("provider-requests.json"),
+      JSON.stringify(server.requests, null, 2),
+    );
     finishBuild.open();
     await app.close();
     await server.close();
@@ -179,9 +277,12 @@ test("Build and Maintain use visible, read-only conversation turns and send inli
 test("message-scoped discovery stays with its thread and Stop cancels its real request", async () => {
   const held = deferred();
   let aborted = false;
+  let discoveryRequests = 0;
   const { server, launch } = await setup((request, signal) => {
     const input = requestText(request);
-    if (input.startsWith("What’s one concrete thing")) {
+    if (input.startsWith(DEFAULT_SUGGESTION_PROMPTS.maintain)) {
+      discoveryRequests += 1;
+      if (discoveryRequests > 1) return { text: "Check how the editor persists its path." };
       signal.addEventListener(
         "abort",
         () => {
@@ -215,9 +316,8 @@ test("message-scoped discovery stays with its thread and Stop cancels its real r
     await expect(page.locator(".timeline-item--user").last()).toContainText(
       "Selected message passage:",
     );
-    await expect
-      .poll(() => requestText(server.requests.at(-1)!))
-      .toContain("The editor loses its last path.");
+    const original = `${DEFAULT_SUGGESTION_PROMPTS.maintain}\n\nSelected message passage:\n\nThe editor loses its last path.`;
+    await expect.poll(() => requestText(server.requests.at(-1)!)).toBe(original);
     await selectSession(page, "Another thread");
     await expect(page.getByText("Selected message passage:", { exact: false })).toHaveCount(0);
     await selectSession(page, "Message scope");
@@ -232,12 +332,26 @@ test("message-scoped discovery stays with its thread and Stop cancels its real r
     held.open();
     await expect(page.getByRole("button", { name: "Retry", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Try this", exact: true })).toHaveCount(0);
+    await openPrompts(page);
+    await page.getByLabel("Action", { exact: true }).selectOption({ label: "Maintain" });
+    await page.getByLabel("Maintain prompt").fill(maintainPrompt);
+    const save = page.getByRole("button", { name: "Save prompts" });
+    await save.click();
+    await expect(save).toBeDisabled();
+    await closeSettings(page);
     await app.close();
     app = await launch();
     const reopened = await app.firstWindow();
     await selectSession(reopened, "Message scope");
     await expect(reopened.getByRole("button", { name: "Retry", exact: true })).toBeVisible();
     await expect(reopened.getByRole("button", { name: "Try this", exact: true })).toHaveCount(0);
+    await waitForTimelineLayout(reopened);
+    await reopened.getByRole("button", { name: "Retry", exact: true }).click();
+    await expect(reopened.getByRole("button", { name: "Try this", exact: true })).toBeVisible();
+    const retried = server.requests.at(-1)!;
+    expect(requestText(retried)).toBe(original);
+    expect(retried.toolNames).toContain("read");
+    expect(retried.toolNames).not.toContain("write");
   } finally {
     held.open();
     await app.close();

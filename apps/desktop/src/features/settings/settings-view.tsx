@@ -13,12 +13,14 @@ import type {
   CustomProviderConfig,
   DesktopNotificationPermissionStatus,
 } from "../../../contracts/ipc";
+import type { SuggestionPrompts } from "../../../contracts/suggestion-prompts";
 import { useTranslation } from "../../i18n";
 import { SettingsAppearanceSection } from "./settings-appearance-section";
 import { SettingsGeneralSection } from "./settings-general-section";
 import { type McpSettingsActions, SettingsMcpSection } from "./settings-mcp-section";
 import { SettingsModelsSection } from "./settings-models-section";
 import { SettingsNotificationsSection } from "./settings-notifications-section";
+import { SettingsPromptsSection } from "./settings-prompts-section";
 import { SettingsProvidersSection } from "./settings-providers-section";
 import { type SettingsSection, settingsSectionDefinition } from "./settings-sections";
 import { SettingsShortcutsSection } from "./settings-shortcuts-section";
@@ -33,6 +35,8 @@ interface SettingsViewProps {
   /** Shown beside the page title, such as the workspace a page edits. */
   readonly headerAccessory?: ReactNode;
   readonly onSelectSection: (section: SettingsSection) => void;
+  readonly suggestionPrompts: SuggestionPrompts;
+  readonly onSaveSuggestionPrompts: (prompts: SuggestionPrompts) => Promise<void>;
   readonly notificationPreferences: NotificationPreferences;
   readonly notificationPermissionStatus: DesktopNotificationPermissionStatus;
   readonly notificationPermissionPending: boolean;
@@ -71,6 +75,8 @@ export function SettingsView({
   platform,
   headerAccessory,
   onSelectSection,
+  suggestionPrompts,
+  onSaveSuggestionPrompts,
   notificationPreferences,
   notificationPermissionStatus,
   notificationPermissionPending,
@@ -185,6 +191,10 @@ export function SettingsView({
               onSetScopedModelPatterns={onSetScopedModelPatterns}
               onSetThinkingLevel={onSetThinkingLevel}
             />
+          ) : null}
+
+          {section === "prompts" ? (
+            <SettingsPromptsSection prompts={suggestionPrompts} onSave={onSaveSuggestionPrompts} />
           ) : null}
 
           {section === "mcp" && workspace ? (

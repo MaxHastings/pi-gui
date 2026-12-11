@@ -1,3 +1,8 @@
+import {
+  DEFAULT_SUGGESTION_PROMPTS,
+  parseSuggestionPrompts,
+  type SuggestionPrompts,
+} from "../../contracts/suggestion-prompts";
 import type {
   AppView,
   ExtensionCommandCompatibilityRecord,
@@ -942,3 +947,24 @@ function toPersistedModelSettingsSnapshot(value: unknown): ModelSettingsSnapshot
 }
 const MAX_PERSISTED_ORCHESTRATION_TRANSCRIPT_MESSAGES = 40;
 const MAX_PERSISTED_ORCHESTRATION_EVIDENCE_RECORDS = 80;
+
+export async function readSuggestionPrompts(path: string): Promise<SuggestionPrompts> {
+  const result = await readJsonWithBackup(path);
+  if (result.corrupted && !result.recovered) {
+    throw new Error("Saved prompts could not be read. Restore the prompt settings file.");
+  }
+  return result.value === undefined
+    ? DEFAULT_SUGGESTION_PROMPTS
+    : parseSuggestionPrompts(result.value);
+}
+
+export async function writeSuggestionPrompts(
+  path: string,
+  prompts: SuggestionPrompts,
+): Promise<void> {
+  await writeFileAtomicQueued(
+    path,
+    JSON.stringify(prompts, null, 2) + "\n",
+    parseSuggestionPrompts,
+  );
+}

@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { translate, type MessageKey, type Translate } from "../../i18n";
 import {
   BellIcon,
+  ChatIcon,
   ExtensionIcon,
   KeyboardIcon,
   ModelIcon,
@@ -83,6 +84,15 @@ export const SETTINGS_SECTIONS = [
     keywords: ["default model", "reasoning", "thinking", "enabled models"],
     descriptionKey: "settings.section.models.description",
     needsWorkspace: true,
+  },
+  {
+    id: "prompts",
+    titleKey: "settings.nav.prompts",
+    groupKey: "settings.group.agent",
+    icon: <ChatIcon />,
+    keywords: ["build", "maintain", "give me another", "try this", "suggestions", "preview"],
+    descriptionKey: "settings.section.prompts.description",
+    needsWorkspace: false,
   },
   {
     id: "mcp",

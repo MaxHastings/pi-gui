@@ -191,6 +191,7 @@ export interface ConversationOwner {
       readonly rollbackOptimisticMessageOnError?: boolean;
       readonly preserveComposer?: boolean;
       readonly readOnly?: boolean;
+      readonly messageTag?: string;
     },
   ): Promise<void>;
   deliverBackgroundInstruction(
@@ -808,6 +809,7 @@ async function sendMessageToSession(
     readonly rollbackOptimisticMessageOnError?: boolean;
     readonly preserveComposer?: boolean;
     readonly readOnly?: boolean;
+    readonly messageTag?: string;
   } = {},
 ): Promise<void> {
   const key = sessionKey(sessionRef);
@@ -824,6 +826,7 @@ async function sendMessageToSession(
     sessionRef,
     text,
     toTranscriptAttachments(attachments),
+    options.messageTag,
   );
   store.publishSelectedTranscriptFor(sessionRef);
   clearActiveAssistantMessage(store.conversationState.activeAssistantMessageBySession, sessionRef);
@@ -837,7 +840,7 @@ async function sendMessageToSession(
     .sendUserMessage(
       sessionRef,
       { text, attachments: toSessionAttachments(attachments) },
-      options.readOnly ? { readOnly: true } : undefined,
+      { readOnly: options.readOnly, messageTag: options.messageTag },
     )
     .catch((error: unknown) => {
       if (rollbackOptimisticMessageOnError) {

@@ -1,3 +1,8 @@
+import {
+  assembleSuggestionMessage,
+  parseSuggestionPrompts,
+  type SuggestionContext,
+} from "../../contracts/suggestion-prompts";
 import type { SaveSuggestionProjectGoal } from "../../contracts/code-suggestion";
 import {
   readSuggestionProjectGoal,
@@ -8,10 +13,8 @@ import {
   buildMessageSuggestionContext,
 } from "../platform/files/code-suggestion-context";
 import {
-  anotherSuggestionPrompt,
   latestSuggestionTurn,
-  trySuggestionPrompt,
-  suggestionPrompt,
+  SUGGESTION_MESSAGE_TAGS,
   type SuggestionAction,
 } from "../../contracts/suggestion-turn";
 import { resolveExistingWorkspacePath } from "../platform/files/workspace-paths";
@@ -105,9 +108,11 @@ import { StreamingUiPublisher } from "../conversation/streaming-ui-publisher";
 import type { RefreshStateOptions } from "./refresh-state-options";
 import {
   readPersistedUiState,
+  readSuggestionPrompts,
   type LegacyPersistedUiState,
   type PersistedUiState,
   writePersistedUiState,
+  writeSuggestionPrompts,
 } from "../persistence/app-store-persistence";
 import { AttachmentStore } from "../persistence/attachment-store";
 import {
@@ -275,6 +280,7 @@ export class DesktopAppStore {
   private readonly worktreeRoot: string;
   private readonly isAppWorktreePath: (path: string) => Promise<boolean>;
   private readonly uiStateFilePath: string;
+  private readonly suggestionPromptsPath: string;
   private readonly userDataDir: string;
   private readonly scheduledTasksFilePath: string;
   private scheduledTasksWritable = false;
@@ -340,6 +346,7 @@ export class DesktopAppStore {
       isAppWorktreePath: this.isAppWorktreePath,
     });
     this.uiStateFilePath = join(options.userDataDir, "ui-state.json");
+    this.suggestionPromptsPath = join(options.userDataDir, "suggestion-prompts.json");
     this.scheduledTasksFilePath = join(options.userDataDir, "scheduled-tasks.json");
     this.attachmentStore = new AttachmentStore(options.userDataDir);
     this.initialWorkspacePaths = options.initialWorkspacePaths;
@@ -975,13 +982,14 @@ export class DesktopAppStore {
       const transcript = () =>
         this.sessionState.transcriptCache.get(key) ?? this.driver.getTranscript(target);
       let prompt: string;
+      let messageTag: string;
       if (request.action === "discover") {
         const { location, passage, intent } = request.source;
         const { text: direction } = await this.getSuggestionProjectGoal(
           target.workspaceId,
           target.workspaceId,
         );
-        const context = direction ? [`Project direction: ${direction}`] : [];
+        const context: SuggestionContext[] = [];
         if (location) {
           if (location.workspaceId !== target.workspaceId) {
             throw new Error("Open the file in this thread’s checkout.");
@@ -991,13 +999,9 @@ export class DesktopAppStore {
             const code = await buildCodeSuggestionContext(workspace.path, location);
             if (!code) throw new Error("The selected code changed. Select it again.");
             const { path, startLine, text } = code.anchor;
-            const indented = text
-              .split("\n")
-              .map((line) => `    ${line}`)
-              .join("\n");
-            context.push(`Code excerpt in ${path}:${startLine}:\n\n${indented}`);
+            context.push({ kind: "code", path, startLine, text });
           } else {
-            context.push(`Focus on this ${location.kind}: ${location.path}`);
+            context.push({ kind: location.kind, path: location.path });
           }
         }
         if (passage) {
@@ -1012,13 +1016,19 @@ export class DesktopAppStore {
             buildMessageSuggestionContext(message.text, passage, direction);
           if (!selected)
             throw new Error("This message passage is no longer available. Select it again.");
-          context.push(`Selected message passage:
-
-${selected.passage}`);
+          context.push({ kind: "message", passage: selected.passage });
         }
-        prompt = suggestionPrompt(intent, context);
+        prompt = assembleSuggestionMessage(
+          this.state.suggestionPrompts[intent],
+          direction,
+          context,
+        );
+        messageTag = SUGGESTION_MESSAGE_TAGS[intent];
       } else {
-        const turn = latestSuggestionTurn(await transcript());
+        const turn = latestSuggestionTurn(
+          await transcript(),
+          this.sessionState.lastRunOutcomeBySession.get(key),
+        );
         const anchor = turn?.reply ?? turn?.prompt;
         if (
           !turn ||
@@ -1027,19 +1037,21 @@ ${selected.passage}`);
         ) {
           throw new Error("The conversation has moved on. Ask for a fresh suggestion.");
         }
-        if (request.action === "start") {
-          const outcome = this.sessionState.lastRunOutcomeBySession.get(key);
-          if (turn.retry || (outcome && outcome !== "completed")) {
-            throw new Error("This reply is incomplete. Ask for a fresh recommendation.");
-          }
-          prompt = trySuggestionPrompt;
+        if (request.action === "start" && turn.retry) {
+          throw new Error("This reply is incomplete. Ask for a fresh recommendation.");
+        }
+        if (turn.retry) {
+          prompt = turn.prompt.text;
+          messageTag = turn.tag;
         } else {
-          prompt = turn.retry ? turn.prompt.text : anotherSuggestionPrompt;
+          prompt = assembleSuggestionMessage(this.state.suggestionPrompts[request.action]);
+          messageTag = SUGGESTION_MESSAGE_TAGS[request.action];
         }
       }
       await this.conversationOwner.sendMessageToSession(target, prompt, [], {
         preserveComposer: true,
         readOnly: request.action !== "start",
+        messageTag,
       });
     } finally {
       this.suggestionSends.delete(key);
@@ -1559,6 +1571,18 @@ ${selected.passage}`);
       revision: this.state.revision + 1,
     };
     await this.persistUiState();
+    return this.emit();
+  }
+
+  async setSuggestionPrompts(value: unknown): Promise<DesktopAppState> {
+    const suggestionPrompts = parseSuggestionPrompts(value);
+    await this.initialize();
+    await writeSuggestionPrompts(this.suggestionPromptsPath, suggestionPrompts);
+    this.state = {
+      ...this.state,
+      suggestionPrompts,
+      revision: this.state.revision + 1,
+    };
     return this.emit();
   }
 
@@ -2307,6 +2331,16 @@ ${selected.passage}`);
       return;
     }
     this.persistenceReadiness = "ready";
+
+    try {
+      const suggestionPrompts = await readSuggestionPrompts(this.suggestionPromptsPath);
+      this.state = { ...this.state, suggestionPrompts };
+    } catch (error) {
+      startupDiagnostics.push({
+        scope: "application",
+        message: `Prompt settings could not be loaded: ${error instanceof Error ? error.message : String(error)}`,
+      });
+    }
 
     try {
       const loadedTasks = await readScheduledTasksFile(this.scheduledTasksFilePath);
@@ -4969,6 +5003,7 @@ ${selected.passage}`);
                     snapshot || this.sessionState.sessionConfigBySession.has(key)
                       ? {
                           ...snapshot,
+                          lastRunOutcome: this.sessionState.lastRunOutcomeBySession.get(key),
                           config:
                             this.sessionState.sessionConfigBySession.get(key) ?? snapshot?.config,
                         }

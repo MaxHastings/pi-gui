@@ -176,6 +176,7 @@ type SettingsOwner = Pick<
   | "removeMcpServer"
   | "setMcpServerEnabled"
   | "setCodemodeAlwaysOn"
+  | "setSuggestionPrompts"
   | "setNotificationPreferences"
   | "setIntegratedTerminalShell"
   | "setEnableTransparency"
@@ -677,6 +678,9 @@ export function registerDesktopIpc({
           expectHostUiResponse(rawResponse),
         ),
       ),
+  );
+  ipcMain.handle(desktopIpc.setSuggestionPrompts, (event, rawPrompts: unknown) =>
+    run(event, () => owners.settings.setSuggestionPrompts(rawPrompts)),
   );
   ipcMain.handle(desktopIpc.setNotificationPreferences, (event, rawPreferences: unknown) =>
     run(event, () =>

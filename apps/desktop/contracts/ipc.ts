@@ -1,3 +1,4 @@
+import type { SuggestionPrompts } from "./suggestion-prompts";
 import type { SuggestionAction } from "./suggestion-turn";
 import type {
   SaveSuggestionProjectGoal,
@@ -198,6 +199,7 @@ export const desktopIpc = {
   setMcpServerEnabled: "pi-gui:set-mcp-server-enabled",
   setCodemodeAlwaysOn: "pi-gui:set-codemode-always-on",
   respondToHostUiRequest: "pi-gui:respond-to-host-ui-request",
+  setSuggestionPrompts: "pi-gui:set-suggestion-prompts",
   setNotificationPreferences: "pi-gui:set-notification-preferences",
   setIntegratedTerminalShell: "pi-gui:set-integrated-terminal-shell",
   setEnableTransparency: "pi-gui:set-enable-transparency",
@@ -862,6 +864,7 @@ export interface PiDesktopApi {
       | { readonly requestId: string; readonly confirmed: boolean }
       | { readonly requestId: string; readonly cancelled: true },
   ): Promise<DesktopAppState>;
+  setSuggestionPrompts(prompts: SuggestionPrompts): Promise<DesktopAppState>;
   setNotificationPreferences(
     preferences: Partial<NotificationPreferences>,
   ): Promise<DesktopAppState>;

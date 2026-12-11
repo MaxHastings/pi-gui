@@ -77,6 +77,7 @@ export function appendUserMessage(
   sessionRef: SessionRef,
   text: string,
   attachments: NonNullable<Extract<TranscriptMessage, { kind: "message" }>["attachments"]> = [],
+  messageTag?: string,
 ): string {
   const key = sessionKey(sessionRef);
   const transcript = [...(transcriptCache.get(key) ?? [])];
@@ -84,7 +85,7 @@ export function appendUserMessage(
     attachments.length > 0
       ? makeTranscriptMessageWithAttachments("user", text, attachments)
       : makeTranscriptMessage("user", text);
-  transcript.push(message);
+  transcript.push(messageTag ? { ...message, messageTag } : message);
   transcriptCache.set(key, transcript);
   return message.id;
 }

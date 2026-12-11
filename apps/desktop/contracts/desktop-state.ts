@@ -1,7 +1,9 @@
+import { DEFAULT_SUGGESTION_PROMPTS, type SuggestionPrompts } from "./suggestion-prompts";
 import type {
   ExtensionFlagValues,
   HostUiRequest,
   SessionConfig,
+  SessionSnapshot,
   SessionUsageSnapshot,
 } from "@pi-gui/session-driver";
 import type {
@@ -117,6 +119,7 @@ export interface SessionRecord {
   readonly preview: string;
   readonly status: SessionStatus;
   readonly runActivity?: RunActivity;
+  readonly lastRunOutcome?: SessionSnapshot["lastRunOutcome"];
   readonly hasUnseenUpdate: boolean;
   readonly config?: SessionConfig;
 }
@@ -508,6 +511,7 @@ export interface DesktopAppState {
   readonly orchestrationChildren: readonly OrchestrationChildThread[];
   readonly childThreadLinks: readonly ChildThreadLink[];
   readonly scheduledTasks: readonly ScheduledTaskRecord[];
+  readonly suggestionPrompts: SuggestionPrompts;
   readonly notificationPreferences: NotificationPreferences;
   readonly integratedTerminalShell: string;
   readonly lastViewedAtBySession: Readonly<Record<string, string>>;
@@ -561,6 +565,7 @@ export function createEmptyDesktopAppState(): DesktopAppState {
     orchestrationChildren: [],
     childThreadLinks: [],
     scheduledTasks: [],
+    suggestionPrompts: DEFAULT_SUGGESTION_PROMPTS,
     notificationPreferences: {
       backgroundCompletion: true,
       backgroundFailure: true,

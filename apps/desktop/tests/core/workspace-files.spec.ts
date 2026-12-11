@@ -279,14 +279,22 @@ test("Files workbench puts the explorer to the right of an open file pane", asyn
     await expect(firstLine).toHaveCSS("white-space", "pre-wrap");
     expect((await menuState()).items[6]?.checked).toBe(false);
 
+    const providerPrompt = () =>
+      provider.requests
+        .at(-1)
+        ?.messages.filter(({ role }) => role === "user")
+        .at(-1)?.content;
     for (const action of ["Build", "Maintain"] as const) {
       await choose(action);
       const prompt = window.locator(".timeline-item--user").last();
       await expect(prompt).toContainText(
-        action === "Build" ? "one useful capability to add" : "one concrete thing worth fixing",
+        action === "Build" ? "one useful capability to add" : "areas of friction",
       );
       await expect(prompt).toContainText(`Code excerpt in ${relativePath}:1`);
       await expect(window.getByRole("button", { name: "Try this", exact: true })).toBeVisible();
+      expect(providerPrompt()).toContain(
+        `\n\nCode excerpt in ${relativePath}:1:\n\n    export const ready = true;`,
+      );
     }
     await tree.locator(`[data-file-path="${relativePath}"]`).click({ button: "right" });
     await window
@@ -296,6 +304,16 @@ test("Files workbench puts the explorer to the right of an open file pane", asyn
     await expect(window.locator(".timeline-item--user").last()).toContainText(
       `Focus on this file: ${relativePath}`,
     );
+    const choices = window.getByRole("group", { name: "Suggestion actions" });
+    await expect(choices.getByRole("button", { name: "Try this" })).toBeVisible();
+    expect(providerPrompt()).toContain(`\n\nFocus on this file: ${relativePath}`);
+    await nestedFolder.click({ button: "right" });
+    await window.locator(".workflow-action-menu").getByRole("button", { name: "Build" }).click();
+    await expect(window.locator(".timeline-item--user").last()).toContainText(
+      "Focus on this directory: src/nested",
+    );
+    await expect(choices.getByRole("button", { name: "Try this" })).toBeVisible();
+    expect(providerPrompt()).toContain("\n\nFocus on this directory: src/nested");
   } finally {
     await harness.close();
     await provider.close();

@@ -1158,6 +1158,7 @@ export default function App() {
                           : suggestions.open
                       }
                       running={selectedSessionRunning}
+                      lastRunOutcome={selectedSession.lastRunOutcome}
                       isTranscriptLoading={isTranscriptLoading}
                       transcriptFailed={transcriptFailed}
                       onRetryTranscript={desktop.retry}
