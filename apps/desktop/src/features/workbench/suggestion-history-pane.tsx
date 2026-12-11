@@ -32,8 +32,12 @@ export function SuggestionHistoryPane({
   if (result && result !== "error") {
     for (const entry of result) {
       const entries = runs.get(entry.runId);
-      if (entries) entries.push(entry);
-      else runs.set(entry.runId, [entry]);
+      if (entries) {
+        entries.push(entry);
+        runs.delete(entry.runId);
+      }
+      // Groups follow the order of their latest event, including resumed plans.
+      runs.set(entry.runId, entries ?? [entry]);
     }
   }
 
@@ -68,7 +72,7 @@ export function SuggestionHistoryPane({
         {result === "error" ? <p role="alert">Couldn’t load suggestion history.</p> : null}
         {result?.length === 0 ? <p>No suggestions saved for this thread yet.</p> : null}
         {[...runs].reverse().map(([id, entries], index) => {
-          const first = entries[0]!;
+          const latest = entries.at(-1)!;
           const ideas = entries.find((entry) => entry.type === "ideas");
           const picked = entries.filter((entry) => entry.type === "picked").at(-1);
           const source = ideas?.source;
@@ -88,7 +92,7 @@ export function SuggestionHistoryPane({
             <details key={id} open={index === 0} className="suggestion-history__run">
               <summary>
                 <strong>{picked?.suggestion.title ?? label}</strong>
-                <time dateTime={first.at}>{new Date(first.at).toLocaleString()}</time>
+                <time dateTime={latest.at}>{new Date(latest.at).toLocaleString()}</time>
               </summary>
               <ol className="suggestion-history__events">
                 {entries.map((entry, eventIndex) => (

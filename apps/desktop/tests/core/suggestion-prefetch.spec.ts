@@ -164,7 +164,7 @@ test("prefetches the next step and each visible branch without recording unseen 
         ),
       ).toBe(true);
     await pane.getByRole("button", { name: "Back to suggestions" }).click();
-    await pane.getByRole("button", { name: /Show recent photos/ }).click();
+    await pane.getByRole("button", { name: /Resume plan.*Show recent photos/ }).click();
     await expect(pane.getByRole("heading", { name: question })).toBeVisible();
     expect(planRequests()).toHaveLength(6);
     await pane.getByRole("button", { name: answers[1]!, exact: true }).click();
@@ -187,7 +187,10 @@ test("prefetches the next step and each visible branch without recording unseen 
       "export function openAlbum() { return 'working thumbnail grid'; }\n",
     );
     await page.getByRole("button", { name: "Next step", exact: true }).click();
-    await pane.getByRole("button", { name: /Search by camera/ }).click();
+    await pane
+      .getByLabel("Suggested ideas")
+      .getByRole("button", { name: /Search by camera/ })
+      .click();
     await pane.getByRole("button", { name: answers[0]!, exact: true }).click();
     await expect(pane.getByRole("button", { name: "Build this step" })).toBeVisible();
     expect(projectRequests().at(-1)).toContain("working thumbnail grid");
@@ -218,11 +221,17 @@ test("prefetches the next step and each visible branch without recording unseen 
     await expect(pane.getByText("Can start now", { exact: true })).toBeVisible();
     await expect(pane.getByText("After this run", { exact: true })).toBeVisible();
 
-    await pane.getByRole("button", { name: /Search by camera/ }).click();
+    await pane
+      .getByLabel("Suggested ideas")
+      .getByRole("button", { name: /Search by camera/ })
+      .click();
     await expect(pane.getByRole("status")).toHaveText("Planning the next step…");
     await expect(pane.getByText(ideas[2]!.description, { exact: true })).toBeVisible();
     await pane.getByRole("button", { name: "Back to suggestions" }).click();
-    await pane.getByRole("button", { name: /Show recent photos/ }).click();
+    await pane
+      .getByLabel("Suggested ideas")
+      .getByRole("button", { name: /Show recent photos/ })
+      .click();
     await expect(pane.getByRole("heading", { name: question })).toBeVisible();
     await expect(page.getByTestId("timeline-working")).toBeVisible();
     finishPlan();
@@ -233,7 +242,10 @@ test("prefetches the next step and each visible branch without recording unseen 
     await pane.getByRole("button", { name: "Close suggestions" }).click();
 
     await page.getByRole("button", { name: "Next step", exact: true }).click();
-    await pane.getByRole("button", { name: /Search by camera/ }).click();
+    await pane
+      .getByLabel("Suggested ideas")
+      .getByRole("button", { name: /Search by camera/ })
+      .click();
     await pane.getByRole("button", { name: answers[0]!, exact: true }).click();
     await page
       .getByTestId("queued-composer-message")
@@ -250,20 +262,22 @@ test("prefetches the next step and each visible branch without recording unseen 
 
     await pane.getByRole("button", { name: /Organize albums/ }).click();
     await pane.getByRole("button", { name: answers[1]!, exact: true }).click();
-    await expect(pane.getByRole("button", { name: "Run separately", exact: true })).toBeVisible();
+    await expect(
+      pane.getByRole("button", { name: "Start in separate worktree", exact: true }),
+    ).toBeVisible();
     await composer.fill(steering);
     await composer.press("Control+Enter");
     await expect(page.getByText(steering, { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: `Working on ${workPrompt}` })).toBeVisible();
     await composer.fill("Keep this unrelated draft.");
-    await pane.getByRole("button", { name: "Run separately", exact: true }).click();
+    await pane.getByRole("button", { name: "Start in separate worktree", exact: true }).click();
     await expect(pane.getByRole("alert")).toContainText("active work changed");
     await pane.getByRole("button", { name: "Refresh plan", exact: true }).click();
     await expect(
       pane.getByRole("heading", { name: "Show photos from the last week" }),
     ).toBeVisible();
     expect(planRequests().at(-1)).toContain(`"steeringAmendments":["${steering}"]`);
-    await pane.getByRole("button", { name: "Run separately", exact: true }).click();
+    await pane.getByRole("button", { name: "Start in separate worktree", exact: true }).click();
     await expect(pane.getByRole("heading", { name: "Separate task started" })).toBeVisible();
     await expect(page.getByTestId("timeline-working")).toBeVisible();
     await expect(composer).toHaveValue("Keep this unrelated draft.");
@@ -313,7 +327,7 @@ test("prefetches the next step and each visible branch without recording unseen 
     await page.getByRole("button", { name: "Next step", exact: true }).click();
     await pane.getByRole("button", { name: /Organize albums/ }).click();
     await pane.getByRole("button", { name: answers[1]!, exact: true }).click();
-    await pane.getByRole("button", { name: "Run separately", exact: true }).click();
+    await pane.getByRole("button", { name: "Start in separate worktree", exact: true }).click();
     await expect(pane.getByRole("heading", { name: "Separate task started" })).toBeVisible();
     const { stdout: nestedWorktrees } = await execFileAsync("git", [
       "-C",

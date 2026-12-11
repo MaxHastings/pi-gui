@@ -1120,7 +1120,6 @@
 .message-suggestion-passage {
   position: relative;
   border-radius: var(--radius-sm);
-  cursor: pointer;
 }
 
 .message-suggestion-passage:is(

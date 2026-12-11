@@ -31,7 +31,7 @@ import type { WorkspaceSessionTarget } from "../../../contracts/desktop-state";
 import type { TranscriptMessage } from "../../../contracts/timeline-types";
 import { SuggestionHistoryPane } from "./suggestion-history-pane";
 import type { PiDesktopApi } from "../../../contracts/ipc";
-import { numberedChoice, SuggestionWorkflow } from "./suggestion-workflow";
+import { numberedChoice, SuggestionWorkflow, type PlanProgress } from "./suggestion-workflow";
 
 const availabilityLabels = {
   "try-now": "Try now",
@@ -43,6 +43,35 @@ interface SuggestionBatch {
   readonly result: CodeSuggestionResult;
   readonly running: boolean;
 }
+
+interface SuggestionSet {
+  readonly batch: SuggestionBatch;
+  readonly similarTo?: CodeSuggestion;
+}
+
+interface DirectionSnapshot {
+  readonly runId: string;
+  readonly batch?: SuggestionBatch;
+  readonly similarTo?: CodeSuggestion;
+  readonly previousSets: readonly SuggestionSet[];
+  readonly seen: readonly CodeSuggestion[];
+}
+
+interface UnfinishedPlan {
+  readonly runId: string;
+  readonly source: SuggestionSource;
+  readonly suggestion: CodeSuggestion;
+  readonly progress: PlanProgress;
+  readonly batch?: SuggestionBatch;
+  readonly continuePlaytestId?: string;
+}
+
+const directions = [
+  ["next-step", "Next steps"],
+  ["continue", "Build on recent work"],
+  ["pivot", "Explore other directions"],
+  ["investigate", "Something feels off"],
+] as const;
 
 export function useSuggestionsPane(
   threadKey: string,
@@ -63,9 +92,15 @@ export function useSuggestionsPane(
         readonly runId: string;
         readonly threadKey: string;
         readonly source: SuggestionSource;
+        readonly direction?: DirectionSnapshot;
+        readonly resume?: UnfinishedPlan;
       }
     | { readonly kind: "history"; readonly threadKey: string }
   >();
+  const directionCache = useRef(new Map<ProjectSuggestionSource["intent"], DirectionSnapshot>());
+  const [unfinishedPlans, setUnfinishedPlans] = useState<
+    ReadonlyMap<string, readonly UnfinishedPlan[]>
+  >(() => new Map());
   useEffect(() => setEntry(undefined), [threadKey]);
   const latestReplyId = draft.prefetchAfter
     ?.filter((item) => item.kind === "message" && item.role === "assistant" && item.text.trim())
@@ -98,6 +133,7 @@ export function useSuggestionsPane(
 
   const open = useCallback(
     (source: SuggestionSource) => {
+      directionCache.current.clear();
       setEntry({ kind: "suggestion", runId: crypto.randomUUID(), threadKey, source });
     },
     [threadKey],
@@ -107,6 +143,43 @@ export function useSuggestionsPane(
     entry: entry?.threadKey === threadKey ? entry : undefined,
     running: draft.running,
     open,
+    changeDirection: (
+      previous: ProjectSuggestionSource["intent"],
+      intent: ProjectSuggestionSource["intent"],
+      snapshot: DirectionSnapshot,
+    ) => {
+      directionCache.current.set(previous, snapshot);
+      const direction = directionCache.current.get(intent);
+      setEntry({
+        kind: "suggestion",
+        runId: direction?.runId ?? crypto.randomUUID(),
+        threadKey,
+        source: { kind: "project", intent },
+        direction,
+      });
+    },
+    unfinishedPlans: unfinishedPlans.get(threadKey) ?? [],
+    updateUnfinishedPlan: (stepId: string, plan?: UnfinishedPlan) => {
+      setUnfinishedPlans((plans) => {
+        const current = plans.get(threadKey) ?? [];
+        const remaining = current.filter(({ progress }) => progress.stepId !== stepId);
+        if (!plan && remaining.length === current.length) return plans;
+        const updated = new Map(plans);
+        if (plan) updated.set(threadKey, [plan, ...remaining]);
+        else if (remaining.length) updated.set(threadKey, remaining);
+        else updated.delete(threadKey);
+        return updated;
+      });
+    },
+    resumePlan: (resume: UnfinishedPlan) => {
+      setEntry({
+        kind: "suggestion",
+        runId: resume.runId,
+        threadKey,
+        source: resume.source,
+        resume,
+      });
+    },
     openNextStep: () => open({ kind: "project", intent: "next-step" }),
     openHistory: () => setEntry({ kind: "history", threadKey }),
     close,
@@ -126,10 +199,12 @@ export function useSuggestionsPane(
       }
       setDraft(text);
     },
-    addToDraft: (text: string) => {
-      setDraft((draft) => (draft.trim() ? `${draft}\n\n${text}` : text));
-      close();
-    },
+    addToDraft: draft.editingQueuedMessageId
+      ? undefined
+      : (text: string) => {
+          setDraft((draft) => (draft.trim() ? `${draft}\n\n${text}` : text));
+          close();
+        },
   };
 }
 
@@ -153,7 +228,7 @@ export function SuggestionSurface({
   }
   return (
     <SuggestionsPane
-      key={entry.runId}
+      key={entry.resume ? `${entry.runId}/${entry.resume.progress.stepId}` : entry.runId}
       runId={entry.runId}
       source={entry.source}
       api={api}
@@ -163,7 +238,12 @@ export function SuggestionSurface({
       onAddToDraft={addToDraft}
       onOpenSource={onOpenSource}
       onOpenThread={onOpenThread}
-      onProjectIntent={(intent) => state.open({ kind: "project", intent })}
+      direction={entry.direction}
+      resume={entry.resume}
+      unfinishedPlans={state.unfinishedPlans}
+      onProgress={state.updateUnfinishedPlan}
+      onResume={state.resumePlan}
+      onProjectIntent={state.changeDirection}
     />
   );
 }
@@ -178,6 +258,11 @@ export function SuggestionsPane({
   onAddToDraft,
   onOpenSource,
   onOpenThread,
+  direction,
+  resume,
+  unfinishedPlans,
+  onProgress,
+  onResume,
   onProjectIntent,
 }: {
   readonly api: PiDesktopApi;
@@ -186,24 +271,31 @@ export function SuggestionsPane({
   readonly source: SuggestionSource;
   readonly running: boolean;
   readonly onClose: () => void;
-  readonly onAddToDraft: (text: string) => void;
+  readonly onAddToDraft?: (text: string) => void;
   readonly onOpenSource: (source: CodeSuggestionRequest) => Promise<void>;
   readonly onOpenThread: (target: WorkspaceSessionTarget) => void;
-  readonly onProjectIntent: (intent: ProjectSuggestionSource["intent"]) => void;
+  readonly direction?: DirectionSnapshot;
+  readonly resume?: UnfinishedPlan;
+  readonly unfinishedPlans: readonly UnfinishedPlan[];
+  readonly onProgress: (stepId: string, plan?: UnfinishedPlan) => void;
+  readonly onResume: (plan: UnfinishedPlan) => void;
+  readonly onProjectIntent: (
+    previous: ProjectSuggestionSource["intent"],
+    intent: ProjectSuggestionSource["intent"],
+    snapshot: DirectionSnapshot,
+  ) => void;
 }) {
-  const [batch, setBatch] = useState<SuggestionBatch>();
+  const [batch, setBatch] = useState(direction?.batch ?? resume?.batch);
   const result = batch?.result;
-  const [similarTo, setSimilarTo] = useState<CodeSuggestion>();
-  const [previousSets, setPreviousSets] = useState<
-    readonly {
-      batch: SuggestionBatch;
-      similarTo?: CodeSuggestion;
-    }[]
-  >([]);
-  const [selected, setSelected] = useState<CodeSuggestion>();
+  const [similarTo, setSimilarTo] = useState(direction?.similarTo);
+  const [previousSets, setPreviousSets] = useState<readonly SuggestionSet[]>(
+    direction?.previousSets ?? [],
+  );
+  const [selected, setSelected] = useState(resume?.suggestion);
+  const [resuming, setResuming] = useState(Boolean(resume));
   const [savedPlaytest, setSavedPlaytest] = useState<PlaytestResult>();
   const [passedPlaytest, setPassedPlaytest] = useState<PlaytestResult>();
-  const [continuePlaytestId, setContinuePlaytestId] = useState<string>();
+  const [continuePlaytestId, setContinuePlaytestId] = useState(resume?.continuePlaytestId);
   const [failedPlaytests, setFailedPlaytests] = useState<readonly PlaytestResult[]>([]);
   const [savedStep, setSavedStep] = useState<SavedSuggestionStep>();
   const [savedSteps, setSavedSteps] = useState<readonly SavedSuggestionStep[]>([]);
@@ -213,7 +305,7 @@ export function SuggestionsPane({
   const started = useRef(false);
   const requestVersion = useRef(0);
   const warmedSet = useRef<CodeSuggestionResult | undefined>(undefined);
-  const seen = useRef<readonly CodeSuggestion[]>([]);
+  const seen = useRef<readonly CodeSuggestion[]>(direction?.seen ?? []);
   const pane = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
 
@@ -229,6 +321,7 @@ export function SuggestionsPane({
   }
 
   function planPlaytestIdea(idea: CodeSuggestion, id: string) {
+    setResuming(false);
     setSavedStep(undefined);
     setSavedPlaytest(undefined);
     setContinuePlaytestId(id);
@@ -241,8 +334,14 @@ export function SuggestionsPane({
   }
 
   function changeIntent(intent: ProjectSuggestionSource["intent"]) {
-    track({ type: "closed" });
-    onProjectIntent(intent);
+    if (!isProjectSuggestionSource(source) || source.intent === intent) return;
+    onProjectIntent(source.intent, intent, {
+      runId,
+      batch,
+      similarTo,
+      previousSets,
+      seen: seen.current,
+    });
   }
 
   function load(preference?: CodeSuggestion) {
@@ -288,7 +387,7 @@ export function SuggestionsPane({
   useEffect(() => {
     if (started.current) return;
     started.current = true;
-    load();
+    if (!batch) load(similarTo);
   });
 
   useEffect(() => {
@@ -315,7 +414,11 @@ export function SuggestionsPane({
       ? result.suggestions.filter(
           (idea) =>
             idea.title !== passedPlaytest?.suggestion.title &&
-            !savedSteps.some(({ suggestion }) => suggestion.title === idea.title),
+            !savedSteps.some(({ suggestion }) => suggestion.title === idea.title) &&
+            !unfinishedPlans.some(
+              ({ batch: plannedFrom, suggestion }) =>
+                plannedFrom === batch && suggestion.title === idea.title,
+            ),
         )
       : [];
   const fromMessage = isMessageSuggestionSource(source);
@@ -388,20 +491,7 @@ export function SuggestionsPane({
           >
             <CloseIcon />
           </button>
-          {fromProject ? (
-            !selected && (
-              <button
-                type="button"
-                className="button button--secondary"
-                disabled={!result}
-                onClick={() => {
-                  changeIntent(investigating ? "next-step" : "investigate");
-                }}
-              >
-                {investigating ? "Explore next steps" : "Something feels off"}
-              </button>
-            )
-          ) : fromMessage ? (
+          {fromProject ? null : fromMessage ? (
             <span className="suggestions-pane__source">{messageLabel}</span>
           ) : (
             <button
@@ -417,6 +507,7 @@ export function SuggestionsPane({
               }}
             >
               {source.path}:{source.line}
+              {source.endLine > source.line ? `–${source.endLine}` : ""}
             </button>
           )}
         </header>
@@ -445,6 +536,17 @@ export function SuggestionsPane({
             suggestion={selected}
             savedStep={savedStep}
             savedPlaytest={savedPlaytest}
+            progress={resuming ? resume?.progress : undefined}
+            onProgress={(progress) => {
+              onProgress(progress.stepId, {
+                runId,
+                source,
+                suggestion: selected,
+                progress,
+                batch,
+                continuePlaytestId,
+              });
+            }}
             onPlanBuild={(id) => planPlaytestIdea(selected, id)}
             onSaveStep={async (step) => {
               const event = {
@@ -455,6 +557,7 @@ export function SuggestionsPane({
                 continuePlaytestId,
               };
               await api.recordSuggestionInteraction({ runId, sessionId, event });
+              onProgress(step.id);
               setSavedSteps((steps) => [event, ...steps.filter(({ id }) => id !== event.id)]);
             }}
             onPlaytest={async (event) => {
@@ -506,35 +609,47 @@ export function SuggestionsPane({
               track({ type: "back" });
               setSavedPlaytest(undefined);
               setSavedStep(undefined);
+              setResuming(false);
               setContinuePlaytestId(undefined);
               setSelected(undefined);
             }}
             onMakeSmaller={() => track({ type: "smaller" })}
-            onBuildStarted={() => {
+            onBuildStarted={(stepId) => {
+              onProgress(stepId);
               if (selected.availability !== "parallel") close();
             }}
-            onAddToDraft={(choices, plan) => {
-              const origin = fromProject
-                ? investigating
-                  ? SUGGESTION_DRAFT_INTRO.investigate
-                  : SUGGESTION_DRAFT_INTRO.project
-                : fromMessage
-                  ? `${SUGGESTION_DRAFT_INTRO.message}${ownMessage ? "my earlier message" : "the selected agent reply"}.`
-                  : `${SUGGESTION_DRAFT_INTRO.file}${source.path}:${source.line}.`;
-              const intro = `${origin}\n\n${selected.title}\n${selected.description}`;
-              const passage =
-                context && "passage" in context
-                  ? [`Reference passage (context only): ${JSON.stringify(context.passage)}`]
-                  : [];
-              const details = formatSuggestionStep(
-                choices,
-                plan?.state === "ready" ? plan.step : undefined,
-              );
-              if (plan?.state === "blocked") details.push(`Prerequisite: ${plan.prerequisite}`);
-              const text = [intro, ...passage, ...details].join("\n");
-              track({ type: "drafted", text });
-              onAddToDraft(text);
-            }}
+            onAddToDraft={
+              onAddToDraft &&
+              ((choices, plan, stepId) => {
+                const origin = fromProject
+                  ? investigating
+                    ? SUGGESTION_DRAFT_INTRO.investigate
+                    : SUGGESTION_DRAFT_INTRO.project
+                  : fromMessage
+                    ? `${SUGGESTION_DRAFT_INTRO.message}${ownMessage ? "my earlier message" : "the selected agent reply"}.`
+                    : `${SUGGESTION_DRAFT_INTRO.file}${source.path}:${source.line}.`;
+                const intro = `${origin}\n\n${selected.title}\n${selected.description}`;
+                const passage =
+                  context && "passage" in context
+                    ? [`Reference passage (context only): ${JSON.stringify(context.passage)}`]
+                    : [];
+                const details = formatSuggestionStep(
+                  choices,
+                  plan?.state === "ready" ? plan.step : undefined,
+                );
+                if (plan?.state === "blocked") details.push(`Prerequisite: ${plan.prerequisite}`);
+                if (plan?.state === "question") {
+                  details.push(
+                    `Open planning question: ${plan.question}`,
+                    ...plan.options.map((option) => `- ${option}`),
+                  );
+                }
+                const text = [intro, ...passage, ...details].join("\n");
+                track({ type: "drafted", text });
+                onAddToDraft(text);
+                onProgress(stepId);
+              })
+            }
           />
         ) : (
           <>
@@ -551,6 +666,49 @@ export function SuggestionsPane({
                         : "What should you be able to do next?"
                       : "Suggestions"}
             </h1>
+            {fromProject && (
+              <div
+                className="suggestions-pane__actions suggestions-pane__directions"
+                role="group"
+                aria-label="Suggestion direction"
+              >
+                {directions.map(([intent, label]) => (
+                  <button
+                    type="button"
+                    key={intent}
+                    className={`button ${source.intent === intent ? "button--primary" : "button--secondary"}`}
+                    aria-pressed={source.intent === intent}
+                    onClick={() => changeIntent(intent)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
+            {unfinishedPlans
+              .filter((plan) => fromProject || plan.batch === batch)
+              .map((unfinishedPlan) => (
+                <div className="suggestions-pane__card" key={unfinishedPlan.progress.stepId}>
+                  <button
+                    className="suggestions-pane__choice"
+                    type="button"
+                    onClick={() => onResume(unfinishedPlan)}
+                  >
+                    <span className="suggestions-pane__idea">
+                      <span className="suggestions-pane__choice-scope">Resume plan</span>
+                      <strong>{unfinishedPlan.suggestion.title}</strong>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="suggestions-pane__refine"
+                    aria-description={unfinishedPlan.suggestion.title}
+                    onClick={() => onProgress(unfinishedPlan.progress.stepId)}
+                  >
+                    Discard plan
+                  </button>
+                </div>
+              ))}
             {passedPlaytest &&
               !savedSteps.some(
                 ({ continuePlaytestId }) => continuePlaytestId === passedPlaytest.id,
@@ -630,32 +788,6 @@ export function SuggestionsPane({
                 </button>
               </div>
             ))}
-            {fromProject && !investigating ? (
-              <div
-                className="suggestions-pane__actions suggestions-pane__directions"
-                role="group"
-                aria-label="Suggestion direction"
-              >
-                <button
-                  type="button"
-                  className="button button--secondary"
-                  aria-pressed={continuing}
-                  disabled={continuing}
-                  onClick={() => changeIntent("continue")}
-                >
-                  Build on recent work
-                </button>
-                <button
-                  type="button"
-                  className="button button--secondary"
-                  aria-pressed={pivoting}
-                  disabled={pivoting}
-                  onClick={() => changeIntent("pivot")}
-                >
-                  Explore other directions
-                </button>
-              </div>
-            ) : null}
             {similarTo ? (
               <p className="suggestions-pane__hint">More like · {similarTo.title}</p>
             ) : null}
@@ -712,6 +844,9 @@ export function SuggestionsPane({
                         <span className="suggestions-pane__choice-scope">
                           {availabilityLabels[idea.availability]}
                         </span>
+                      )}
+                      {index === 0 && ideas.length > 1 && (
+                        <span className="suggestions-pane__recommended">Recommended</span>
                       )}
                       <strong>{idea.title}</strong>
                       <span>{idea.description}</span>

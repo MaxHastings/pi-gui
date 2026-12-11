@@ -653,21 +653,6 @@
   gap: 5px 10px;
 }
 
-.file-reference-card__goal {
-  padding: 3px 0;
-  border: 0;
-  background: transparent;
-  color: var(--muted-soft);
-  font: inherit;
-  cursor: pointer;
-}
-
-.file-reference-card__goal:hover,
-.file-reference-card__goal:focus-visible {
-  color: var(--ink);
-  text-decoration: underline;
-}
-
 .project-goal-dialog__input {
   box-sizing: border-box;
   width: 100%;
@@ -4012,6 +3997,13 @@ button.suggestions-pane__source:hover {
 .suggestions-pane__choice-scope {
   color: var(--muted-strong);
   font-size: 13px;
+}
+
+.suggestions-pane__recommended {
+  justify-self: start;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
 }
 
 .suggestions-pane__choice {

@@ -1,12 +1,4 @@
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type FocusEvent,
-  type PointerEvent,
-  type ReactNode,
-} from "react";
+import { useEffect, useMemo, useRef, useState, type FocusEvent, type PointerEvent } from "react";
 import {
   rustCodeOnly,
   rustStructName,
@@ -255,14 +247,12 @@ export function CodeHoverCard({
   path,
   lines,
   onSuggest,
-  projectGoalControl,
 }: {
   readonly hover: ReturnType<typeof useCodeHover>;
   readonly openReference: (reference: RustReference) => void;
   readonly path: string;
   readonly lines: readonly string[];
   readonly onSuggest: (source: Omit<CodeSuggestionRequest, "workspaceId">) => void;
-  readonly projectGoalControl: ReactNode;
 }) {
   const popup = hover.popup;
   if (!popup) return null;
@@ -324,9 +314,8 @@ export function CodeHoverCard({
             onSuggest(suggestionSource(path, lines, symbol));
           }}
         >
-          Get suggestions
+          Suggest from this code
         </button>
-        {projectGoalControl}
       </div>
       {showReferences ? (
         <section className="file-reference-card__references">

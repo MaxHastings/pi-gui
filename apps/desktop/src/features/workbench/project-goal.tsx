@@ -11,7 +11,7 @@ import { trapDialogFocus } from "../../ui/dialog-focus";
 export const suggestionGoalChanges = new EventTarget();
 const GOAL_COLLAPSED = "pi-gui:goal-collapsed";
 
-export function useSuggestionProjectGoal(api: PiDesktopApi, workspaceId: string) {
+function useSuggestionProjectGoal(api: PiDesktopApi, workspaceId: string) {
   const [goal, setGoal] = useState<SuggestionProjectGoal>();
   const [editorOpen, setEditorOpen] = useState(false);
   const [draft, setDraft] = useState("");
@@ -82,16 +82,6 @@ export function useSuggestionProjectGoal(api: PiDesktopApi, workspaceId: string)
   return {
     goal: goal?.text,
     openEditor,
-    control: (
-      <button
-        type="button"
-        className="file-reference-card__goal"
-        title={goal?.text || "Set a goal for suggestions"}
-        onClick={openEditor}
-      >
-        {goal?.text ? "Using goal" : "Add goal"}
-      </button>
-    ),
     dialog: editorOpen ? (
       <ProjectGoalDialog
         draft={draft}
@@ -206,8 +196,8 @@ function ProjectGoalDialog({
           Goal
         </h2>
         <p className="extension-dialog__body" id={descriptionId}>
-          Next step and Suggestions use this goal. Keep it to one or two sentences. Pi saves it in{" "}
-          <code>AGENTS.md</code>.
+          Next step and Suggestions use this goal. Keep it to one or two sentences. Pi saves it at
+          the repository root in <code>AGENTS.md</code>.
         </p>
         <textarea
           aria-label="Goal"

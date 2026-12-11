@@ -23,7 +23,6 @@ import { useCopyText } from "../../ui/use-copy-text";
 import type { FindRustReferences, RustReference } from "../../../contracts/rust-references";
 import { CodeHoverCard, suggestionSource, useCodeHover, type CodeHoverTarget } from "./code-hover";
 import { readSelectedCode, sourceLineFromNode } from "./code-selection";
-import { useSuggestionProjectGoal } from "./project-goal";
 import { HighlightedLine } from "../../ui/highlighted-line";
 import { MAX_HIGHLIGHTED_LINES, extensionToLanguage } from "../../ui/syntax-highlight";
 import {
@@ -83,7 +82,6 @@ export function FileEditorPane({
     (path, symbol, kind) => api.findRustReferences(workspace.id, path, symbol, kind),
     [api, workspace.id],
   );
-  const projectGoal = useSuggestionProjectGoal(api, workspace.id);
   const activePath = tabs.active;
   const lineMark = tabs.line;
   const [preview, setPreview] = useState<WorkspaceFilePreview | null>(null);
@@ -230,9 +228,9 @@ export function FileEditorPane({
               <button
                 className="icon-button file-editor__suggestion-button"
                 type="button"
-                aria-label="Get suggestions"
+                aria-label="Suggest from this file"
                 aria-keyshortcuts={api.platform === "darwin" ? "Meta+Shift+K" : "Control+Shift+K"}
-                title={`Get suggestions (${suggestionShortcut})`}
+                title={`Suggest from this file (${suggestionShortcut})`}
                 disabled={!canSuggest}
                 onMouseDown={(event) => {
                   if (event.button === 0) event.preventDefault();
@@ -305,7 +303,6 @@ export function FileEditorPane({
           showSource,
           findReferences,
           requestSuggestion,
-          projectGoalControl: projectGoal.control,
           onSuggest,
           onOpenReference,
           showFilePreviewMenu: (path, selectionText, lineWrap) =>
@@ -314,7 +311,6 @@ export function FileEditorPane({
           viewerLoading,
         })}
       </div>
-      {projectGoal.dialog}
     </section>
   );
 }
@@ -359,7 +355,6 @@ function renderEditorBody({
   showSource,
   findReferences,
   requestSuggestion,
-  projectGoalControl,
   onSuggest,
   onOpenReference,
   showFilePreviewMenu,
@@ -373,7 +368,6 @@ function renderEditorBody({
   readonly showSource: boolean;
   readonly findReferences: FindRustReferences;
   readonly requestSuggestion: Ref<() => void>;
-  readonly projectGoalControl: ReactNode;
   readonly onSuggest: (source: Omit<CodeSuggestionRequest, "workspaceId">) => void;
   readonly onOpenReference: (reference: RustReference) => void;
   readonly showFilePreviewMenu: (
@@ -411,7 +405,6 @@ function renderEditorBody({
           path={activePath}
           findReferences={findReferences}
           requestSuggestion={requestSuggestion}
-          projectGoalControl={projectGoalControl}
           onSuggest={onSuggest}
           onOpenReference={onOpenReference}
           showFilePreviewMenu={showFilePreviewMenu}
@@ -444,7 +437,6 @@ function SourceView({
   lineMark,
   findReferences,
   requestSuggestion,
-  projectGoalControl,
   onSuggest,
   onOpenReference,
   showFilePreviewMenu,
@@ -454,7 +446,6 @@ function SourceView({
   readonly lineMark: FileLineMark | null;
   readonly findReferences: FindRustReferences;
   readonly requestSuggestion: Ref<() => void>;
-  readonly projectGoalControl: ReactNode;
   readonly onSuggest: (source: Omit<CodeSuggestionRequest, "workspaceId">) => void;
   readonly onOpenReference: (reference: RustReference) => void;
   readonly showFilePreviewMenu: (
@@ -510,7 +501,6 @@ function SourceView({
 
   const firstMarkedRef = useRef<HTMLDivElement | null>(null);
   const activeLine = useRef<number | undefined>(undefined);
-  const pointerLine = useRef<number | undefined>(undefined);
 
   useImperativeHandle(requestSuggestion, () => () => {
     const source = hover.sourceRef.current;
@@ -520,13 +510,10 @@ function SourceView({
     const currentLine =
       selection?.line ??
       activeLine.current ??
-      pointerLine.current ??
       lineMark?.start ??
       lines.findIndex((line) => line.trim()) + 1;
     if (currentLine < 1 || currentLine > lines.length) return;
-    const hovered = hover.hovered?.line === currentLine ? hover.hovered : undefined;
     const target: CodeHoverTarget = selection ??
-      hovered ??
       hover.declarations.get(currentLine) ?? {
         kind: "code",
         name: "",
@@ -548,11 +535,7 @@ function SourceView({
         className={`file-editor__source file-workbench__preview${lineWrap ? "" : " file-editor__source--no-wrap"}`}
         ref={hover.sourceRef}
         tabIndex={0}
-        onPointerMove={(event) => {
-          const line = sourceLineFromNode(event.target instanceof Node ? event.target : null);
-          if (line?.dataset.line) pointerLine.current = Number(line.dataset.line);
-          hover.onPointerMove(event);
-        }}
+        onPointerMove={hover.onPointerMove}
         onPointerLeave={hover.leave}
         onPointerDown={(event) => {
           const line = sourceLineFromNode(event.target instanceof Node ? event.target : null);
@@ -641,7 +624,6 @@ function SourceView({
         openReference={onOpenReference}
         path={path}
         lines={lines}
-        projectGoalControl={projectGoalControl}
         onSuggest={onSuggest}
       />
       {menuError ? (
