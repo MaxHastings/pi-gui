@@ -73,9 +73,8 @@
 .annotation-add__button {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
   height: 100%;
-  padding: 0 6px 0 12px;
+  padding: 0 10px;
   border: 0;
   background: transparent;
   color: var(--ink);
@@ -84,26 +83,13 @@
   cursor: pointer;
 }
 
-.annotation-add__button:hover {
+.annotation-add__button:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+
+.annotation-add__button:enabled:hover {
   background: color-mix(in srgb, var(--surface) 92%, var(--ink));
-}
-
-.annotation-add__keys {
-  display: inline-flex;
-  gap: 3px;
-}
-
-.annotation-add__keys kbd {
-  min-width: 20px;
-  padding: 2px 5px;
-  border-radius: var(--radius-xs);
-  background: var(--surface-muted);
-  color: var(--muted-strong);
-  font-family: var(--font-ui);
-  font-size: 11px;
-  font-weight: var(--font-semibold);
-  line-height: 1.3;
-  text-align: center;
 }
 
 .annotation-editor {

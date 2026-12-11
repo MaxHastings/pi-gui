@@ -1382,8 +1382,10 @@ function expectSuggestionSource(
   if (input.kind !== "project" || (input.intent !== "next-step" && input.intent !== "maintain")) {
     throw new Error("Invalid suggestion intent.");
   }
-  if (input.quote !== undefined) throw new Error("Choose a project or passage for discovery.");
-  return { kind: input.kind, intent: input.intent, ...expectTaskSource(input) };
+  const source = expectTaskSource(input);
+  if (source.quote && source.quote.kind !== "selection")
+    throw new Error("Choose a project or passage for discovery.");
+  return { kind: input.kind, intent: input.intent, ...source };
 }
 
 function expectTaskSource(raw: unknown): ProjectTaskSource {

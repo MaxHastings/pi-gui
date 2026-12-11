@@ -92,7 +92,13 @@ export function PassageWorkflowActions({
     const menu = menuRef.current;
     if (!menu || !point) return;
     if (!menu.matches(":popover-open")) menu.showPopover();
-    menu.querySelector("button")?.focus();
+    const bounds = menu.getBoundingClientRect();
+    menu.style.left = Math.max(6, Math.min(point.x, window.innerWidth - bounds.width - 6)) + "px";
+    const below = point.y + 10;
+    const top =
+      below + bounds.height <= window.innerHeight - 6 ? below : point.y - bounds.height - 10;
+    menu.style.top = Math.max(6, top) + "px";
+    menu.querySelector("button")?.focus({ preventScroll: true });
   }, [point]);
 
   useEffect(() => {
@@ -107,20 +113,19 @@ export function PassageWorkflowActions({
         showMenuAt(undefined);
       }
     }
+    const dismiss = () => showMenuAt(undefined);
+    window.addEventListener("scroll", dismiss, true);
+    window.addEventListener("resize", dismiss);
     window.addEventListener("pointerdown", dismissOutside, true);
     window.addEventListener("keydown", dismissOnEscape, true);
     return () => {
+      window.removeEventListener("scroll", dismiss, true);
+      window.removeEventListener("resize", dismiss);
       window.removeEventListener("pointerdown", dismissOutside, true);
       window.removeEventListener("keydown", dismissOnEscape, true);
     };
   }, [point]);
 
-  function showMenu(x: number, y: number) {
-    showMenuAt({
-      x: Math.max(4, Math.min(x, window.innerWidth - 152)),
-      y: Math.max(4, Math.min(y, window.innerHeight - 126)),
-    });
-  }
   function choose(intent: WorkflowIntent) {
     showMenuAt(undefined);
     open({ kind: "project", intent, passage });
@@ -130,6 +135,7 @@ export function PassageWorkflowActions({
     tag,
     {
       ...props,
+      "data-actions-open": point ? true : undefined,
       className: className
         ? `${className} message-suggestion-passage`
         : "message-suggestion-passage",
@@ -141,11 +147,16 @@ export function PassageWorkflowActions({
           selection &&
           !selection.isCollapsed &&
           selection.containsNode(event.currentTarget, true)
-        )
+        ) {
+          if (event.currentTarget.closest(".timeline-surface")?.querySelector(".annotation-add")) {
+            event.preventDefault();
+            event.stopPropagation();
+          }
           return;
+        }
         event.preventDefault();
         event.stopPropagation();
-        showMenu(event.clientX, event.clientY);
+        showMenuAt({ x: event.clientX, y: event.clientY });
       },
     },
     children,
@@ -153,9 +164,10 @@ export function PassageWorkflowActions({
       type="button"
       className="message-suggestion-action"
       aria-label="Actions for this passage"
+      aria-expanded={!!point}
       onClick={(event) => {
         const button = event.currentTarget.getBoundingClientRect();
-        showMenu(button.right, button.top);
+        showMenuAt({ x: button.right, y: button.bottom });
       }}
     >
       <SparkIcon />
@@ -169,6 +181,13 @@ export function PassageWorkflowActions({
           ref={menuRef}
           style={{ left: point.x, top: point.y }}
         >
+          <span className="workflow-action-menu__scope">
+            {tag === "li"
+              ? "List item"
+              : passage.includeFollowing
+                ? "Heading and context"
+                : "Paragraph"}
+          </span>
           {WORKFLOW_ACTIONS.map(({ intent, label }) => (
             <button
               key={intent}

@@ -1,6 +1,6 @@
 import { useContext, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { MessageSuggestionActionContext } from "../message-suggestion-action";
-import { MAX_TASK_DRAFT_LENGTH } from "../../../../contracts/code-suggestion";
+import { MAX_TASK_DRAFT_LENGTH, WORKFLOW_ACTIONS } from "../../../../contracts/code-suggestion";
 import { CloseIcon } from "../../../ui/icons";
 import { ANNOTATION_ROOT_ATTRIBUTE, type OpenAnnotation } from "./annotation-markers";
 import { rangeToOffsets } from "./text-offsets";
@@ -186,6 +186,7 @@ export function useAnnotationSelection({
     };
     const onPointerDown = (event: PointerEvent) => {
       if (event.target instanceof Element && event.target.closest(".annotation-popover")) return;
+      if (event.button === 2) return;
       pointerDownRef.current = true;
       setSelection(null);
     };
@@ -223,11 +224,17 @@ export function useAnnotationSelection({
   useEffect(() => {
     if (!selection) return undefined;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (!isAddToChatShortcut(event, platform) || event.repeat || event.defaultPrevented) return;
+      if (event.repeat || event.defaultPrevented) return;
       // Typing elsewhere (composer, terminal, search) keeps its own Ctrl+L.
       const active = document.activeElement;
       if (isTextEntry(active) && !active?.closest(".annotation-popover")) return;
       if (active?.closest("[data-pi-terminal]")) return;
+      if (event.key === "Escape") {
+        window.getSelection()?.removeAllRanges();
+        setSelection(null);
+        return;
+      }
+      if (!isAddToChatShortcut(event, platform)) return;
       event.preventDefault();
       addSelection();
     };
@@ -324,66 +331,59 @@ function SelectionActions({
   return (
     <div
       className="annotation-popover annotation-add"
+      role="group"
+      aria-label="Selected text actions"
       ref={popoverRef}
-      style={{ top: popoverTop(anchor, 32), left: popoverLeft(anchor.left, width) }}
+      style={{
+        top: popoverTop(anchor, 32),
+        left: popoverLeft(anchor.left + (anchor.width - width) / 2, width),
+      }}
       // Keep the transcript selection alive through a click on a selection action.
       onMouseDown={(event) => event.preventDefault()}
     >
+      {open && (
+        <>
+          {WORKFLOW_ACTIONS.map(({ intent, label }) => (
+            <button
+              key={intent}
+              type="button"
+              className="annotation-add__button"
+              disabled={quote.length > MAX_TASK_DRAFT_LENGTH}
+              title={
+                quote.length > MAX_TASK_DRAFT_LENGTH
+                  ? "Select a shorter passage"
+                  : label + " using only the highlighted text"
+              }
+              onClick={() => {
+                window.getSelection()?.removeAllRanges();
+                open({ kind: "project", intent, quote: { kind: "selection", text: quote } });
+              }}
+            >
+              {label}
+            </button>
+          ))}
+          <span className="annotation-add__divider" aria-hidden="true" />
+        </>
+      )}
       <button
         className="annotation-add__button"
         data-testid="copy-selection"
+        title={"Copy · " + shortcutKeys(platform, "C").join(" ")}
         type="button"
         onClick={copy}
       >
         <span>{copied ? "Copied" : "Copy"}</span>
-        <ShortcutKeys keys={shortcutKeys(platform, "C")} />
       </button>
-      <span className="annotation-add__divider" aria-hidden="true" />
       <button
         className="annotation-add__button"
         data-testid="add-to-chat"
+        title={"Add to Chat · " + addToChatShortcutKeys(platform).join(" ")}
         type="button"
         onClick={onAdd}
       >
         <span>Add to Chat</span>
-        <ShortcutKeys keys={addToChatShortcutKeys(platform)} />
       </button>
-      {open && (
-        <>
-          <span className="annotation-add__divider" aria-hidden="true" />
-          <button
-            type="button"
-            className="annotation-add__button"
-            disabled={quote.length > MAX_TASK_DRAFT_LENGTH}
-            title={
-              quote.length > MAX_TASK_DRAFT_LENGTH
-                ? "Select a shorter passage to create a task"
-                : "Use only the highlighted text"
-            }
-            onClick={() => {
-              window.getSelection()?.removeAllRanges();
-              open({
-                kind: "project",
-                intent: "create-task",
-                quote: { kind: "selection", text: quote },
-              });
-            }}
-          >
-            Create task
-          </button>
-        </>
-      )}
     </div>
-  );
-}
-
-function ShortcutKeys({ keys }: { readonly keys: readonly string[] }) {
-  return (
-    <span className="annotation-add__keys" aria-hidden="true">
-      {keys.map((key) => (
-        <kbd key={key}>{key}</kbd>
-      ))}
-    </span>
   );
 }
 

@@ -1144,15 +1144,22 @@
 }
 
 .message-suggestion-passage:is(
-  :hover:not(
-    :has(.message-suggestion-passage:hover, a:hover, button:not(.message-suggestion-action):hover)
-  ),
-  :has(> .message-suggestion-action:focus-visible)
+  [data-actions-open],
+  :has(> .message-suggestion-action:is(:focus-visible, :hover))
 ) {
-  background-color: color-mix(in srgb, var(--accent) 19%, var(--surface));
-  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 19%, var(--surface));
+  background-color: var(--accent-tint-bg);
+  box-shadow: 0 0 0 4px var(--accent-tint-bg);
   outline: 1px solid var(--accent-tint-border);
   outline-offset: 3px;
+}
+
+.workflow-action-menu__scope {
+  display: block;
+  padding: 5px 8px 7px;
+  color: var(--muted-strong);
+  font: 500 12px/1.4 var(--font-ui);
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 4px;
 }
 
 .message-suggestion-action {
@@ -1205,7 +1212,8 @@ li.message-suggestion-passage > .message-suggestion-action {
   height: 13px;
 }
 
-.message-suggestion-passage:hover:not(:has(.message-suggestion-passage:hover))
+.timeline-surface:not(:has(.annotation-add, [data-actions-open]))
+  .message-suggestion-passage:hover:not(:has(.message-suggestion-passage:hover))
   > .message-suggestion-action,
 .message-suggestion-action:focus-visible {
   opacity: 1;

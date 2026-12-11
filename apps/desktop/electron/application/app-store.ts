@@ -1031,7 +1031,8 @@ export class DesktopAppStore {
     { location, passage, quote }: ProjectTaskSource,
     purpose: "task" | "discovery",
   ): Promise<TaskReference | undefined> {
-    if (quote && purpose === "task") return { kind: "message", passage: quote.text };
+    if (quote && (purpose === "task" || quote.kind === "selection"))
+      return { kind: "message", passage: quote.text };
     if (location) {
       const workspace = this.workspaceRefFromState(target.workspaceId);
       if (!workspace || location.workspaceId !== target.workspaceId) {

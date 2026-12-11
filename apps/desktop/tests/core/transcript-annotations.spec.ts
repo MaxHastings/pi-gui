@@ -16,6 +16,7 @@ import {
   writeProjectExtension,
 } from "../helpers/electron-app";
 import { appendMessagesToSessionFile, sessionFilePathFromCatalog } from "../helpers/session-file";
+import { seedScriptedProvider, startScriptedOpenAiServer } from "../helpers/scripted-openai-server";
 import { formatAnnotatedPrompt } from "../../src/features/conversation/annotations/annotation-prompt";
 
 const REPLY =
@@ -77,6 +78,63 @@ async function launchWithTranscript(
   await appendMessagesToSessionFile(sessionFilePath, messages);
   return launchDesktop(userDataDir, { testMode: "background" });
 }
+
+test("selection actions keep Build and Maintain inside the highlighted words", async ({}, info) => {
+  const server = await startScriptedOpenAiServer(() => ({
+    text: "Skip this. Restore the last file. Leave this out.",
+  }));
+  const profile = await makeUserDataDir();
+  const agentDir = join(profile, "agent");
+  await seedScriptedProvider(agentDir, server.baseUrl);
+  const workspace = await makeWorkspace("selected-scope");
+  const app = await launchDesktop(profile, {
+    agentDir,
+    initialWorkspaces: [workspace],
+    testMode: "background",
+  });
+  try {
+    const page = await app.firstWindow();
+    await createNamedThread(page, "Selected words");
+    const composer = page.getByTestId("composer");
+    await composer.fill("What can we improve?");
+    await page.getByTestId("send").click();
+    const reply = page.locator(".timeline-item--assistant").last();
+    await expect(reply).toContainText("Restore the last file");
+    await expect(page.getByRole("button", { name: "Stop run" })).toHaveCount(0);
+    await composer.fill("Keep this draft");
+    const toolbar = page.getByRole("group", { name: "Selected text actions" });
+    for (const action of ["Build", "Maintain"]) {
+      await waitForTimelineLayout(page);
+      await dragSelect(page, "Restore the last file");
+      await expect(toolbar).toBeVisible();
+      await page.mouse.down({ button: "right" });
+      await page.mouse.up({ button: "right" });
+      await expect(page.locator("[data-message-workflow-menu]")).toHaveCount(0);
+      await page.screenshot({ path: info.outputPath(action + "-selection.png") });
+      await toolbar.getByRole("button", { name: action, exact: true }).click();
+      await expect(page.getByRole("button", { name: "Try this", exact: true })).toBeEnabled();
+      const request = server.requests.at(-1)!;
+      expect(request.messages.at(-1)?.content.split("Selected message passage:\n\n").at(-1)).toBe(
+        "Restore the last file",
+      );
+      expect(request.toolNames).not.toContain("write");
+      await expect(composer).toHaveValue("Keep this draft");
+    }
+    await waitForTimelineLayout(page);
+    await reply.locator("p").first().click({ button: "right" });
+    const menu = page.locator("[data-message-workflow-menu]");
+    await expect(menu.getByText("Paragraph")).toBeVisible();
+    await menu.getByRole("button", { name: "Maintain" }).hover();
+    await expect(reply.locator("[data-actions-open]")).toHaveCount(1);
+    await page.screenshot({ path: info.outputPath("passage.png") });
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
+    expect(server.requests).toHaveLength(3);
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});
 
 test("highlighted text creates a task scoped to the rendered words and preserves the composer", async ({}, info) => {
   const harness = await launchWithTranscript("highlight-task", [

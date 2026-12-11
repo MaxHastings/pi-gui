@@ -23,7 +23,9 @@ how to try it and what remains unverified.
    the original recommendation or the discovery context to check the scope. Start task
    waits for preparation. If the rewrite fails or repeats the recommendation, choose
    **Retry** or **Use original**. Neither starts work. Review or edit the draft first.
-   **Create task** also works directly, from a whole reply or from highlighted words.
+   Select words in a message for **Build**, **Maintain** or **Create task** on just
+   those words. Right-click a paragraph or list item to act on the passage. A heading
+   can include the following block. **Task from reply** uses the whole answer.
 4. **Start task** sends the approved text with the configured instruction and enables the
    session's normal tools. A new task thread takes its name from the approved text. The
    first approval also names a Build or Maintain thread that still has its original label.
