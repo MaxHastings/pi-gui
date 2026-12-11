@@ -26,13 +26,11 @@ import {
   type CodeSuggestionRequest,
   type CodeSuggestionResult,
   type ProjectSuggestionSource,
-  type ProjectWorkflowRecommendation,
   type SuggestionSource,
   type SuggestionCard,
 } from "../../../contracts/code-suggestion";
 import type { SessionRef } from "@pi-gui/session-driver/types";
 import type { WorkspaceSessionTarget } from "../../../contracts/desktop-state";
-import type { TranscriptMessage } from "../../../contracts/timeline-types";
 import { SuggestionHistoryPane } from "./suggestion-history-pane";
 import type { PiDesktopApi } from "../../../contracts/ipc";
 import {
@@ -42,12 +40,6 @@ import {
   SuggestionWorkflow,
   type PlanProgress,
 } from "./suggestion-workflow";
-
-const availabilityLabels = {
-  "try-now": "Try now",
-  parallel: "Can start now",
-  after: "After this run",
-} as const;
 
 interface SuggestionBatch {
   readonly result: CodeSuggestionResult;
@@ -91,7 +83,6 @@ export function useSuggestionsPane(
     readonly editingQueuedMessageId?: string;
     readonly readText: () => string;
     readonly running: boolean;
-    readonly prefetchAfter?: readonly TranscriptMessage[];
   },
 ) {
   const [entry, setEntry] = useState<
@@ -111,39 +102,6 @@ export function useSuggestionsPane(
     ReadonlyMap<string, readonly UnfinishedPlan[]>
   >(() => new Map());
   useEffect(() => setEntry(undefined), [threadKey]);
-  const latestReplyId = draft.prefetchAfter
-    ?.filter((item) => item.kind === "message" && item.role === "assistant" && item.text.trim())
-    .at(-1)?.id;
-  const prefetchKey = latestReplyId ? `${threadKey}/${latestReplyId}` : "";
-  const lastPrefetch = useRef("");
-  const [prefetchedWorkflow, setPrefetchedWorkflow] = useState<{
-    readonly key: string;
-    readonly recommendation: ProjectWorkflowRecommendation;
-  }>();
-  const sessionId = draft.target?.sessionId;
-  const api = draft.api;
-  useEffect(() => {
-    if (!threadKey || !api || !sessionId || !prefetchKey || entry) return;
-    const key = prefetchKey;
-    if (lastPrefetch.current === key) return;
-    const timer = window.setTimeout(() => {
-      lastPrefetch.current = key;
-      api
-        .getCodeSuggestion({
-          source: { kind: "project", intent: "next-step" },
-          sessionId,
-          runId: crypto.randomUUID(),
-          prefetch: true,
-        })
-        .then(({ workflowRecommendation }) => {
-          if (lastPrefetch.current === key && workflowRecommendation) {
-            setPrefetchedWorkflow({ key, recommendation: workflowRecommendation });
-          }
-        })
-        .catch(() => {});
-    }, 250);
-    return () => window.clearTimeout(timer);
-  }, [api, entry, prefetchKey, sessionId, threadKey]);
 
   function close() {
     setEntry(undefined);
@@ -212,10 +170,7 @@ export function useSuggestionsPane(
       openBuild: () => open({ kind: "project", intent: "next-step" }),
       openMaintain: () =>
         open(maintenanceByThread.current.get(threadKey) ?? { kind: "project", intent: "maintain" }),
-      recommendation:
-        prefetchKey && prefetchedWorkflow?.key === prefetchKey
-          ? prefetchedWorkflow.recommendation
-          : undefined,
+      recommendation: undefined,
     },
     openHistory: () => setEntry({ kind: "history", threadKey }),
     close,
@@ -542,15 +497,7 @@ export function SuggestionsPane({
   const maintaining = fromProject && source.intent === "maintain";
   const canFocus =
     fromProject && ["maintain", "next-step", "continue", "pivot"].includes(source.intent);
-  const actionSource =
-    savedStep?.source ??
-    (maintaining && selected?.maintenance
-      ? {
-          ...source,
-          intent:
-            selected.maintenance === "repair" ? ("investigate" as const) : ("cleanup" as const),
-        }
-      : source);
+  const actionSource = savedStep?.source ?? source;
   const focus = fromProject ? source.focus : undefined;
   const customFocus =
     focus && !(maintaining && MAINTENANCE_TOPICS.some((topic) => topic === focus))
@@ -743,17 +690,16 @@ export function SuggestionsPane({
                     : undefined
                 : undefined
             }
-            plan={(request, prefetch) =>
+            plan={(request) =>
               api.planCodeSuggestion({
                 ...request,
                 source: actionSource,
                 sessionId,
                 runId,
-                prefetch,
                 continuePlaytestId,
               })
             }
-            run={(request) => {
+            run={(request, separate) => {
               const input = {
                 ...request,
                 source: actionSource,
@@ -761,7 +707,7 @@ export function SuggestionsPane({
                 runId,
                 continuePlaytestId,
               };
-              if (selected.availability !== "parallel") return api.buildCodeSuggestion(input);
+              if (!separate) return api.buildCodeSuggestion(input);
               return api.runSuggestionSeparately(input).then((thread) => {
                 setSeparateThread(thread);
                 return null;
@@ -783,14 +729,10 @@ export function SuggestionsPane({
                 : undefined
             }
             onMakeSmaller={() => track({ type: "smaller" })}
-            onExpandScope={
-              isProjectSuggestionSource(actionSource) && actionSource.intent === "cleanup"
-                ? () => track({ type: "larger" })
-                : undefined
-            }
+            onExpandScope={() => track({ type: "larger" })}
             onBuildStarted={(stepId) => {
               onProgress(stepId);
-              if (selected.availability !== "parallel") close();
+              close();
             }}
             onAddToDraft={
               onAddToDraft &&
@@ -1003,23 +945,9 @@ export function SuggestionsPane({
                   >
                     <kbd aria-hidden="true">{index + 1}</kbd>
                     <span className="suggestions-pane__idea">
-                      {(idea.maintenance ||
-                        idea.availability ||
-                        (index === 0 && ideas.length > 1)) && (
+                      {index === 0 && ideas.length > 1 && (
                         <span className="suggestions-pane__idea-meta">
-                          {idea.maintenance && (
-                            <span className="suggestions-pane__choice-scope">
-                              {idea.maintenance === "repair" ? "Repair" : "Prevent"}
-                            </span>
-                          )}
-                          {idea.availability && (
-                            <span className="suggestions-pane__choice-scope">
-                              {availabilityLabels[idea.availability]}
-                            </span>
-                          )}
-                          {index === 0 && ideas.length > 1 && (
-                            <span className="suggestions-pane__recommended">Recommended</span>
-                          )}
+                          <span className="suggestions-pane__recommended">Recommended</span>
                         </span>
                       )}
                       <strong>{suggestionPreview(idea.title, 140)}</strong>
@@ -1178,6 +1106,12 @@ export function SuggestionsPane({
                 {"files" in context ? (
                   <>
                     {context.focus && <p>Focus · {context.focus}</p>}
+                    {context.inspected?.length ? (
+                      <>
+                        <p>Inspected by the agent</p>
+                        <pre>{context.inspected.join("\n")}</pre>
+                      </>
+                    ) : null}
                     {context.recentRequest && (
                       <>
                         <p>Recent request</p>

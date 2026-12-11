@@ -209,8 +209,12 @@ function HistoryEvent({ entry }: { readonly entry: SuggestionHistoryEntry }) {
     case "playtest":
       content = (
         <p>
-          {entry.result === "works" ? "Playtest passed" : "Playtest still broken"} ·{" "}
-          {entry.step.outcome}
+          {entry.result === "works"
+            ? "Observation: works"
+            : entry.result === "still-broken"
+              ? "Observation: still broken"
+              : "Observation: inconclusive"}{" "}
+          · {entry.step.outcome}
         </p>
       );
       break;
@@ -226,6 +230,9 @@ function HistoryEvent({ entry }: { readonly entry: SuggestionHistoryEntry }) {
       break;
     case "back":
       content = <p>Returned to suggestions</p>;
+      break;
+    case "separate-starting":
+      content = <p>Separate task requested at {entry.commit.slice(0, 12)}.</p>;
       break;
     case "closed":
       content = <p>Returned to thread</p>;

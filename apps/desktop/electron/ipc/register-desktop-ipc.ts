@@ -116,7 +116,6 @@ type WorkspaceOwner = Pick<
   | "getSuggestionHistory"
   | "recordSuggestionHistory"
   | "clearSuggestionDraft"
-  | "pauseSuggestionPrefetch"
   | "getCodeSuggestion"
   | "planCodeSuggestion"
   | "buildCodeSuggestion"
@@ -1210,10 +1209,6 @@ function registerWorkspaceFileIpc(
     },
   );
   const pendingSuggestions = new WeakMap<Electron.WebContents, AbortController>();
-  const planPrefetchScopes = new WeakMap<
-    Electron.WebContents,
-    { readonly runId: string; readonly controller: AbortController }
-  >();
   const completeSuggestion = async <T>(
     contents: Electron.WebContents,
     complete: (target: SessionRef, signal: AbortSignal) => Promise<T>,
@@ -1227,11 +1222,9 @@ function registerWorkspaceFileIpc(
     pendingSuggestions.set(contents, controller);
     contents.once("destroyed", abort);
     contents.once("render-process-gone", abort);
-    const resumePrefetch = workspace.pauseSuggestionPrefetch();
     try {
       return await complete(target, controller.signal);
     } finally {
-      resumePrefetch();
       clearTimeout(timeout);
       contents.removeListener("destroyed", abort);
       contents.removeListener("render-process-gone", abort);
@@ -1251,11 +1244,8 @@ function registerWorkspaceFileIpc(
     desktopIpc.recordSuggestionInteraction,
     expectSuggestionInteraction,
     (input, { contents }) => {
-      const scope = planPrefetchScopes.get(contents);
-      if (input.event.type === "closed" && scope?.runId === input.runId) {
-        scope.controller.abort("closed-suggestions");
-        planPrefetchScopes.delete(contents);
-      }
+      if (input.event.type === "closed")
+        pendingSuggestions.get(contents)?.abort("closed-suggestions");
       const target = windows.targetForSender(contents);
       if (target?.sessionId !== input.sessionId) {
         if (
@@ -1275,30 +1265,6 @@ function registerWorkspaceFileIpc(
       return;
     return workspace.clearSuggestionDraft(target);
   });
-  const suggest = <T>(
-    contents: Electron.WebContents,
-    prefetch: boolean,
-    complete: (target: SessionRef, signal: AbortSignal) => Promise<T>,
-    runId?: string,
-  ) => {
-    if (!prefetch) return completeSuggestion(contents, complete);
-    const target = windows.targetForSender(contents);
-    if (!target || process.env.PI_APP_TEST_DISABLE_SUGGESTION_PREFETCH === "1") {
-      return Promise.resolve({
-        state: "unavailable" as const,
-        message: "There is no suggestion to prefetch.",
-      });
-    }
-    const timeout = AbortSignal.timeout(60_000);
-    if (!runId) return complete(target, timeout);
-    let scope = planPrefetchScopes.get(contents);
-    if (scope?.runId !== runId) {
-      scope?.controller.abort("replaced");
-      scope = { runId, controller: new AbortController() };
-      planPrefetchScopes.set(contents, scope);
-    }
-    return complete(target, AbortSignal.any([timeout, scope.controller.signal]));
-  };
   handleSuggestion(
     desktopIpc.getCodeSuggestion,
     (raw) => {
@@ -1310,7 +1276,6 @@ function registerWorkspaceFileIpc(
         throw new Error("Invalid previous suggestions.");
       }
       return {
-        prefetch: input.prefetch === true,
         sessionId: expectNonEmptyString(input.sessionId, "sessionId"),
         runId: expectSuggestionRunId(input.runId),
         source: expectSuggestionSource(input.source),
@@ -1320,13 +1285,13 @@ function registerWorkspaceFileIpc(
       };
     },
     (input, { contents }) =>
-      suggest(contents, input.prefetch, (target, signal) =>
+      completeSuggestion(contents, (target, signal) =>
         target.sessionId === input.sessionId
           ? workspace.getCodeSuggestion(
               target,
               input.source,
               signal,
-              input.prefetch ? undefined : input.runId,
+              input.runId,
               input.previous,
               input.similarTo,
             )
@@ -1339,20 +1304,10 @@ function registerWorkspaceFileIpc(
   const expectPlanRun = (raw: unknown) => ({
     ...expectSuggestionPlanRequest(raw),
     runId: expectSuggestionRunId(expectRecord(raw, "suggestion request").runId),
-    prefetch: expectRecord(raw, "suggestion request").prefetch === true,
   });
   handleSuggestion(desktopIpc.planCodeSuggestion, expectPlanRun, (input, { contents }) =>
-    suggest(
-      contents,
-      input.prefetch,
-      (target, signal) =>
-        workspace.planCodeSuggestion(
-          target,
-          input,
-          signal,
-          input.prefetch ? undefined : input.runId,
-        ),
-      input.runId,
+    completeSuggestion(contents, (target, signal) =>
+      workspace.planCodeSuggestion(target, input, signal, input.runId),
     ),
   );
   const expectBuild = (raw: unknown) => {
@@ -1677,8 +1632,9 @@ function expectSuggestionInteraction(raw: unknown) {
     case "playtest": {
       const suggestion = expectSuggestionIdea(value.suggestion);
       if (
-        suggestion.availability !== "try-now" ||
-        (value.result !== "works" && value.result !== "still-broken")
+        value.result !== "works" &&
+        value.result !== "still-broken" &&
+        value.result !== "inconclusive"
       ) {
         throw new Error("Invalid playtest result.");
       }
@@ -1739,14 +1695,8 @@ function expectSuggestionPlanRequest(raw: unknown): CodeSuggestionPlanRequest {
     throw new Error("Invalid suggestion plan.");
   }
   const source = expectSuggestionSource(input.source);
-  if (
-    input.largerThan !== undefined &&
-    (input.smallerThan !== undefined ||
-      !("kind" in source) ||
-      source.kind !== "project" ||
-      source.intent !== "cleanup")
-  ) {
-    throw new Error("Only a cleanup plan can expand its scope.");
+  if (input.largerThan !== undefined && input.smallerThan !== undefined) {
+    throw new Error("Choose one scope adjustment.");
   }
   return {
     sessionId: expectNonEmptyString(input.sessionId, "sessionId"),
@@ -1774,9 +1724,8 @@ function expectSuggestionBuildStep(raw: unknown): SuggestionBuildStep {
 function expectParallelSuggestionBasis(raw: unknown) {
   const value = expectRecord(raw, "separate task basis");
   const commit = expectNonEmptyString(value.commit, "checkout commit");
-  const workRevision = expectNonEmptyString(value.workRevision, "work revision");
-  if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(commit) || !/^[a-f0-9]{64}$/.test(workRevision)) {
+  if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(commit)) {
     throw new Error("Invalid separate task basis.");
   }
-  return { commit, workRevision };
+  return { commit };
 }

@@ -965,10 +965,9 @@ export interface PiDesktopApi {
     readonly source: SuggestionSource;
     readonly previous?: readonly CodeSuggestion[];
     readonly similarTo?: CodeSuggestion;
-    readonly prefetch?: true;
   }): Promise<CodeSuggestionResult>;
   planCodeSuggestion(
-    request: CodeSuggestionPlanRequest & { readonly runId: string; readonly prefetch?: true },
+    request: CodeSuggestionPlanRequest & { readonly runId: string },
   ): Promise<CodeSuggestionPlanResult>;
   buildCodeSuggestion(
     request: BuildCodeSuggestionRequest & { readonly runId: string },

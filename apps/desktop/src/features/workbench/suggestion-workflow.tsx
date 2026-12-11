@@ -131,8 +131,8 @@ export function SuggestionWorkflow({
   readonly onPlanBuild: (id: string) => void;
   readonly running: boolean;
   readonly actionLabel?: string;
-  readonly plan: (request: PlanRequest, prefetch?: true) => Promise<CodeSuggestionPlanResult>;
-  readonly run: (request: BuildRequest) => Promise<string | null>;
+  readonly plan: (request: PlanRequest) => Promise<CodeSuggestionPlanResult>;
+  readonly run: (request: BuildRequest, separate?: boolean) => Promise<string | null>;
   readonly onAddToDraft?: (
     choices: readonly SuggestionChoice[],
     result: CodeSuggestionPlanResult | undefined,
@@ -147,6 +147,7 @@ export function SuggestionWorkflow({
 }) {
   const [decisions, setDecisions] = useState<readonly Decision[]>(progress?.decisions ?? []);
   const [editIndex, setEditIndex] = useState<number>();
+  const [customAnswer, setCustomAnswer] = useState("");
   const editing = editIndex === undefined ? undefined : decisions[editIndex];
   const [result, setResult] = useState<CodeSuggestionPlanResult | undefined>(
     savedStep || savedPlaytest
@@ -162,6 +163,7 @@ export function SuggestionWorkflow({
   const [playtestPassed, setPlaytestPassed] = useState(false);
   const [starting, setStarting] = useState(false);
   const [buildError, setBuildError] = useState<string>();
+  const [observation, setObservation] = useState<PlaytestResult["result"]>();
   const active = useRef(false);
   useEffect(() => {
     active.current = true;
@@ -173,7 +175,6 @@ export function SuggestionWorkflow({
   const heading = useRef<HTMLHeadingElement>(null);
   const busy = useRef(false);
   const scopeRevision = useRef(progress?.scopeRevision);
-  const warmedQuestion = useRef<Question | undefined>(undefined);
 
   function remember(nextDecisions: readonly Decision[], nextResult: CodeSuggestionPlanResult) {
     onProgress({
@@ -182,14 +183,6 @@ export function SuggestionWorkflow({
       result: nextResult,
       scopeRevision: scopeRevision.current,
     });
-    if (nextResult.state === "ready" && suggestion.availability === "try-now") {
-      onSaveStep({
-        id: stepId,
-        action: "playtest",
-        step: nextResult.step,
-        choices: selectedChoices(nextDecisions),
-      }).catch(showActionError);
-    }
   }
 
   function reviseScope(direction: ScopeRevision["direction"], previous: ReadyPlan) {
@@ -242,22 +235,6 @@ export function SuggestionWorkflow({
   });
 
   useEffect(() => {
-    if (result?.state !== "question" || warmedQuestion.current === result) return;
-    warmedQuestion.current = result;
-    const choices = selectedChoices(decisions);
-    for (const answer of result.options) {
-      plan(
-        {
-          suggestion,
-          choices: [...choices, { question: result.question, answer }],
-          ...scopeRequest(scopeRevision.current),
-        },
-        true,
-      ).catch(() => {});
-    }
-  }, [decisions, plan, result, suggestion]);
-
-  useEffect(() => {
     if (
       editing ||
       result?.state === "question" ||
@@ -271,7 +248,11 @@ export function SuggestionWorkflow({
     }
   }, [editing, playtestPassed, result]);
 
-  async function act(step: SuggestionBuildStep, playtest?: PlaytestResult["result"]) {
+  async function act(
+    step: SuggestionBuildStep,
+    playtest?: PlaytestResult["result"],
+    separate = false,
+  ) {
     if (busy.current) return;
     busy.current = true;
     setStarting(true);
@@ -295,17 +276,21 @@ export function SuggestionWorkflow({
         setFailedPlaytest(true);
         if (running) return;
       }
-      const error = await run({
-        suggestion,
-        choices: savedStep?.choices ?? selectedChoices(decisions),
-        step,
-        ...(savedStep?.action === "build" ? { savedStepId: stepId } : {}),
-        ...(result?.state === "ready" ? { parallelBasis: result.parallelBasis } : {}),
-        ...(playtest === "still-broken" ? { repairPlaytestId: stepId } : {}),
-      });
+      const error = await run(
+        {
+          suggestion,
+          choices: savedStep?.choices ?? selectedChoices(decisions),
+          step,
+          ...(savedStep?.action === "build" ? { savedStepId: stepId } : {}),
+          ...(result?.state === "ready" ? { parallelBasis: result.parallelBasis } : {}),
+          ...(playtest === "still-broken" ? { repairPlaytestId: stepId } : {}),
+        },
+        separate,
+      );
       if (!active.current) return;
-      if (error === null) onBuildStarted(stepId);
-      else setBuildError(error);
+      if (error === null) {
+        if (!separate) onBuildStarted(stepId);
+      } else setBuildError(error);
     } finally {
       busy.current = false;
       if (active.current) setStarting(false);
@@ -326,6 +311,11 @@ export function SuggestionWorkflow({
     }
   }
 
+  async function recordObservation(step: SuggestionBuildStep, result: PlaytestResult["result"]) {
+    await onPlaytest({ type: "playtest", id: stepId, suggestion, step, result });
+    if (active.current) setObservation(result);
+  }
+
   function showActionError(error: unknown) {
     if (!active.current) return;
     setBuildError(
@@ -335,15 +325,14 @@ export function SuggestionWorkflow({
     );
   }
 
-  const availability = suggestion.availability;
-  const saveForLater = running && (!availability || availability === "after");
+  const saveForLater = running;
   const question = editing ?? (result?.state === "question" ? result : undefined);
-  const canShrink = result?.state === "ready" && availability !== "try-now" && !savedStep;
+  const canShrink = result?.state === "ready" && !savedStep;
   const canExpand = canShrink && Boolean(onExpandScope);
   const canRestoreScope = Boolean(result && scopeRevision.current?.direction === "larger");
-  const discuss = !savedStep && !availability ? onAddToDraft : undefined;
+  const discuss = !savedStep ? onAddToDraft : undefined;
   const readyCleanup = result?.state === "ready" && Boolean(onExpandScope);
-  const showMoreOptions = !readyCleanup && Boolean(canShrink || discuss || onMoreLike);
+  const showMoreOptions = Boolean(canShrink || onMoreLike || (!readyCleanup && discuss));
 
   function answer(current: Pick<Question, "question" | "options">, selected: string) {
     if (busy.current) return;
@@ -352,6 +341,7 @@ export function SuggestionWorkflow({
       { question, answer: selected },
       editIndex === undefined ? undefined : decisions[editIndex]?.answer,
     );
+    setCustomAnswer("");
     next([
       ...decisions.slice(0, editIndex ?? decisions.length),
       { question, options, answer: selected },
@@ -364,6 +354,8 @@ export function SuggestionWorkflow({
       aria-label="Plan this suggestion"
       onKeyDown={(event) => {
         if (!question) return;
+        if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement)
+          return;
         const index = numberedChoice(event, question.options.length);
         const selected = index === undefined ? undefined : question.options[index];
         if (selected) answer(question, selected);
@@ -424,6 +416,27 @@ export function SuggestionWorkflow({
               </div>
             ))}
           </div>
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (customAnswer.trim()) answer(question, customAnswer.trim());
+            }}
+          >
+            <label>
+              Your answer
+              <input
+                value={customAnswer}
+                onChange={(event) => setCustomAnswer(event.target.value)}
+              />
+            </label>
+            <button
+              type="submit"
+              className="button button--secondary"
+              disabled={!customAnswer.trim()}
+            >
+              Continue
+            </button>
+          </form>
         </>
       ) : null}
       {!question && !playtestPassed && result?.state === "ready" ? (
@@ -443,11 +456,42 @@ export function SuggestionWorkflow({
               </p>
             ))}
           <PlanDetails step={result.step} />
-          {availability === "parallel" ? (
+          <details className="suggestions-pane__disclosure">
+            <summary>Record an observation</summary>
+            <p>Record what you observed for this outcome.</p>
+            <div className="suggestions-pane__actions">
+              {(
+                [
+                  ["works", "Works"],
+                  ["still-broken", "Still broken"],
+                  ["inconclusive", "Inconclusive"],
+                ] as const
+              ).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  className="button button--secondary"
+                  onClick={() => {
+                    recordObservation(result.step, value).catch(showActionError);
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            {observation && (
+              <p role="status">
+                Observation saved: {observation === "still-broken" ? "still broken" : observation}.
+              </p>
+            )}
+          </details>
+          {result.parallelBasis && (
             <p className="suggestions-pane__hint">
-              Runs in a separate checkout from the committed project.
+              Separate work starts at commit {result.parallelBasis.commit.slice(0, 12)}. Uncommitted
+              changes are not included.
             </p>
-          ) : (availability === "after" || !availability) && !running ? (
+          )}
+          {!running ? (
             <p className="suggestions-pane__hint">Starts with fresh context in this checkout.</p>
           ) : null}
           <div className="suggestions-pane__actions">
@@ -456,23 +500,30 @@ export function SuggestionWorkflow({
               className="button button--primary"
               disabled={starting || (Boolean(savedStep?.action === "build") && running)}
               onClick={() => {
-                if (availability === "try-now") act(result.step, "works").catch(showActionError);
-                else if (saveForLater) save(result.step).catch(showActionError);
+                if (saveForLater) save(result.step).catch(showActionError);
                 else act(result.step).catch(showActionError);
               }}
             >
               {starting
                 ? "Starting…"
-                : availability === "try-now"
-                  ? "Works"
-                  : saveForLater
-                    ? savedStep
-                      ? "Waiting for current run"
-                      : "Save for later"
-                    : availability === "parallel"
-                      ? "Start in separate worktree"
-                      : actionLabel}
+                : saveForLater
+                  ? savedStep
+                    ? "Waiting for current run"
+                    : "Save for later"
+                  : actionLabel}
             </button>
+            {result.parallelBasis && !savedStep && !savedPlaytest && (
+              <button
+                type="button"
+                className="button button--secondary"
+                disabled={starting}
+                onClick={() => {
+                  act(result.step, undefined, true).catch(showActionError);
+                }}
+              >
+                Start in separate worktree
+              </button>
+            )}
             {canExpand && (
               <button
                 type="button"
@@ -493,34 +544,12 @@ export function SuggestionWorkflow({
                 Discuss
               </button>
             )}
-            {availability === "try-now" ? (
-              <>
-                <button
-                  type="button"
-                  className="button button--secondary"
-                  disabled={starting || (failedPlaytest && running)}
-                  onClick={() => {
-                    act(result.step, "still-broken").catch(showActionError);
-                  }}
-                >
-                  {failedPlaytest ? "Fix this" : running ? "Still broken" : "Still broken · Fix it"}
-                </button>
-                <button
-                  type="button"
-                  className="button button--secondary"
-                  disabled={starting}
-                  onClick={() => onPlanBuild(stepId)}
-                >
-                  Plan a build for this idea
-                </button>
-              </>
-            ) : null}
           </div>
           {failedPlaytest && running ? (
             <p role="status">Failure saved. You can start the repair when the current run ends.</p>
           ) : null}
           {buildError ? <p role="alert">{buildError}</p> : null}
-          {buildError && availability === "parallel" ? (
+          {buildError && result.parallelBasis ? (
             <button
               type="button"
               className="button button--secondary"
@@ -661,7 +690,7 @@ export function SuggestionWorkflow({
                         More like this
                       </button>
                     )}
-                    {discuss && (
+                    {discuss && !readyCleanup && (
                       <button
                         type="button"
                         className="button button--secondary"

@@ -406,7 +406,6 @@ export default function App() {
       editingQueuedMessageId,
       readText: () => composerDraftRef.current,
       running: selectedSessionRunning,
-      prefetchAfter: selectedSessionRunning ? undefined : selectedTranscriptForSession?.transcript,
     },
   );
   const handleViewFileInDiff = useCallback((path: string) => {

@@ -7,6 +7,7 @@ import {
   ModelRuntime,
   type CreateAgentSessionOptions,
   type ResourceLoader,
+  type ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
 import type { SessionModelSelection, WorkspaceRef } from "@pi-gui/session-driver";
 import { messageText } from "./session-supervisor-utils.js";
@@ -18,6 +19,7 @@ interface InMemoryCompletionOptions {
   readonly thinkingLevel?: string;
   readonly signal?: AbortSignal;
   readonly requireSuccessfulResponse?: boolean;
+  readonly customTools?: ToolDefinition[];
 }
 
 export async function completeInMemory(
@@ -45,7 +47,8 @@ export async function completeInMemory(
     resourceLoader,
     settingsManager,
     sessionManager: SessionManager.inMemory(workspace.path),
-    tools: [],
+    tools: options.customTools?.map(({ name }) => name) ?? [],
+    ...(options.customTools ? { customTools: options.customTools } : {}),
   };
   if (options.model) {
     const selectedModel = modelRuntime.getModel(options.model.provider, options.model.modelId);

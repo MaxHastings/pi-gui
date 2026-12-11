@@ -217,6 +217,29 @@ export class PiSdkDriver implements SessionDriver {
     );
   }
 
+  runSuggestionAgent(
+    workspace: WorkspaceRef,
+    prompt: string,
+    model: SessionModelSelection,
+    signal: AbortSignal,
+    systemPrompt: string,
+    customTools: import("@earendil-works/pi-coding-agent").ToolDefinition[],
+  ): Promise<string | null> {
+    return completeInMemory(
+      workspace,
+      {
+        prompt,
+        systemPrompt,
+        model,
+        signal,
+        customTools,
+        thinkingLevel: "low",
+        requireSuccessfulResponse: true,
+      },
+      { agentDir: this.agentDir },
+    );
+  }
+
   generateThreadTitle(
     workspace: WorkspaceRef,
     options: GenerateThreadTitleOptions,

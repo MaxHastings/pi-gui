@@ -7,13 +7,14 @@ import type {
   SuggestionSource,
   SuggestionBuildStep,
 } from "./code-suggestion";
+import type { SessionRef } from "@pi-gui/session-driver/types";
 
 export interface PlaytestResult {
   readonly type: "playtest";
   readonly id: string;
   readonly suggestion: CodeSuggestion;
   readonly step: SuggestionBuildStep;
-  readonly result: "works" | "still-broken";
+  readonly result: "works" | "still-broken" | "inconclusive";
 }
 
 export interface SavedSuggestionStep {
@@ -55,12 +56,14 @@ export type SuggestionHistoryEvent =
       readonly result: CodeSuggestionPlanResult;
     }
   | { readonly type: "queued"; readonly messageId: string; readonly text: string }
+  | { readonly type: "separate-starting"; readonly commit: string }
   | {
       readonly type: "sent";
       readonly route: "build" | "draft" | "queue" | "separate" | "repair";
       readonly text: string;
       readonly savedStepId?: string;
       readonly continuedPlaytestId?: string;
+      readonly child?: SessionRef;
     }
   | { readonly type: "queue-cancelled" | "queue-failed"; readonly messageId: string }
   | { readonly type: "draft-cleared" }

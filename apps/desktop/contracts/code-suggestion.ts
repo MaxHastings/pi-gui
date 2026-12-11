@@ -65,6 +65,7 @@ export interface MessageSuggestionContext {
 }
 
 export interface ProjectSuggestionContext extends ProjectSuggestionSource {
+  readonly inspected?: readonly string[];
   readonly selectedCode?: CodeSuggestionContext;
   readonly referencePassage?: MessageSuggestionContext;
   readonly directoryFiles?: readonly string[];
@@ -75,13 +76,12 @@ export interface ProjectSuggestionContext extends ProjectSuggestionSource {
   readonly playtestResults?: readonly {
     readonly title: string;
     readonly outcome: string;
-    readonly result: "works" | "still-broken";
+    readonly result: "works" | "still-broken" | "inconclusive";
   }[];
   readonly lastRunOutcome?: "completed" | "stopped" | "failed" | "incomplete";
   readonly inProgressRequest?: string;
   readonly steeringAmendments?: readonly string[];
   readonly checkoutHead?: string;
-  readonly workRevision?: string;
   readonly queuedRequests?: readonly string[];
   readonly savedSteps?: readonly string[];
   readonly changedFiles?: readonly { readonly path: string; readonly status: string }[];
@@ -173,7 +173,6 @@ export interface CodeSuggestionPlanRequest {
 
 export interface ParallelSuggestionBasis {
   readonly commit: string;
-  readonly workRevision: string;
 }
 
 export const MAX_SUGGESTION_PLAN_TEXT_LENGTH = 16_384;
