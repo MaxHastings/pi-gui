@@ -84,6 +84,7 @@ interface ComposerPanelProps {
   readonly modelOnboarding: ModelOnboardingState;
   readonly onOpenModelSettings: (section: ModelOnboardingSettingsSection) => void;
   readonly workflow: ComposerSuggestionWorkflow;
+  readonly commandDraft: boolean;
   readonly onSubmit: (deliverAs?: "steer" | "followUp") => void;
   readonly onSubmitDictation: (draft: string) => void;
   readonly onStop: () => void;
@@ -145,6 +146,7 @@ export function ComposerPanel({
   modelOnboarding,
   onOpenModelSettings,
   workflow,
+  commandDraft,
   onSubmit,
   onSubmitDictation,
   onStop,
@@ -232,7 +234,7 @@ export function ComposerPanel({
             <div className="composer__footer">
               {running && hasComposerInput && (
                 <div className="composer__delivery" role="group" aria-label="While Pi works">
-                  {composerDraft.trimStart().startsWith("/") ? (
+                  {commandDraft ? (
                     <button
                       type="button"
                       className="button button--secondary"
@@ -292,6 +294,7 @@ export function ComposerPanel({
                     <PlusIcon />
                   </button>
                   <button
+                    key={running ? "stop" : "send"}
                     aria-label={running ? "Stop run" : "Send message"}
                     className="button button--primary button--cta-icon"
                     data-testid="send"

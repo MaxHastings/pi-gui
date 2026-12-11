@@ -41,6 +41,11 @@ import { Workbench } from "../features/workbench/workbench";
 import { renderBuiltinToolPanel } from "../features/workbench/builtin-tools";
 import { useWorkbenchWidth } from "../features/workbench/use-workbench-width";
 import type { WorkspaceFileLine } from "../features/conversation/workspace-file-line";
+import {
+  hasRuntimeSlashCommand,
+  incompleteComposerCommandMessage,
+  parseComposerCommand,
+} from "../../contracts/composer-commands";
 import { buildModelOptions } from "../features/conversation/composer-commands";
 import { getDesktopShortcutLabel } from "../../contracts/ipc";
 import { CommandPaletteSurface } from "../features/command-palette/command-palette-surface";
@@ -1234,6 +1239,19 @@ export default function App() {
                     openSettings(
                       selectedWorkspace?.rootWorkspaceId ?? selectedWorkspace?.id,
                       section,
+                    )
+                  }
+                  commandDraft={
+                    selectedSessionRunning &&
+                    composerDraft.trimStart().startsWith("/") &&
+                    Boolean(
+                      hasRuntimeSlashCommand(
+                        composerDraft,
+                        selectedRuntime,
+                        selectedSessionCommands,
+                      ) ||
+                      parseComposerCommand(composerDraft) ||
+                      incompleteComposerCommandMessage(composerDraft),
                     )
                   }
                   onSubmit={(deliverAs) => submitComposerDraft({ deliverAs })}
