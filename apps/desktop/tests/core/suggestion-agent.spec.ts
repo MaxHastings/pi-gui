@@ -824,6 +824,8 @@ test("printed discovery calls show an explanation and a bounded read-only retry"
     expect(requestText(second!)).toContain(requestText(original!));
     expect(requestText(second!)).toContain("Do not print tool requests.");
     expect(requestText(third!)).toBe(requestText(second!));
+    expectFreshRequest(second!, requestText(second!));
+    expectFreshRequest(third!, requestText(second!));
     expect(third!.toolNames).not.toContain("write");
   } finally {
     await app.close();

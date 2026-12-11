@@ -1120,7 +1120,6 @@ export class DesktopAppStore {
       const transcript = () =>
         this.sessionState.transcriptCache.get(key) ?? this.driver.getTranscript(target);
       const settings = this.state.suggestionPrompts;
-      const freshContext = request.action !== "another" && !settings.keepPriorContext;
       if (request.action === "create-task") {
         const reference = await this.resolveSuggestionReference(target, request.source, "task");
         await this.conversationOwner.sendMessageToSession(
@@ -1130,7 +1129,7 @@ export class DesktopAppStore {
           {
             preserveComposer: true,
             messageTag: CREATED_TASK_TAG,
-            freshContext,
+            freshContext: !settings.keepPriorContext,
             ...(reference
               ? { taskReference: wrapTaskReference(describeTaskReference(reference)) }
               : {}),
@@ -1174,7 +1173,7 @@ export class DesktopAppStore {
         if (turn.retry) {
           prompt = turn.prompt.text;
           const guidance =
-            "Use the available read-only tools through the tool interface. Return your recommendation in plain language. Do not print tool requests.";
+            "Call the tools listed for this turn by their exact names. If workspace_read is listed, call workspace_read with the relative file path. Return your recommendation in plain language. Do not print tool requests.";
           if (turn.reply && printedToolCall(turn.reply.text) && !prompt.endsWith(guidance)) {
             prompt += "\n\n" + guidance;
           }
@@ -1188,7 +1187,9 @@ export class DesktopAppStore {
         preserveComposer: true,
         toolMode: "read-only",
         messageTag,
-        freshContext,
+        // A retry of Build or Maintain replays its self-contained prompt. Only
+        // "Give me another" depends on the preceding recommendation.
+        freshContext: messageTag !== SUGGESTION_MESSAGE_TAGS.another && !settings.keepPriorContext,
       });
     } finally {
       this.suggestionSends.delete(key);
