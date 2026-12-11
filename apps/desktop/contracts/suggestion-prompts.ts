@@ -6,9 +6,8 @@ export const DEFAULT_SUGGESTION_PROMPTS = {
   maintain:
     "Given the current project direction and recent work, look for areas of friction we should focus on reducing so that building towards the direction is smoother.",
   another: "Given the same context, suggest another direction we could take.",
-  prepare:
-    "Clean up the recommendation above into a concise, self-contained implementation task. Keep the intended change, its scope, any explicit constraints, and any requested checks. Remove conversational framing and repeated rationale. Return only the task.",
-  start: "Let's work on this. Start by checking that it still makes sense.",
+  prepare: "Before we begin please clean up the recommendation into a task.",
+  start: "Please work on this task.",
 };
 
 export type SuggestionPromptAction = keyof typeof DEFAULT_SUGGESTION_PROMPTS;

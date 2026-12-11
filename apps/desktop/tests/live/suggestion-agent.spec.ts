@@ -153,7 +153,7 @@ test("shows real Build and Maintain conversation turns and inline actions", asyn
     await waitForTimelineLayout(page);
     const startingAt = performance.now();
     await startTask.click();
-    await expect(users.last()).toContainText("Start by checking that it still makes sense.");
+    await expect(users.last()).toContainText(DEFAULT_SUGGESTION_PROMPTS.start);
     metrics.startPrompt = Math.round(performance.now() - startingAt);
     await writeFile(testInfo.outputPath("latency-ms.json"), JSON.stringify(metrics, null, 2));
     await expect(page.getByTestId("turn-changes").last()).toBeVisible({ timeout: 75_000 });
