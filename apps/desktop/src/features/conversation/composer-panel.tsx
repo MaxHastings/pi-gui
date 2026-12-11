@@ -80,6 +80,7 @@ interface ComposerPanelProps {
   readonly modelOnboarding: ModelOnboardingState;
   readonly onOpenModelSettings: (section: ModelOnboardingSettingsSection) => void;
   readonly onOpenNextStep: () => void;
+  readonly onOpenIssue: () => void;
   readonly onSubmit: () => void;
   readonly onSubmitDictation: (draft: string) => void;
   readonly onStop: () => void;
@@ -141,6 +142,7 @@ export function ComposerPanel({
   modelOnboarding,
   onOpenModelSettings,
   onOpenNextStep,
+  onOpenIssue,
   onSubmit,
   onSubmitDictation,
   onStop,
@@ -173,6 +175,9 @@ export function ComposerPanel({
               onClick={onOpenNextStep}
             >
               <SparkIcon /> Next step
+            </button>
+            <button type="button" className="button button--secondary" onClick={onOpenIssue}>
+              Something feels off
             </button>
           </div>
         )}

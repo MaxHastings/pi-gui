@@ -1190,6 +1190,7 @@ export default function App() {
                 ) : null}
                 <ComposerPanel
                   onOpenNextStep={suggestions.openNextStep}
+                  onOpenIssue={suggestions.openIssue}
                   key={selectedSessionKey}
                   preparingTaskDraft={extensionHostActions.preparingTaskDraft}
                   activeSlashCommand={slashMenu.activeSlashFlow?.command}

@@ -50,6 +50,11 @@ interface SuggestionSet {
   readonly similarTo?: CodeSuggestion;
 }
 
+interface SuggestionFetch {
+  readonly preference?: CodeSuggestion;
+  readonly paginate: boolean;
+}
+
 interface DirectionSnapshot {
   readonly runId: string;
   readonly batch?: SuggestionBatch;
@@ -175,6 +180,7 @@ export function useSuggestionsPane(
       });
     },
     openNextStep: () => open({ kind: "project", intent: "next-step" }),
+    openIssue: () => open({ kind: "project", intent: "investigate" }),
     openHistory: () => setEntry({ kind: "history", threadKey }),
     close,
     updateDraft: (next: SetStateAction<string>) => {
@@ -282,6 +288,8 @@ export function SuggestionsPane({
   const [batch, setBatch] = useState(direction?.batch ?? resume?.batch);
   const result = batch?.result;
   const [similarTo, setSimilarTo] = useState(direction?.similarTo);
+  const [loading, setLoading] = useState<SuggestionFetch>();
+  const [failedRefresh, setFailedRefresh] = useState<SuggestionFetch & { message: string }>();
   const [previousSets, setPreviousSets] = useState<readonly SuggestionSet[]>(
     direction?.previousSets ?? [],
   );
@@ -309,6 +317,11 @@ export function SuggestionsPane({
   }
 
   function pick(idea: SuggestionCard) {
+    if (loading || failedRefresh) {
+      requestVersion.current += 1;
+      setLoading(undefined);
+      setFailedRefresh(undefined);
+    }
     track({ type: "picked", suggestion: idea });
     setSelected(idea);
   }
@@ -337,11 +350,28 @@ export function SuggestionsPane({
     });
   }
 
-  function load(preference?: CodeSuggestion) {
+  function load(preference?: CodeSuggestion, paginate = false) {
     const version = ++requestVersion.current;
-    setBatch(undefined);
+    const fetch = { preference, paginate };
+    setLoading(fetch);
+    setFailedRefresh(undefined);
+    const previousBatch = batch?.result.state === "suggestion" ? batch : undefined;
     const finish = (result: CodeSuggestionResult) => {
-      if (requestVersion.current === version) setBatch({ result, running });
+      if (requestVersion.current !== version) return;
+      setLoading(undefined);
+      if (previousBatch && result.state !== "suggestion") {
+        setFailedRefresh({
+          ...fetch,
+          message:
+            result.state === "unavailable" ? result.message : "No different suggestions came back.",
+        });
+        return;
+      }
+      if (paginate && previousBatch) {
+        setPreviousSets((sets) => [...sets, { batch: previousBatch, similarTo }]);
+      }
+      setSimilarTo(preference);
+      setBatch({ result, running });
     };
     api
       .getCodeSuggestion({
@@ -357,20 +387,29 @@ export function SuggestionsPane({
   }
 
   function getMore(preference?: CodeSuggestion) {
-    if (!batch) return;
+    if (!batch || loading) return;
     track({ type: "more", similarTo: preference });
-    setPreviousSets([...previousSets, { batch, similarTo }]);
     if (batch.result.state === "suggestion") {
-      seen.current = [...seen.current, ...batch.result.suggestions].slice(-12);
+      const previous = new Map(
+        [...seen.current, ...batch.result.suggestions].map((idea) => [idea.title, idea]),
+      );
+      seen.current = [...previous.values()].slice(-12);
     }
-    setSimilarTo(preference);
-    load(preference);
+    load(preference, true);
   }
 
   function previousSet() {
+    if (loading?.paginate) {
+      requestVersion.current += 1;
+      setLoading(undefined);
+      track({ type: "back" });
+      return;
+    }
     const previous = previousSets.at(-1);
     if (!previous) return;
     requestVersion.current += 1;
+    setLoading(undefined);
+    setFailedRefresh(undefined);
     track({ type: "back" });
     setPreviousSets(previousSets.slice(0, -1));
     setSimilarTo(previous.similarTo);
@@ -669,25 +708,13 @@ export function SuggestionsPane({
                 aria-label="Suggestion direction"
               >
                 {source.intent === "next-step" ? (
-                  <>
-                    <button
-                      className="button button--secondary"
-                      type="button"
-                      onClick={() => changeIntent("pivot")}
-                    >
-                      Explore other directions
-                    </button>
-                    <details className="suggestions-pane__context">
-                      <summary>More options</summary>
-                      <button
-                        className="button button--secondary"
-                        type="button"
-                        onClick={() => changeIntent("investigate")}
-                      >
-                        Something feels off
-                      </button>
-                    </details>
-                  </>
+                  <button
+                    className="button button--secondary"
+                    type="button"
+                    onClick={() => changeIntent("pivot")}
+                  >
+                    Explore other directions
+                  </button>
                 ) : (
                   <button
                     className="button button--secondary"
@@ -813,14 +840,15 @@ export function SuggestionsPane({
                 <button
                   type="button"
                   className="button button--secondary"
+                  disabled={Boolean(loading)}
                   onClick={() => load(similarTo)}
                 >
                   Refresh suggestions
                 </button>
               </div>
             ) : null}
-            {!result ? <p role="status">Getting suggestions…</p> : null}
-            {result?.state === "none" ? (
+            {(!result || loading) && <p role="status">Getting suggestions…</p>}
+            {!loading && result?.state === "none" && (
               <p role="status">
                 {seen.current.length
                   ? "No different suggestions came back."
@@ -832,17 +860,27 @@ export function SuggestionsPane({
                         ? "No suggestion for this passage."
                         : "No suggestion for this code."}
               </p>
-            ) : null}
-            {result?.state === "unavailable" ? <p role="alert">{result.message}</p> : null}
-            {result && result.state !== "suggestion" ? (
-              <button
-                type="button"
-                className="button button--secondary"
-                onClick={() => load(similarTo)}
-              >
-                Retry
-              </button>
-            ) : null}
+            )}
+            {!loading && (failedRefresh || result?.state === "unavailable") && (
+              <p role="alert">
+                {failedRefresh?.message ?? (result?.state === "unavailable" ? result.message : "")}
+              </p>
+            )}
+            {!loading && (failedRefresh || (result && result.state !== "suggestion")) && (
+              <div className="suggestions-pane__actions">
+                <button
+                  type="button"
+                  className="button button--secondary"
+                  onClick={() =>
+                    failedRefresh
+                      ? load(failedRefresh.preference, failedRefresh.paginate)
+                      : load(similarTo)
+                  }
+                >
+                  Retry
+                </button>
+              </div>
+            )}
             <div className="suggestions-pane__choices" aria-label="Suggested ideas">
               {ideas.map((idea, index) => (
                 <div className="suggestions-pane__card" key={idea.title}>
@@ -874,12 +912,13 @@ export function SuggestionsPane({
                 <button
                   type="button"
                   className="button button--secondary suggestions-pane__more"
+                  disabled={Boolean(loading)}
                   onClick={() => getMore()}
                 >
                   Get more suggestions
                 </button>
               )}
-              {previousSets.length > 0 && (
+              {(previousSets.length > 0 || loading?.paginate) && (
                 <button type="button" className="button button--secondary" onClick={previousSet}>
                   Previous suggestions
                 </button>

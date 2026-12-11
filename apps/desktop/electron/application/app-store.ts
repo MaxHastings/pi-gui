@@ -1067,69 +1067,103 @@ export class DesktopAppStore {
       : previous.length
         ? "The developer asked for fresh suggestions. Explore different directions from the earlier options where supported by the project and source. Do not repeat those ideas with new wording."
         : "";
-    const generate = async (signal: AbortSignal): Promise<CodeSuggestionResult> => {
+    const prompt = JSON.stringify({
+      ...context,
+      ...(previous.length ? { previousSuggestions: previous.map(({ title }) => title) } : {}),
+      ...(similarTo ? { similarTo } : {}),
+    });
+    const systemPrompt = [instructions, novelty].filter(Boolean).join(" ");
+    const interrupted = (signal: AbortSignal): CodeSuggestionResult => ({
+      context,
+      state: "unavailable",
+      message:
+        signal.reason === "replaced"
+          ? "A newer suggestion replaced this request."
+          : "The selected model didn’t finish the suggestion within 90 seconds.",
+    });
+    const requestIdeas = async (
+      signal: AbortSignal,
+      systemPrompt: string,
+    ): Promise<CodeSuggestionResult | undefined> => {
+      if (signal.aborted) return interrupted(signal);
+      let response: string | null;
       try {
-        const response = await this.driver.generateCodeSuggestion(
+        response = await this.driver.generateCodeSuggestion(
           workspace,
-          JSON.stringify({
-            ...context,
-            ...(previous.length ? { previousSuggestions: previous } : {}),
-            ...(similarTo ? { similarTo } : {}),
-          }),
+          prompt,
           model,
           signal,
-          [instructions, novelty].filter(Boolean).join(" "),
+          systemPrompt,
         );
-        if (signal.aborted) {
-          return {
-            context,
-            state: "unavailable",
-            message:
-              signal.reason === "replaced"
-                ? "A newer suggestion replaced this request."
-                : "The selected model didn’t finish the suggestion within 90 seconds.",
-          };
-        }
-        if (response === null) {
-          return {
-            context,
-            state: "unavailable",
-            message: "The selected model is unavailable. Check your provider settings.",
-          };
-        }
-        const suggestions = parseCodeSuggestions(response, {
-          allowManualChecks: fromProject,
-          includeAvailability:
-            fromProject &&
-            request.intent !== "investigate" &&
-            "files" in context &&
-            Boolean(context.inProgressRequest),
-          excludedTitles: previous.map((idea) => idea.title),
-        })
-          .filter(
-            (suggestion) =>
-              suggestion.availability !== "try-now" ||
-              !("files" in context) ||
-              !context.playtestResults?.some(
-                ({ title, result }) =>
-                  result === "still-broken" &&
-                  title.toLowerCase() === suggestion.title.toLowerCase(),
-              ),
-          )
-          .map((suggestion) =>
-            suggestion.plan
-              ? {
-                  ...suggestion,
-                  plan: this.withParallelBasis(suggestion, suggestion.plan, context),
-                }
-              : suggestion,
-          );
+      } catch {
+        return signal.aborted
+          ? interrupted(signal)
+          : {
+              context,
+              state: "unavailable",
+              message: "The model request failed. Try again.",
+            };
+      }
+      if (signal.aborted) return interrupted(signal);
+      if (response === null) {
+        return {
+          context,
+          state: "unavailable",
+          message: "The selected model is unavailable. Check your provider settings.",
+        };
+      }
+      try {
+        const suggestions = parseIdeas(response);
         return suggestions.length
           ? { state: "suggestion", suggestions, context }
           : { state: "none", context };
       } catch {
-        return { state: "unavailable", context, message: "Couldn’t get a suggestion. Try again." };
+        return undefined;
       }
+    };
+    const parseIdeas = (response: string) => {
+      return parseCodeSuggestions(response, {
+        allowManualChecks: fromProject,
+        includeAvailability:
+          fromProject &&
+          request.intent !== "investigate" &&
+          "files" in context &&
+          Boolean(context.inProgressRequest),
+        excludedTitles: previous.map((idea) => idea.title),
+      })
+        .filter(
+          (suggestion) =>
+            suggestion.availability !== "try-now" ||
+            !("files" in context) ||
+            !context.playtestResults?.some(
+              ({ title, result }) =>
+                result === "still-broken" && title.toLowerCase() === suggestion.title.toLowerCase(),
+            ),
+        )
+        .map((suggestion) =>
+          suggestion.plan
+            ? {
+                ...suggestion,
+                plan: this.withParallelBasis(suggestion, suggestion.plan, context),
+              }
+            : suggestion,
+        );
+    };
+    const generate = async (signal: AbortSignal): Promise<CodeSuggestionResult> => {
+      const first = await requestIdeas(signal, systemPrompt);
+      if (first) return first;
+      if (runId) {
+        const corrected = await requestIdeas(
+          signal,
+          `${systemPrompt} The previous response could not be read. Return a JSON array only, with brief title and description fields and a plan when possible. Omit commentary and Markdown. Return [] if there is no suitable new idea.`,
+        );
+        if (corrected) return corrected;
+      }
+      return {
+        context,
+        state: "unavailable",
+        message: "The model returned suggestions the app couldn’t read.",
+      };
     };
     if (prefetchKey && !runId) {
       return (await this.nextStepPrefetch.warm(prefetchKey, signal, generate)) ?? { state: "none" };

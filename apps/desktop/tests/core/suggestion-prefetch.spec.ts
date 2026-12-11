@@ -220,8 +220,12 @@ test("loads plans with the cards and prefetches only answers to opened questions
     await expect(pane.getByRole("button", { name: "Save for later" })).toBeEnabled();
     await expect(pane.getByRole("button", { name: "Build this step" })).toHaveCount(0);
     await pane.getByRole("button", { name: "Back to suggestions" }).click();
-    await pane.getByRole("button", { name: "Refresh suggestions" }).click();
-    await expect(pane.getByRole("button", { name: /Show recent photos/ })).toBeVisible();
+    const refresh = pane.getByRole("button", { name: "Refresh suggestions" });
+    await refresh.click();
+    await expect(refresh).toHaveCount(0);
+    await expect(
+      pane.getByLabel("Suggested ideas").getByRole("button", { name: /Show recent photos/ }),
+    ).toBeVisible();
     await pane.getByText("Context used", { exact: true }).click();
     await expect(pane.getByText("Work in progress", { exact: true })).toBeVisible();
     await expect(pane.getByText("Working tree · album.ts", { exact: true })).toBeVisible();

@@ -150,6 +150,7 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     finishFreshIdeas = resolve;
   });
   let holdFirstFreshIdeas = true;
+  let invalidFreshIdeas = 0;
   let finishSuggestionDraft = () => {};
   const finishSuggestionDraftAfter = new Promise<void>((resolve) => {
     finishSuggestionDraft = resolve;
@@ -171,11 +172,13 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
       return { text: "Checking the selected step.", finishAfter: finishSuggestionDraftAfter };
     }
     if (typeof content === "string" && content.startsWith('{"kind":"project"')) {
-      const hold =
-        holdFirstFreshIdeas &&
-        content.includes("previousSuggestions") &&
-        !content.includes('"similarTo"');
+      const fresh = content.includes("previousSuggestions") && !content.includes('"similarTo"');
+      const hold = holdFirstFreshIdeas && fresh;
       if (hold) holdFirstFreshIdeas = false;
+      else if (fresh && invalidFreshIdeas < 2) {
+        invalidFreshIdeas += 1;
+        return { text: "The suggestion list is not JSON." };
+      }
       return {
         finishAfter: hold ? finishFreshIdeasAfter : undefined,
         text: JSON.stringify(
@@ -272,8 +275,7 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     }
     if (content.includes('"path":"main.py"')) {
       pythonResponses += 1;
-      if (pythonResponses <= 2)
-        return { text: pythonResponses === 1 ? "invalid response" : "null" };
+      if (pythonResponses <= 3) return { text: pythonResponses <= 2 ? "invalid response" : "null" };
       return { text: JSON.stringify([small]) };
     }
     return { text: JSON.stringify([small, medium, big]), finishAfter };
@@ -492,7 +494,9 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     await hoverPython();
     await getSuggestion.click();
     const retrySuggestions = suggestions.getByRole("button", { name: "Retry" });
-    await expect(suggestions.getByRole("alert")).toContainText("Couldn’t get a suggestion");
+    await expect(suggestions.getByRole("alert")).toContainText(
+      "The model returned suggestions the app couldn’t read.",
+    );
     await retrySuggestions.click();
     await expect(suggestions.getByRole("status")).toHaveText("No suggestion for this code.");
     await expect(ideas.locator(".suggestions-pane__choice")).toHaveCount(0);
@@ -928,6 +932,16 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     await expect(projectChoices.locator(".suggestions-pane__choice")).toHaveCount(3);
     finishFreshIdeas();
     await projectPane.getByRole("button", { name: "Get more suggestions" }).click();
+    await expect(projectPane.getByRole("alert")).toHaveText(
+      "The model returned suggestions the app couldn’t read.",
+    );
+    await expect(projectChoices.locator(".suggestions-pane__choice")).toHaveCount(3);
+    expect(invalidFreshIdeas).toBe(2);
+    const correctionInstructions = server.requests
+      .at(-1)
+      ?.messages.find(({ role }) => role === "developer")?.content;
+    expect(correctionInstructions).toContain("The previous response could not be read.");
+    await projectPane.getByRole("button", { name: "Retry", exact: true }).click();
     await expect(
       projectChoices.getByRole("button", { name: new RegExp(alternativeProject.title) }),
     ).toBeVisible();
@@ -973,8 +987,10 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     await nextStep.click();
     await expect(projectChoices.locator(".suggestions-pane__choice")).toHaveCount(2);
 
-    await projectPane.getByText("More options", { exact: true }).click();
-    await projectPane.getByRole("button", { name: "Something feels off" }).click();
+    const issueButton = restarted.getByRole("button", { name: "Something feels off", exact: true });
+    await expect(issueButton).toBeVisible();
+    await expect(projectPane.getByRole("button", { name: "Something feels off" })).toHaveCount(0);
+    await issueButton.click();
     await expect(projectPane.getByRole("heading", { name: "What feels off?" })).toBeFocused();
     await expect(projectChoices.locator(".suggestions-pane__choice")).toHaveCount(2);
     await expect(
