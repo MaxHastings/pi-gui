@@ -7,6 +7,7 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -139,6 +140,26 @@ export function FileEditorPane({
     };
   }, [activePath, api, workspace.id]);
 
+  const tabListRef = useRef<HTMLDivElement>(null);
+  const activeTabRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const list = tabListRef.current;
+    const tab = activeTabRef.current;
+    if (!list || !tab) return;
+
+    const revealActiveTab = () => {
+      const visible = list.getBoundingClientRect();
+      const active = tab.getBoundingClientRect();
+      if (active.left < visible.left) list.scrollLeft += active.left - visible.left;
+      else if (active.right > visible.right) list.scrollLeft += active.right - visible.right;
+    };
+    revealActiveTab();
+    const resize = new ResizeObserver(revealActiveTab);
+    resize.observe(list);
+    return () => resize.disconnect();
+  }, [activePath, tabs.tabs]);
+
   const showSource = !markdown || sourceMode;
   const requestSuggestion = useRef<(intent?: WorkflowIntent) => void>(null);
   const canSuggest = Boolean(
@@ -184,18 +205,20 @@ export function FileEditorPane({
             <span>{worktreeLabel}</span>
           </span>
         ) : null}
-        <div className="file-editor__tabs">
+        <div className="file-editor__tabs" ref={tabListRef}>
           {tabs.tabs.map((path) => {
             const selected = path === activePath;
             return (
               <div
                 className={`file-editor__tab ${selected ? "file-editor__tab--active" : ""}`}
                 data-testid="file-workbench-tab"
+                ref={selected ? activeTabRef : undefined}
                 key={path}
               >
                 <button
                   aria-current={selected ? "page" : undefined}
                   className="file-editor__tab-button"
+                  title={path}
                   type="button"
                   onClick={() => onActivate(path)}
                 >
@@ -213,7 +236,38 @@ export function FileEditorPane({
             );
           })}
         </div>
-        {activePath ? (
+      </div>
+      {activePath ? (
+        <div className="file-editor__file-bar">
+          <nav
+            aria-label="File path"
+            className="file-editor__breadcrumb"
+            data-testid="file-editor-breadcrumb"
+          >
+            {breadcrumbSegments(activePath).map((segment, index, segments) => (
+              <span key={`${segment}-${index}`}>
+                {index > 0 ? (
+                  <span className="file-editor__breadcrumb-sep" aria-hidden="true">
+                    ›
+                  </span>
+                ) : null}
+                {index === segments.length - 1 ? (
+                  <span aria-current="page" className="file-editor__breadcrumb-file">
+                    {segment}
+                  </span>
+                ) : (
+                  <button
+                    aria-label={`Reveal ${segment} in Files`}
+                    className="file-editor__breadcrumb-directory"
+                    type="button"
+                    onClick={() => onRevealDirectory(segments.slice(0, index + 1).join("/"))}
+                  >
+                    {segment}
+                  </button>
+                )}
+              </span>
+            ))}
+          </nav>
           <div className="file-editor__actions">
             {markdown ? (
               <button
@@ -256,49 +310,18 @@ export function FileEditorPane({
             />
             <button
               className="file-workbench__mode"
-              disabled={!activePath}
               type="button"
+              title="Reveal in file manager"
               onClick={() => {
                 void api.revealWorkspaceFile(workspace.id, activePath).catch((error: unknown) => {
                   setViewerError(error instanceof Error ? error.message : String(error));
                 });
               }}
             >
-              Open
+              Reveal file
             </button>
           </div>
-        ) : null}
-      </div>
-      {activePath ? (
-        <nav
-          aria-label="File path"
-          className="file-editor__breadcrumb"
-          data-testid="file-editor-breadcrumb"
-        >
-          {breadcrumbSegments(activePath).map((segment, index, segments) => (
-            <span key={`${segment}-${index}`}>
-              {index > 0 ? (
-                <span className="file-editor__breadcrumb-sep" aria-hidden="true">
-                  ›
-                </span>
-              ) : null}
-              {index === segments.length - 1 ? (
-                <span aria-current="page" className="file-editor__breadcrumb-file">
-                  {segment}
-                </span>
-              ) : (
-                <button
-                  aria-label={`Reveal ${segment} in Files`}
-                  className="file-editor__breadcrumb-directory"
-                  type="button"
-                  onClick={() => onRevealDirectory(segments.slice(0, index + 1).join("/"))}
-                >
-                  {segment}
-                </button>
-              )}
-            </span>
-          ))}
-        </nav>
+        </div>
       ) : null}
       <div className="file-editor__body">
         {renderEditorBody({

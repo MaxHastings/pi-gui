@@ -316,3 +316,78 @@ test("Files explorer drops the previous workspace tree after a folder switch", a
     await harness.close();
   }
 });
+
+test("keeps the active file tab visible when the tab strip overflows", async ({}, info) => {
+  const workspace = await makeWorkspace("file-tab-overflow");
+  const names = Array.from(
+    { length: 8 },
+    (_, index) => `source-module-with-a-long-name-${index + 1}.ts`,
+  );
+  await Promise.all(names.map((name) => writeFile(join(workspace, name), `// ${name}\n`)));
+  await writeFile(join(workspace, "opaque.bin"), Buffer.from([1, 0, 2]));
+
+  const harness = await launchDesktop(await makeUserDataDir(), {
+    initialWorkspaces: [workspace],
+    testMode: "background",
+  });
+  try {
+    const window = await harness.firstWindow();
+    await createNamedThread(window, "Check file tabs");
+    await selectSidePanel(window, "Files");
+    const tree = window.getByTestId("file-workbench-tree");
+    const editor = window.getByTestId("file-editor");
+    const strip = editor.locator(".file-editor__tabs");
+    const active = strip.locator(".file-editor__tab--active");
+    const selectFile = (name: string) => tree.getByRole("button", { name, exact: true }).click();
+    const expectActiveFile = async (name: string) => {
+      await expect(active.getByRole("button", { name, exact: true })).toHaveAttribute(
+        "aria-current",
+        "page",
+      );
+      await expect(
+        editor.getByTestId("file-editor-breadcrumb").locator('[aria-current="page"]'),
+      ).toHaveText(name);
+      await expect
+        .poll(() =>
+          active.evaluate((tab) => {
+            const box = tab.getBoundingClientRect();
+            const container = tab.parentElement!.getBoundingClientRect();
+            return box.left >= container.left - 1 && box.right <= container.right + 1;
+          }),
+        )
+        .toBe(true);
+      await expect(editor.getByRole("button", { name: "Build from this code" })).toBeEnabled();
+      await expect(editor.getByRole("button", { name: "Maintain from this code" })).toBeEnabled();
+    };
+    const firstFile = tree.getByRole("button", { name: names[0], exact: true });
+    await expect(firstFile).toHaveAttribute("aria-description", "1 line");
+    await expect(tree.getByRole("button", { name: "opaque.bin", exact: true })).not.toHaveAttribute(
+      "aria-description",
+      /lines?/,
+    );
+    for (const name of names) await selectFile(name);
+    await expect
+      .poll(() => strip.evaluate((list) => list.scrollWidth > list.clientWidth))
+      .toBe(true);
+    await expectActiveFile(names[7]!);
+    await harness.electronApp.evaluate(({ BrowserWindow }) => {
+      BrowserWindow.getAllWindows()[0]?.setSize(720, 840);
+    });
+    await expect.poll(() => window.evaluate(() => innerWidth)).toBeLessThanOrEqual(740);
+    const drawer = window.getByTestId("sidebar-drawer-backdrop");
+    await expect(drawer).toBeVisible();
+    await window.keyboard.press("Escape");
+    await expect(drawer).toHaveCount(0);
+    await expectActiveFile(names[7]!);
+    await window.screenshot({ path: info.outputPath("files-narrow.png") });
+    await active.getByRole("button", { name: `Close ${names[7]}` }).click();
+    await expectActiveFile(names[6]!);
+    await selectFile(names[0]!);
+    await expectActiveFile(names[0]!);
+    await writeFile(join(workspace, names[0]!), "first\nsecond\nthird");
+    await window.getByTestId("file-explorer").getByRole("button", { name: "Refresh" }).click();
+    await expect(firstFile).toHaveAttribute("aria-description", "3 lines");
+  } finally {
+    await harness.close();
+  }
+});

@@ -242,6 +242,7 @@ export const desktopIpc = {
   minimizeWindow: "pi-gui:minimize-window",
   closeWindow: "pi-gui:close-window",
   listWorkspaceFiles: "pi-gui:list-workspace-files",
+  getWorkspaceFileLineCounts: "pi-gui:get-workspace-file-line-counts",
   findRustReferences: "pi-gui:find-rust-references",
   suggestionHistory: "pi-gui:suggestion-history",
   recordSuggestionInteraction: "pi-gui:record-suggestion-interaction",
@@ -449,6 +450,8 @@ export type ChangedFilesResult =
       readonly state: "unavailable";
       readonly error: ChangedFilesError;
     };
+
+export const MAX_WORKSPACE_LINE_COUNT_BATCH = 24;
 
 export interface WorkspaceFilePreview {
   readonly path: string;
@@ -941,6 +944,10 @@ export interface PiDesktopApi {
     workspaceId: string,
     options?: { readonly force?: boolean },
   ): Promise<string[]>;
+  getWorkspaceFileLineCounts(
+    workspaceId: string,
+    paths: readonly string[],
+  ): Promise<readonly (number | null)[]>;
   readWorkspaceFile(workspaceId: string, filePath: string): Promise<WorkspaceFilePreview>;
   suggestionHistory(): Promise<readonly SuggestionHistoryEntry[]>;
   recordSuggestionInteraction(input: {

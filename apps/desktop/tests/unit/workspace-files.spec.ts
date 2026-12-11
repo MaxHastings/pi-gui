@@ -3,7 +3,10 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { listWorkspaceFiles } from "../../electron/platform/files/app-store-files";
+import {
+  countWorkspaceFileLines,
+  listWorkspaceFiles,
+} from "../../electron/platform/files/app-store-files";
 
 async function makeFolder(name: string): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), "pi-gui-workspace-files-"));
@@ -151,4 +154,18 @@ test("returns an empty list for a missing folder", async () => {
     force: true,
   });
   expect(files).toEqual([]);
+});
+
+test("counts text lines beyond the preview limit and skips binary files", async () => {
+  const workspace = await makeFolder("line-counts");
+  await writeFile(join(workspace, "long.txt"), `${"long line\r\n".repeat(25_000)}last`);
+  await writeFile(join(workspace, "empty.txt"), "");
+  await writeFile(join(workspace, "opaque.bin"), Buffer.from([1, 0, 2]));
+
+  expect(await countWorkspaceFileLines(workspace, "long.txt")).toBe(25_001);
+  expect(await countWorkspaceFileLines(workspace, "empty.txt")).toBe(0);
+  expect(await countWorkspaceFileLines(workspace, "opaque.bin")).toBeNull();
+  await expect(countWorkspaceFileLines(workspace, "../outside.txt")).rejects.toThrow(
+    "Path escapes workspace",
+  );
 });

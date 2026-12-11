@@ -48,6 +48,10 @@ export function FileWorkbench({
   const [listError, setListError] = useState<string | null>(null);
   const requestIdRef = useRef(0);
   const explorerRef = useRef<FileExplorerHandle>(null);
+  const loadLineCounts = useCallback(
+    (paths: readonly string[]) => api.getWorkspaceFileLineCounts(workspace.id, paths),
+    [api, workspace.id],
+  );
 
   const refresh = useCallback(
     (options: { readonly force?: boolean } = {}) => {
@@ -135,6 +139,7 @@ export function FileWorkbench({
         error={listError}
         files={files}
         loading={loading}
+        loadLineCounts={loadLineCounts}
         selectedPath={tabs.active}
         onSuggest={(path, kind, intent) =>
           onSuggest({

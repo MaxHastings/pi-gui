@@ -17,6 +17,7 @@ import {
 } from "../../ui/icons";
 import { WORKFLOW_ACTIONS, type WorkflowIntent } from "../../../contracts/code-suggestion";
 import { ancestorDirectoryPaths } from "./file-workbench-state";
+import { useFileLineCounts } from "./use-file-line-counts";
 import { buildFileTree, filterWorkspaceFiles, type FileTreeNode } from "./file-tree";
 
 export interface FileExplorerHandle {
@@ -27,6 +28,7 @@ interface FileExplorerProps {
   readonly ref: Ref<FileExplorerHandle>;
   readonly files: readonly string[] | null;
   readonly loading: boolean;
+  readonly loadLineCounts: (paths: readonly string[]) => Promise<readonly (number | null)[]>;
   readonly error: string | null;
   readonly selectedPath: string | null;
   readonly onSelect: (path: string) => void;
@@ -38,6 +40,7 @@ export function FileExplorer({
   ref,
   files,
   loading,
+  loadLineCounts,
   error,
   selectedPath,
   onSelect,
@@ -72,6 +75,7 @@ export function FileExplorer({
     [files, filter],
   );
   const tree = useMemo(() => buildFileTree(visibleFiles), [visibleFiles]);
+  const lineCounts = useFileLineCounts(treeRef, files, tree, expanded, loadLineCounts);
 
   useEffect(() => {
     if (!selectedPath) {
@@ -155,6 +159,7 @@ export function FileExplorer({
               key={node.path || node.name}
               expandAll={filterActive}
               expanded={expanded}
+              lineCounts={lineCounts}
               node={node}
               selectedPath={selectedPath}
               onSelect={onSelect}
@@ -197,6 +202,7 @@ function FileTreeRow({
   node,
   expandAll,
   expanded,
+  lineCounts,
   selectedPath,
   onSelect,
   onMenu,
@@ -205,6 +211,7 @@ function FileTreeRow({
   readonly node: FileTreeNode;
   readonly expandAll: boolean;
   readonly expanded: ReadonlySet<string>;
+  readonly lineCounts: ReadonlyMap<string, number | null>;
   readonly selectedPath: string | null;
   readonly onSelect: (path: string) => void;
   readonly onMenu: (
@@ -241,6 +248,7 @@ function FileTreeRow({
                 key={child.path || child.name}
                 expandAll={expandAll}
                 expanded={expanded}
+                lineCounts={lineCounts}
                 node={child}
                 selectedPath={selectedPath}
                 onSelect={onSelect}
@@ -256,6 +264,7 @@ function FileTreeRow({
   return (
     <FileTreeFileRow
       name={node.name}
+      lineCount={lineCounts.get(node.path)}
       path={node.path}
       selected={selectedPath === node.path}
       onSelect={onSelect}
@@ -266,12 +275,14 @@ function FileTreeRow({
 
 function FileTreeFileRow({
   name,
+  lineCount,
   path,
   selected,
   onSelect,
   onMenu,
 }: {
   readonly name: string;
+  readonly lineCount: number | null | undefined;
   readonly path: string;
   readonly selected: boolean;
   readonly onSelect: (path: string) => void;
@@ -291,6 +302,13 @@ function FileTreeFileRow({
     <button
       className={`file-workbench__tree-row file-workbench__tree-row--file ${selected ? "file-workbench__tree-row--selected" : ""}`}
       data-file-path={path}
+      aria-label={name}
+      aria-description={
+        lineCount == null
+          ? undefined
+          : `${lineCount.toLocaleString()} ${lineCount === 1 ? "line" : "lines"}`
+      }
+      title={path}
       ref={rowRef}
       style={{ "--depth": depthFromPath(path) } as CSSProperties}
       type="button"
@@ -300,7 +318,16 @@ function FileTreeFileRow({
       <span className="file-workbench__tree-icon">
         <FileIcon />
       </span>
-      <span>{name}</span>
+      <span className="file-workbench__tree-name">{name}</span>
+      {lineCount != null && (
+        <span
+          className="file-workbench__line-count"
+          aria-hidden="true"
+          title={`${lineCount.toLocaleString()} ${lineCount === 1 ? "line" : "lines"}`}
+        >
+          {lineCount.toLocaleString()}
+        </span>
+      )}
     </button>
   );
 }

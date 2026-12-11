@@ -13,6 +13,7 @@ import {
 } from "../../contracts/composer-attachments";
 import {
   desktopIpc,
+  MAX_WORKSPACE_LINE_COUNT_BATCH,
   type ChangedFilesResult,
   type CustomProviderProbeInput,
   type CustomProviderProbeResult,
@@ -33,6 +34,7 @@ import {
 import type { DesktopAppStore } from "../application/app-store";
 import type { NotificationPermissionService } from "../platform/notification-permission";
 import type { EditorService } from "../platform/editors/editor-service";
+import { countWorkspaceFileLines } from "../platform/files/app-store-files";
 import { findRustReferences } from "../platform/files/rust-references";
 import { showFilePreviewMenu } from "../platform/files/file-preview-menu";
 import type { TerminalService } from "../platform/terminal-service";
@@ -1130,6 +1132,25 @@ function registerWorkspaceFileIpc(
       }
       const options = expectWorkspaceFileListOptions(rawOptions);
       return capabilities.listWorkspaceFiles(workspacePath, options);
+    },
+  );
+  ipcMain.handle(
+    desktopIpc.getWorkspaceFileLineCounts,
+    async (event, rawWorkspaceId: unknown, rawPaths: unknown) => {
+      windows.windowForSender(event.sender);
+      const workspaceId = expectNonEmptyString(rawWorkspaceId, "workspaceId");
+      const workspacePath = workspace.getWorkspacePath(workspaceId);
+      if (
+        !workspacePath ||
+        !Array.isArray(rawPaths) ||
+        rawPaths.length > MAX_WORKSPACE_LINE_COUNT_BATCH
+      ) {
+        throw new Error("Invalid file line count request.");
+      }
+      const paths = (rawPaths as unknown[]).map((value) => expectNonEmptyString(value, "filePath"));
+      return Promise.all(
+        paths.map((filePath) => countWorkspaceFileLines(workspacePath, filePath).catch(() => null)),
+      );
     },
   );
   ipcMain.handle(

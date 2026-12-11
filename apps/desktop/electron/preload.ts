@@ -644,6 +644,10 @@ contextBridge.exposeInMainWorld("piApp", {
     }) as ReturnType<PiDesktopApi["findRustReferences"]>,
   listWorkspaceFiles: (workspaceId: string, options?: { readonly force?: boolean }) =>
     ipcRenderer.invoke(desktopIpc.listWorkspaceFiles, workspaceId, options) as Promise<string[]>,
+  getWorkspaceFileLineCounts: (workspaceId: string, paths: readonly string[]) =>
+    ipcRenderer.invoke(desktopIpc.getWorkspaceFileLineCounts, workspaceId, paths) as ReturnType<
+      PiDesktopApi["getWorkspaceFileLineCounts"]
+    >,
   readWorkspaceFile: (workspaceId: string, filePath: string) =>
     ipcRenderer.invoke(
       desktopIpc.readWorkspaceFile,

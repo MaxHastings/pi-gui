@@ -334,7 +334,7 @@
 
 .file-workbench--split {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 260px;
+  grid-template-columns: minmax(0, 1fr) clamp(140px, 36%, 260px);
   min-height: 0;
   overflow: hidden;
 }
@@ -351,8 +351,8 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 36px;
-  padding: 4px 8px 0;
+  min-width: 0;
+  padding: 0 8px;
   border-bottom: 1px solid var(--border);
 }
 
@@ -384,20 +384,25 @@
   flex: 1 1 auto;
   gap: 4px;
   overflow-x: auto;
+  scrollbar-width: thin;
 }
 
 .file-editor__tab {
   display: flex;
   align-items: center;
-  max-width: 180px;
-  border: 1px solid transparent;
-  border-bottom: 0;
-  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+  flex: 0 0 auto;
+  min-height: 37px;
+  max-width: min(180px, 100%);
+  border-bottom: 2px solid transparent;
+}
+
+.file-editor__tab:hover {
+  background: var(--overlay-hover);
 }
 
 .file-editor__tab--active {
   background: var(--surface-muted);
-  border-color: var(--border);
+  border-bottom-color: var(--accent);
 }
 
 .file-editor__tab-button {
@@ -405,7 +410,7 @@
   padding: 6px 8px;
   border: 0;
   background: transparent;
-  color: var(--ink);
+  color: var(--muted-strong);
   font-size: 12px;
   font-weight: 600;
   overflow: hidden;
@@ -413,7 +418,12 @@
   white-space: nowrap;
 }
 
+.file-editor__tab--active .file-editor__tab-button {
+  color: var(--ink);
+}
+
 .file-editor__tab-close {
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -430,11 +440,21 @@
   background: var(--surface);
 }
 
+.file-editor__file-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 4px 8px 4px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
 .file-editor__actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
-  flex: 0 0 auto;
+  margin-inline-start: auto;
 }
 
 .file-editor__copy {
@@ -466,10 +486,12 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 4px;
-  padding: 6px 12px;
-  border-bottom: 1px solid var(--border);
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 3px 0;
   color: var(--muted-soft);
   font-size: 11px;
+  overflow-wrap: anywhere;
 }
 
 .file-editor__breadcrumb-sep {
@@ -721,7 +743,7 @@
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 8px;
+  padding: 4px 8px;
   border-bottom: 1px solid var(--border);
 }
 
@@ -856,6 +878,21 @@
 .file-workbench__tree-row--file:hover,
 .file-workbench__tree-row--selected {
   background: var(--surface-muted);
+}
+
+.file-workbench__tree-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-workbench__line-count {
+  flex: none;
+  margin-inline-start: auto;
+  color: var(--muted-soft);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
 }
 
 .file-workbench__tree-icon {

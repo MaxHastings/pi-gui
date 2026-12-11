@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
-import { open, readdir, readFile } from "node:fs/promises";
+import { constants } from "node:fs";
+import { open, readdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 import ignore from "ignore";
@@ -72,6 +73,36 @@ export async function readWorkspaceFile(
       binary,
       sizeBytes: stats.size,
     };
+  } finally {
+    await handle.close();
+  }
+}
+
+export async function countWorkspaceFileLines(
+  workspacePath: string,
+  filePath: string,
+): Promise<number | null> {
+  const resolved = await resolveExistingWorkspacePath(workspacePath, filePath);
+  // Check before opening so special files such as FIFOs cannot block the explorer.
+  const info = await stat(resolved);
+  if (!info.isFile()) return null;
+  const handle = await open(resolved, constants.O_RDONLY | constants.O_NONBLOCK);
+  try {
+    if (!(await handle.stat()).isFile()) return null;
+    const buffer = Buffer.alloc(64 * 1024);
+    let lines = 0;
+    let lastByte: number | undefined;
+    for (;;) {
+      const { bytesRead } = await handle.read(buffer, 0, buffer.length, null);
+      if (bytesRead === 0) break;
+      const chunk = buffer.subarray(0, bytesRead);
+      if (chunk.includes(0)) return null;
+      for (const byte of chunk) {
+        if (byte === 10) lines += 1;
+      }
+      lastByte = chunk[bytesRead - 1];
+    }
+    return lines + (lastByte === undefined || lastByte === 10 ? 0 : 1);
   } finally {
     await handle.close();
   }
