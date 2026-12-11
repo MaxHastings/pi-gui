@@ -5,6 +5,11 @@ decide what to build or fix next. Give [Pi](https://github.com/earendil-works/pi
 direction, ask it to inspect your code, then approve one task and review the resulting diff.
 You can also start with a task you already have in mind.
 
+![Pi GUI showing a completed task and its checks beside the one-line diff in Review](./docs/images/pi-gui-review.png)
+
+_In this sample notes app, Pi fixed a bug that always returned the first note.
+Review shows the exact change alongside the checks Pi ran._
+
 **[Run this fork from source](#run-this-fork).** This fork has no published builds yet.
 The downloads at pi-gui.com, the Homebrew cask and the desktop update checker all point
 to upstream. To update this fork, pull the latest changes from `MaxHastings/pi-gui` and
