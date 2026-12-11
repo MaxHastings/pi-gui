@@ -8,6 +8,10 @@ You can also start with a task you already have in mind.
 **To try this fork, [run it from source](#run-this-fork).** The downloads at pi-gui.com,
 the upstream GitHub releases and the upstream Homebrew cask install Matthew Lam’s version.
 
+The [v1.0.1 release](https://github.com/MaxHastings/pi-gui/releases/tag/v1.0.1) and earlier
+builds predate the workflow below. The desktop update checker still points to upstream.
+To update a source checkout, pull the latest changes from this fork and run `pnpm install` again.
+
 ## From a project idea to a reviewed change
 
 Open a local project and optionally enter a **Project direction**. For example, “Make it

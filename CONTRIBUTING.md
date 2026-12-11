@@ -1,11 +1,16 @@
-# Contributing to pi-gui
+# Contributing to Max Hastings’s Pi GUI fork
 
-Thanks for your interest in improving pi-gui. This guide covers local setup, the
-test lanes, and what "done" means for a change.
+For changes to [this fork’s workflow](./README.md#from-a-project-idea-to-a-reviewed-change),
+choose **MaxHastings/pi-gui** as the base repository when opening a pull request.
+GitHub may offer the upstream repository by default.
+
+For changes to Build, Maintain or task approval, check that discovery leaves the checkout
+unchanged, the user can edit or cancel a draft, and Review shows the approved change.
+See the [desktop guide](./apps/desktop/README.md#working-in-small-steps) for test coverage.
 
 ## Prerequisites
 
-- Node 20+
+- Node.js 22.19 or newer
 - [pnpm](https://pnpm.io), managed through `corepack`; `pnpm-lock.yaml` is the
   authoritative lockfile
 

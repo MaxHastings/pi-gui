@@ -1,6 +1,9 @@
 # Desktop App
 
-Codex-style Electron shell for `pi`, with Playwright E2E coverage organized by test lane.
+This is the Electron app for [Max Hastings’s Pi GUI fork](../../README.md).
+[Run from source](../../README.md#run-this-fork) to try the project workflow below.
+The release and packaging instructions here describe developer checks. The app’s
+update checker still links to upstream releases.
 
 macOS is the primary desktop UI verification target. Pull-request CI runs the Core suite on Linux under Xvfb and pushes to `main` run it on macOS; Windows CI validates packaging only. The Linux run does not establish native macOS behavior.
 
@@ -143,9 +146,9 @@ pnpm --filter @pi-gui/desktop run test:e2e:all
 
 ## Marketing media
 
-The root commands own published marketing outputs:
+These commands generate assets for the inherited upstream website.
 
-- `pnpm marketing:media` records the README and pi-gui.com media in
+- `pnpm marketing:media` records website media in
   `apps/website/public/media/`: the hero video and poster, and light and dark stills of the thread
   list, review, terminal and command palette. It runs
   [`scripts/product-media/capture.media.ts`](scripts/product-media/capture.media.ts), which drives
