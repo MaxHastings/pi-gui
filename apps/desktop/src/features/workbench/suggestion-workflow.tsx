@@ -437,8 +437,11 @@ export function SuggestionWorkflow({
       ) : null}
       {!result ? (
         <>
+          <div className="suggestions-pane__planning" role="status">
+            <span className="suggestions-pane__planning-spinner" aria-hidden="true" />
+            <h2>Planning the next step…</h2>
+          </div>
           <p>{suggestion.description}</p>
-          <p role="status">Planning the next step…</p>
         </>
       ) : null}
       {savedStep?.choices.length ? (

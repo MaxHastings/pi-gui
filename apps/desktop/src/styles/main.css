@@ -3988,6 +3988,31 @@ button.suggestions-pane__source:hover {
   gap: 16px;
 }
 
+.suggestions-pane__planning {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--accent-tint-border);
+  border-radius: var(--radius-lg);
+  background: var(--accent-tint-bg);
+}
+
+.suggestions-pane__planning-spinner {
+  flex: 0 0 18px;
+  height: 18px;
+  border: 2px solid var(--border-heavy);
+  border-top-color: var(--accent);
+  border-radius: var(--radius-pill);
+  animation: session-row-spin 900ms linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .suggestions-pane__planning-spinner {
+    animation: none;
+  }
+}
+
 .suggestions-pane__workflow > footer {
   margin-top: 8px;
 }

@@ -225,7 +225,9 @@ test("prefetches the next step and each visible branch without recording unseen 
       .getByLabel("Suggested ideas")
       .getByRole("button", { name: /Search by camera/ })
       .click();
-    await expect(pane.getByRole("status")).toHaveText("Planning the next step…");
+    const planning = pane.getByRole("status").filter({ hasText: "Planning the next step…" });
+    await expect(planning.getByRole("heading", { name: "Planning the next step…" })).toBeVisible();
+    await expect(planning.locator(".suggestions-pane__planning-spinner")).toBeVisible();
     await expect(pane.getByText(ideas[2]!.description, { exact: true })).toBeVisible();
     await pane.getByRole("button", { name: "Back to suggestions" }).click();
     await pane

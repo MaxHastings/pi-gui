@@ -233,7 +233,7 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
       }
       if (content.includes(firstAnswer)) {
         planFailures += 1;
-        if (planFailures === 1) return { text: "malformed response" };
+        if (planFailures <= 2 || planFailures === 4) return { text: "malformed response" };
         return {
           text: JSON.stringify({
             state: "question",
@@ -564,6 +564,10 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     await expect(workflow.getByRole("alert")).toContainText(
       "The model returned a plan the app couldn’t read",
     );
+    expect(planFailures).toBe(2);
+    expect(
+      server.requests.at(-1)?.messages.find(({ role }) => role === "developer")?.content,
+    ).toContain("Your previous response could not be read as a valid plan.");
     await workflow.getByRole("button", { name: "Retry" }).click();
     await expect(workflow.getByRole("heading", { name: secondQuestion })).toBeFocused();
     await expect(workflow.getByRole("heading", { name: firstQuestion })).toHaveCount(0);
@@ -600,6 +604,8 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     await expect(choiceHistory).not.toContainText(secondAnswer);
     await choiceHistory.getByRole("button", { name: "Change answer 1" }).click();
     await workflow.getByRole("button", { name: firstAnswer }).click();
+    await expect(workflow.getByRole("heading", { name: secondQuestion })).toBeFocused();
+    expect(planFailures).toBe(5);
     await workflow.getByRole("button", { name: secondAnswer }).click();
     await expect(workflow.getByRole("heading", { name: step.outcome })).toBeFocused();
     await page.screenshot({ path: info.outputPath("suggestion-ready.png") });

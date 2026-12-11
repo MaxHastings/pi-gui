@@ -1197,7 +1197,15 @@ export class DesktopAppStore {
       state: "unavailable" as const,
       message: "The next step timed out. Try again.",
     };
-    const generate = async (signal: AbortSignal): Promise<CodeSuggestionPlanResult> => {
+    const instructions = request.continuePlaytestId
+      ? `${SUGGESTION_PLANNING_PROMPT} The developer explicitly chose to plan a build for the selected idea. Use the recorded playtest as evidence only for the behavior that was checked. Scope a missing part of the selected idea, or explain if the checkout already provides the whole outcome.`
+      : isProjectSuggestionSource(request.source) && request.source.intent === "investigate"
+        ? `${SUGGESTION_PLANNING_PROMPT} Help confirm the selected symptom before committing to a fix. If evidence is missing, offer a short question or a diagnostic first step.`
+        : SUGGESTION_PLANNING_PROMPT;
+    const requestPlan = async (
+      signal: AbortSignal,
+      prompt: string,
+    ): Promise<CodeSuggestionPlanResult | undefined> => {
       if (signal.aborted) return unavailable;
       let response: string | null;
       try {
@@ -1206,11 +1214,7 @@ export class DesktopAppStore {
           payload,
           model,
           signal,
-          request.continuePlaytestId
-            ? `${SUGGESTION_PLANNING_PROMPT} The developer explicitly chose to plan a build for the selected idea. Use the recorded playtest as evidence only for the behavior that was checked. Scope a missing part of the selected idea, or explain if the checkout already provides the whole outcome.`
-            : isProjectSuggestionSource(request.source) && request.source.intent === "investigate"
-              ? `${SUGGESTION_PLANNING_PROMPT} Help confirm the selected symptom before committing to a fix. If evidence is missing, offer a short question or a diagnostic first step.`
-              : SUGGESTION_PLANNING_PROMPT,
+          prompt,
         );
       } catch {
         return signal.aborted
@@ -1220,10 +1224,24 @@ export class DesktopAppStore {
       if (signal.aborted) return unavailable;
       if (response === null)
         return { state: "unavailable", message: "The selected model is unavailable." };
-      let plan: ReturnType<typeof parseSuggestionPlan>;
       try {
-        plan = parseSuggestionPlan(response, request.choices);
+        return parseSuggestionPlan(response, request.choices);
       } catch {
+        return undefined;
+      }
+    };
+    const generate = async (signal: AbortSignal): Promise<CodeSuggestionPlanResult> => {
+      const first = await requestPlan(signal, instructions);
+      // Repair a visible plan once. Speculative branches get a single attempt.
+      const plan =
+        first ??
+        (prefetch
+          ? undefined
+          : await requestPlan(
+              signal,
+              `${instructions} Your previous response could not be read as a valid plan. Return exactly one JSON object matching the schema. Use the supplied choices and do not repeat an answered question.`,
+            ));
+      if (!plan) {
         return {
           state: "unavailable",
           message: "The model returned a plan the app couldn’t read.",
