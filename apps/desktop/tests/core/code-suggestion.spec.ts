@@ -639,6 +639,8 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
       name: `Working on ${step.outcome}`,
       exact: true,
     });
+    await expect(activeWork).toBeVisible();
+    expect((await activeWork.boundingBox())?.height).toBeGreaterThanOrEqual(58);
     const buildRequest = page.locator(".timeline-item--user").filter({
       hasText: "Implement the agreed next step only.",
     });

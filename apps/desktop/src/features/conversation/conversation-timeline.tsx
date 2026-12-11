@@ -246,7 +246,6 @@ function ActiveWorkRow({
     );
   const outcome = fromSuggestion ? text.match(/^Outcome: (.+)$/m)?.[1]?.trim() : undefined;
   const title = outcome || suggestionDraftTitle(text) || firstLine || "Current request";
-  const label = title.length > 120 ? `${title.slice(0, 119).trimEnd()}…` : title;
   return (
     <button
       type="button"
@@ -255,8 +254,8 @@ function ActiveWorkRow({
       onClick={() => onJump(request.id)}
     >
       <span className="thread-active-work__spinner" aria-hidden="true" />
-      <span>Working on</span>
-      <strong>{label}</strong>
+      <span className="thread-active-work__label">Working on</span>
+      <strong>{title}</strong>
     </button>
   );
 }
