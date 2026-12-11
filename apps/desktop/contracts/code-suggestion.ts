@@ -21,7 +21,7 @@ export interface MessageSuggestionSource {
 
 export interface ProjectSuggestionSource {
   readonly kind: "project";
-  readonly intent: "next-step" | "continue" | "pivot" | "investigate";
+  readonly intent: "next-step" | "continue" | "pivot" | "investigate" | "cleanup" | "maintain";
 }
 
 export type SuggestionSource =
@@ -101,14 +101,23 @@ export interface CodeSuggestion {
 }
 
 export interface SuggestionCard extends CodeSuggestion {
+  readonly maintenance?: "repair" | "prevent";
   readonly plan?: Exclude<CodeSuggestionPlanResult, { state: "unavailable" }>;
+}
+
+export interface ProjectWorkflowRecommendation {
+  readonly action: "build" | "fix" | "clean";
+  readonly reason: string;
 }
 
 export type CodeSuggestionResult = (
   | { readonly state: "suggestion"; readonly suggestions: readonly SuggestionCard[] }
   | { readonly state: "none" }
   | { readonly state: "unavailable"; readonly message: string }
-) & { readonly context?: SuggestionContext };
+) & {
+  readonly context?: SuggestionContext;
+  readonly workflowRecommendation?: ProjectWorkflowRecommendation;
+};
 
 export type GetCodeSuggestion = (
   request: Omit<CodeSuggestionRequest, "workspaceId">,
@@ -195,10 +204,12 @@ export function activeRequestIndex(
 }
 
 export const PLAYTEST_REPAIR_INTRO = "Repair the failed playtest.";
+export const CLEANUP_BUILD_INTRO = "Implement the agreed cleanup only.";
 
 export const SUGGESTION_DRAFT_INTRO = {
   project: "Explore this next step for the current project.",
   investigate: "Investigate this issue in the current project.",
+  cleanup: "Explore this behavior-preserving cleanup for the current project.",
   message: "Explore this suggestion from ",
   file: "Explore this suggestion at ",
 } as const;
@@ -208,6 +219,7 @@ export function suggestionDraftTitle(text: string): string | undefined {
   if (
     intro === SUGGESTION_DRAFT_INTRO.project ||
     intro === SUGGESTION_DRAFT_INTRO.investigate ||
+    intro === SUGGESTION_DRAFT_INTRO.cleanup ||
     intro?.startsWith(SUGGESTION_DRAFT_INTRO.message) ||
     intro?.startsWith(SUGGESTION_DRAFT_INTRO.file)
   ) {

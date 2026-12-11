@@ -1462,7 +1462,9 @@ function expectSuggestionSource(raw: unknown): SuggestionSource {
       input.intent !== "next-step" &&
       input.intent !== "investigate" &&
       input.intent !== "continue" &&
-      input.intent !== "pivot"
+      input.intent !== "pivot" &&
+      input.intent !== "cleanup" &&
+      input.intent !== "maintain"
     ) {
       throw new Error("Invalid project suggestion intent.");
     }

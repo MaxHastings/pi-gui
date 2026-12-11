@@ -104,6 +104,16 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     work: "Open the selected account in the existing account view.",
     verify: "Search for one account and open its details.",
   };
+  const cleanupStep = {
+    outcome: "Search filters keep their existing behavior",
+    work: "Consolidate the duplicated filter predicate.",
+    verify: "Run the combined filter regression test.",
+  };
+  const cleanupIdea = {
+    title: "Protect how search filters stack",
+    description: "Share one predicate to keep the two search entry points in sync.",
+    ...cleanupStep,
+  };
   const narrowProjectStep = {
     outcome: "See one account open from search",
     work: "Wire the first matching account to the existing details view.",
@@ -158,6 +168,9 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
   const server = await startScriptedOpenAiServer(({ messages }) => {
     const content = messages.at(-1)?.content;
     if (content === historyPrompt) return { text: replyWithOptions };
+    if (typeof content === "string" && content.startsWith("Implement the agreed cleanup only.")) {
+      return { text: "Verified the combined filters still behave as before." };
+    }
     if (typeof content === "string" && content.includes(uncommittedText)) {
       return { text: buildReply, finishAfter: finishBuildAfter };
     }
@@ -172,6 +185,14 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
       return { text: "Checking the selected step.", finishAfter: finishSuggestionDraftAfter };
     }
     if (typeof content === "string" && content.startsWith('{"kind":"project"')) {
+      if (content.includes('"intent":"maintain"')) {
+        return {
+          text: JSON.stringify([
+            { ...symptomIdeas[0], maintenance: "repair" },
+            { ...cleanupIdea, maintenance: "prevent" },
+          ]),
+        };
+      }
       const fresh = content.includes("previousSuggestions") && !content.includes('"similarTo"');
       const hold = holdFirstFreshIdeas && fresh;
       if (hold) holdFirstFreshIdeas = false;
@@ -874,7 +895,7 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     await history.getByRole("button", { name: "Close history" }).click();
     const nextStep = restarted
       .locator(".composer")
-      .getByRole("button", { name: "Next step", exact: true });
+      .getByRole("button", { name: "Build", exact: true });
     const draftBounds = await restarted.getByTestId("composer").boundingBox();
     const nextStepBounds = await nextStep.boundingBox();
     expect(nextStepBounds!.height).toBeGreaterThanOrEqual(48);
@@ -988,11 +1009,11 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     await nextStep.click();
     await expect(projectChoices.locator(".suggestions-pane__choice")).toHaveCount(2);
 
-    const issueButton = restarted.getByRole("button", { name: "Something feels off", exact: true });
+    const issueButton = restarted.getByRole("button", { name: "Maintain", exact: true });
     await expect(issueButton).toBeVisible();
-    await expect(projectPane.getByRole("button", { name: "Something feels off" })).toHaveCount(0);
+    await expect(projectPane.getByRole("button", { name: "Maintain" })).toHaveCount(0);
     await issueButton.click();
-    await expect(projectPane.getByRole("heading", { name: "What feels off?" })).toBeFocused();
+    await expect(projectPane.getByRole("heading", { name: "What needs attention?" })).toBeFocused();
     await expect(projectChoices.locator(".suggestions-pane__choice")).toHaveCount(2);
     await expect(
       projectChoices.getByRole("button", { name: new RegExp(symptomIdeas[0]!.title) }),
@@ -1064,6 +1085,31 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     ).toBeVisible();
     finishSuggestionDraft();
     await expect(restarted.getByTestId("timeline-working")).toHaveCount(0);
+
+    const maintain = restarted.getByRole("button", { name: "Maintain", exact: true });
+    await projectDraft.fill("Keep this unrelated draft.");
+    await maintain.click();
+    await expect(projectPane.getByRole("heading", { name: "What needs attention?" })).toBeVisible();
+    await expect(projectChoices.getByText("Repair", { exact: true })).toBeVisible();
+    await expect(projectChoices.getByText("Prevent", { exact: true })).toBeVisible();
+    await projectChoices.getByRole("button", { name: new RegExp(cleanupIdea.title) }).click();
+    await expect(projectPane.getByRole("heading", { name: cleanupStep.outcome })).toBeVisible();
+    await expect(projectPane.getByText(cleanupStep.verify, { exact: false })).toBeVisible();
+    await projectPane.getByRole("button", { name: "Do this cleanup" }).click();
+    await expect
+      .poll(() =>
+        server.requests.some(({ messages }) =>
+          messages.at(-1)?.content?.startsWith("Implement the agreed cleanup only."),
+        ),
+      )
+      .toBe(true);
+    await expect(projectDraft).toHaveValue("Keep this unrelated draft.");
+    const cleanupBuild = server.requests.find(({ messages }) =>
+      messages.at(-1)?.content?.startsWith("Implement the agreed cleanup only."),
+    );
+    expect(cleanupBuild?.messages.at(-1)?.content).toContain(cleanupStep.work);
+    expect(cleanupBuild?.messages.at(-1)?.content).toContain("Keep existing behavior.");
+    expect(cleanupBuild?.messages.filter(({ role }) => role === "user")).toHaveLength(1);
   } finally {
     finishReply();
     finishBuild();

@@ -1,5 +1,9 @@
 import type { SessionRunOutcome, SessionTranscriptMessage } from "@pi-gui/session-driver";
-import { activeRequestIndex, PLAYTEST_REPAIR_INTRO } from "../../../contracts/code-suggestion";
+import {
+  activeRequestIndex,
+  CLEANUP_BUILD_INTRO,
+  PLAYTEST_REPAIR_INTRO,
+} from "../../../contracts/code-suggestion";
 import type {
   ProjectSuggestionContext,
   ProjectSuggestionSource,
@@ -48,6 +52,7 @@ export async function buildProjectSuggestionContext(
           text.trim(),
         ) &&
         !text.trim().startsWith(PLAYTEST_REPAIR_INTRO) &&
+        !text.trim().startsWith(CLEANUP_BUILD_INTRO) &&
         !/^(Implement the agreed next step only\.|Investigate the agreed issue only\.|Complete this independent task in this checkout only\.)/.test(
           text.trim(),
         ),

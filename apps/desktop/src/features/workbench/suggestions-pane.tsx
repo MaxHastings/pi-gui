@@ -24,6 +24,7 @@ import {
   type CodeSuggestionRequest,
   type CodeSuggestionResult,
   type ProjectSuggestionSource,
+  type ProjectWorkflowRecommendation,
   type SuggestionSource,
   type SuggestionCard,
 } from "../../../contracts/code-suggestion";
@@ -104,12 +105,17 @@ export function useSuggestionsPane(
   const latestReplyId = draft.prefetchAfter
     ?.filter((item) => item.kind === "message" && item.role === "assistant" && item.text.trim())
     .at(-1)?.id;
+  const prefetchKey = latestReplyId ? `${threadKey}/${latestReplyId}` : "";
   const lastPrefetch = useRef("");
+  const [prefetchedWorkflow, setPrefetchedWorkflow] = useState<{
+    readonly key: string;
+    readonly recommendation: ProjectWorkflowRecommendation;
+  }>();
   const sessionId = draft.target?.sessionId;
   const api = draft.api;
   useEffect(() => {
-    if (!threadKey || !api || !sessionId || !latestReplyId || entry) return;
-    const key = `${threadKey}/${latestReplyId}`;
+    if (!threadKey || !api || !sessionId || !prefetchKey || entry) return;
+    const key = prefetchKey;
     if (lastPrefetch.current === key) return;
     const timer = window.setTimeout(() => {
       lastPrefetch.current = key;
@@ -120,10 +126,15 @@ export function useSuggestionsPane(
           runId: crypto.randomUUID(),
           prefetch: true,
         })
+        .then(({ workflowRecommendation }) => {
+          if (lastPrefetch.current === key && workflowRecommendation) {
+            setPrefetchedWorkflow({ key, recommendation: workflowRecommendation });
+          }
+        })
         .catch(() => {});
     }, 250);
     return () => window.clearTimeout(timer);
-  }, [api, entry, latestReplyId, sessionId, threadKey]);
+  }, [api, entry, prefetchKey, sessionId, threadKey]);
 
   function close() {
     setEntry(undefined);
@@ -179,8 +190,14 @@ export function useSuggestionsPane(
         resume,
       });
     },
-    openNextStep: () => open({ kind: "project", intent: "next-step" }),
-    openIssue: () => open({ kind: "project", intent: "investigate" }),
+    workflow: {
+      openBuild: () => open({ kind: "project", intent: "next-step" }),
+      openMaintain: () => open({ kind: "project", intent: "maintain" }),
+      recommendation:
+        prefetchKey && prefetchedWorkflow?.key === prefetchKey
+          ? prefetchedWorkflow.recommendation
+          : undefined,
+    },
     openHistory: () => setEntry({ kind: "history", threadKey }),
     close,
     updateDraft: (next: SetStateAction<string>) => {
@@ -465,7 +482,17 @@ export function SuggestionsPane({
     };
   }, [api, fromProject, sessionId]);
   const investigating = fromProject && source.intent === "investigate";
-  const actionSource = savedStep?.source ?? source;
+  const cleaning = fromProject && source.intent === "cleanup";
+  const maintaining = fromProject && source.intent === "maintain";
+  const actionSource =
+    savedStep?.source ??
+    (maintaining && selected?.maintenance
+      ? {
+          kind: "project" as const,
+          intent:
+            selected.maintenance === "repair" ? ("investigate" as const) : ("cleanup" as const),
+        }
+      : source);
   const continuing = fromProject && source.intent === "continue";
   const pivoting = fromProject && source.intent === "pivot";
   const context = result?.context;
@@ -576,7 +603,7 @@ export function SuggestionsPane({
               const event = {
                 ...step,
                 type: "saved-step" as const,
-                source,
+                source: actionSource,
                 suggestion: selected,
                 continuePlaytestId,
               };
@@ -597,15 +624,18 @@ export function SuggestionsPane({
             actionLabel={
               !continuePlaytestId &&
               !savedStep?.continuePlaytestId &&
-              isProjectSuggestionSource(actionSource) &&
-              actionSource.intent === "investigate"
-                ? "Investigate this issue"
+              isProjectSuggestionSource(actionSource)
+                ? actionSource.intent === "investigate"
+                  ? "Investigate this issue"
+                  : actionSource.intent === "cleanup"
+                    ? "Do this cleanup"
+                    : undefined
                 : undefined
             }
             plan={(request, prefetch) =>
               api.planCodeSuggestion({
                 ...request,
-                source,
+                source: actionSource,
                 sessionId,
                 runId,
                 prefetch,
@@ -657,9 +687,11 @@ export function SuggestionsPane({
               onAddToDraft &&
               ((choices, plan, stepId) => {
                 const origin = fromProject
-                  ? investigating
+                  ? isProjectSuggestionSource(actionSource) && actionSource.intent === "investigate"
                     ? SUGGESTION_DRAFT_INTRO.investigate
-                    : SUGGESTION_DRAFT_INTRO.project
+                    : isProjectSuggestionSource(actionSource) && actionSource.intent === "cleanup"
+                      ? SUGGESTION_DRAFT_INTRO.cleanup
+                      : SUGGESTION_DRAFT_INTRO.project
                   : fromMessage
                     ? `${SUGGESTION_DRAFT_INTRO.message}${ownMessage ? "my earlier message" : "the selected agent reply"}.`
                     : `${SUGGESTION_DRAFT_INTRO.file}${source.path}:${source.line}.`;
@@ -689,17 +721,21 @@ export function SuggestionsPane({
         ) : (
           <>
             <h1 ref={heading} tabIndex={-1}>
-              {investigating
-                ? "What feels off?"
-                : continuing
-                  ? "How should we build on this?"
-                  : pivoting
-                    ? "What else should we work on?"
-                    : fromProject
-                      ? context && "files" in context && context.inProgressRequest
-                        ? "What can you move forward?"
-                        : "What should you be able to do next?"
-                      : "Suggestions"}
+              {maintaining
+                ? "What needs attention?"
+                : investigating
+                  ? "What feels off?"
+                  : cleaning
+                    ? "What would make the next change safer?"
+                    : continuing
+                      ? "How should we build on this?"
+                      : pivoting
+                        ? "What else should we work on?"
+                        : fromProject
+                          ? context && "files" in context && context.inProgressRequest
+                            ? "What can you move forward?"
+                            : "What should you be able to do next?"
+                          : "Suggestions"}
             </h1>
             {fromProject && (
               <div
@@ -852,13 +888,17 @@ export function SuggestionsPane({
               <p role="status">
                 {seen.current.length
                   ? "No different suggestions came back."
-                  : continuing && context && "files" in context && !context.recentReply
-                    ? "There’s no completed reply to continue from yet."
-                    : fromProject
-                      ? "No next step was supported by the available project context."
-                      : fromMessage
-                        ? "No suggestion for this passage."
-                        : "No suggestion for this code."}
+                  : maintaining
+                    ? "No repair or preventive work was supported by the available project context."
+                    : cleaning
+                      ? "No focused cleanup was supported by the available project context."
+                      : continuing && context && "files" in context && !context.recentReply
+                        ? "There’s no completed reply to continue from yet."
+                        : fromProject
+                          ? "No next step was supported by the available project context."
+                          : fromMessage
+                            ? "No suggestion for this passage."
+                            : "No suggestion for this code."}
               </p>
             )}
             {!loading && (failedRefresh || result?.state === "unavailable") && (
@@ -892,6 +932,11 @@ export function SuggestionsPane({
                   >
                     <kbd aria-hidden="true">{index + 1}</kbd>
                     <span className="suggestions-pane__idea">
+                      {idea.maintenance && (
+                        <span className="suggestions-pane__choice-scope">
+                          {idea.maintenance === "repair" ? "Repair" : "Prevent"}
+                        </span>
+                      )}
                       {idea.availability && (
                         <span className="suggestions-pane__choice-scope">
                           {availabilityLabels[idea.availability]}

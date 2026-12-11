@@ -30,6 +30,9 @@ const BEHAVIOR_LINE =
 const ENTRY_LINE =
   /\b(?:fn|def|func|function)\s+(?:main|init|update|render|handle_\w+|start)\b|\.(?:run|listen|mount|render)\s*\(/;
 
+const TEST_DECLARATION =
+  /(?:^\s*#\[test\]\s*\n\s*(?:async\s+)?fn\s+(\w+)|^\s*(?:async\s+)?def\s+(test_\w+)|^\s*func\s+(Test\w+)|^\s*(?:test|it)\s*\(\s*["']([^"'\n]{1,100})["'])/gm;
+
 type EvidenceFile = ProjectSuggestionContext["files"][number];
 
 export function projectTextExcerpt(text: string, limit: number): string {
@@ -222,16 +225,30 @@ async function scanCheckout(workspacePath: string, focus: string): Promise<Check
       [...paths].map(async ([path, source]) => {
         const preview = await readWorkspaceFile(workspacePath, path).catch(() => undefined);
         if (!preview || preview.binary || !preview.content.trim()) return undefined;
+        const limit =
+          source === "working-tree"
+            ? path === focusedPath
+              ? 1400
+              : 850
+            : path === focusedPath
+              ? 1200
+              : 650;
+        const tests =
+          preview.content.trim().length > limit
+            ? [...preview.content.matchAll(TEST_DECLARATION)]
+                .slice(-3)
+                .map((match) => match.slice(1).find(Boolean))
+                .join(", ")
+            : "";
+        const testExcerpt = tests
+          ? `\n…\nTest declarations: ${projectTextExcerpt(tests, 165)}`
+          : "";
+        const excerptLimit = limit - testExcerpt.length;
         const excerpt =
           source === "working-tree"
-            ? await workingTreeExcerpt(
-                workspacePath,
-                path,
-                preview.content,
-                path === focusedPath ? 1400 : 850,
-              )
-            : sourceExcerpt(preview.content, path === focusedPath ? 1200 : 650);
-        return { path, excerpt, source };
+            ? await workingTreeExcerpt(workspacePath, path, preview.content, excerptLimit)
+            : sourceExcerpt(preview.content, excerptLimit);
+        return { path, excerpt: excerpt + testExcerpt, source };
       }),
     )
   ).filter((file) => file !== undefined);

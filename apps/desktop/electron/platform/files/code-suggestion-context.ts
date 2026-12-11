@@ -3,6 +3,7 @@ import {
   MAX_SUGGESTION_STEP_LENGTH,
   type CodeLocation,
   type SuggestionCard,
+  type ProjectWorkflowRecommendation,
   type CodeSuggestionContext,
   type CodeSuggestionExcerpt,
   type CodeSuggestionRequest,
@@ -214,15 +215,46 @@ function parseModelJson(text: string): unknown {
   return JSON.parse(json) as unknown;
 }
 
-export function parseCodeSuggestions(
+export function parseSuggestionResponse(
   text: string,
-  options: {
-    readonly includeAvailability?: boolean;
-    readonly allowManualChecks?: boolean;
-    readonly excludedTitles?: readonly string[];
-  } = {},
-): readonly SuggestionCard[] {
+  includeWorkflowRecommendation: boolean,
+  options: SuggestionParseOptions,
+) {
   const value = parseModelJson(text);
+  if (
+    includeWorkflowRecommendation &&
+    value &&
+    typeof value === "object" &&
+    "suggestions" in value
+  ) {
+    const { suggestions, recommendation } = value as Record<string, unknown>;
+    const { action, reason } =
+      recommendation && typeof recommendation === "object"
+        ? (recommendation as Record<string, unknown>)
+        : {};
+    const workflowRecommendation: ProjectWorkflowRecommendation | undefined =
+      (action === "build" || action === "fix" || action === "clean") &&
+      typeof reason === "string" &&
+      reason.trim() &&
+      reason.trim().length <= 180
+        ? { action, reason: reason.trim() }
+        : undefined;
+    return { suggestions: decodeSuggestionCards(suggestions, options), workflowRecommendation };
+  }
+  return { suggestions: decodeSuggestionCards(value, options) };
+}
+
+type SuggestionParseOptions = {
+  readonly includeAvailability?: boolean;
+  readonly allowManualChecks?: boolean;
+  readonly excludedTitles?: readonly string[];
+  readonly maintenance?: boolean;
+};
+
+function decodeSuggestionCards(
+  value: unknown,
+  options: SuggestionParseOptions,
+): readonly SuggestionCard[] {
   if (value === null || (Array.isArray(value) && value.length === 0)) return [];
   if (!Array.isArray(value)) {
     throw new Error("The model returned invalid suggestions.");
@@ -238,8 +270,15 @@ export function parseCodeSuggestions(
       description,
       availability: rawAvailability,
       plan: rawPlan,
+      maintenance: rawMaintenance,
     } = entry as Record<string, unknown>;
     if (typeof title !== "string" || typeof description !== "string") continue;
+    if (rawAvailability === "try-now" && options.allowManualChecks === false) continue;
+    const maintenance =
+      options.maintenance && (rawMaintenance === "repair" || rawMaintenance === "prevent")
+        ? rawMaintenance
+        : undefined;
+    if (options.maintenance && !maintenance) continue;
     const cleanTitle = title.trim();
     const cleanDescription = description.trim();
     if (!cleanTitle || cleanTitle.length > 90 || !cleanDescription || cleanDescription.length > 320)
@@ -247,15 +286,17 @@ export function parseCodeSuggestions(
     validEntry = true;
     if (titles.has(cleanTitle.toLowerCase())) continue;
     titles.add(cleanTitle.toLowerCase());
-    const availability =
-      options.includeAvailability || (options.allowManualChecks && rawAvailability === "try-now")
-        ? SUGGESTION_AVAILABILITIES.find((candidate) => candidate === rawAvailability)
-        : undefined;
-    const plan = decodeSuggestionPlan(rawPlan, []);
+    const availability = (
+      rawAvailability === "try-now" ? options.allowManualChecks : options.includeAvailability
+    )
+      ? SUGGESTION_AVAILABILITIES.find((candidate) => candidate === rawAvailability)
+      : undefined;
+    const plan = decodeSuggestionPlan(rawPlan ?? { state: "ready", step: entry }, []);
     suggestions.push({
       title: cleanTitle,
       description: cleanDescription,
       ...(availability ? { availability } : {}),
+      ...(maintenance ? { maintenance } : {}),
       ...(plan ? { plan } : {}),
     });
     if (suggestions.length === 3) break;

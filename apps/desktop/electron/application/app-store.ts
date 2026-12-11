@@ -11,6 +11,7 @@ import {
   isMessageSuggestionSource,
   isProjectSuggestionSource,
   PLAYTEST_REPAIR_INTRO,
+  CLEANUP_BUILD_INTRO,
 } from "../../contracts/code-suggestion";
 import type {
   BuildCodeSuggestionRequest,
@@ -30,11 +31,15 @@ import {
 import {
   buildCodeSuggestionContext,
   buildMessageSuggestionContext,
-  parseCodeSuggestions,
+  parseSuggestionResponse,
   parseSuggestionPlan,
 } from "../platform/files/code-suggestion-context";
 import {
   PROJECT_SUGGESTION_IDEAS_PROMPT,
+  PROJECT_CLEANUP_IDEAS_PROMPT,
+  PROJECT_MAINTENANCE_IDEAS_PROMPT,
+  PROJECT_WORKFLOW_IDEAS_PROMPT,
+  CLEANUP_SCOPE,
   SUGGESTION_IDEAS_PROMPT,
   SUGGESTION_PLANNING_PROMPT,
 } from "../platform/files/suggestion-prompts";
@@ -1061,7 +1066,15 @@ export class DesktopAppStore {
         ? JSON.stringify([sessionKey(target), workspace.path, model, context])
         : undefined;
     if (!runId && !prefetchKey) return { state: "none" };
-    const instructions = fromProject ? PROJECT_SUGGESTION_IDEAS_PROMPT : SUGGESTION_IDEAS_PROMPT;
+    const cleanup = fromProject && request.intent === "cleanup";
+    const maintenance = fromProject && request.intent === "maintain";
+    const instructions = maintenance
+      ? PROJECT_MAINTENANCE_IDEAS_PROMPT
+      : cleanup
+        ? PROJECT_CLEANUP_IDEAS_PROMPT
+        : fromProject
+          ? PROJECT_SUGGESTION_IDEAS_PROMPT
+          : SUGGESTION_IDEAS_PROMPT;
     const novelty = similarTo
       ? "The developer chose More like this. Infer the outcome they care about from similarTo. Offer two or three distinct ways to make progress on that outcome, with concrete different first steps or tradeoffs. Do not repeat previously shown options."
       : previous.length
@@ -1072,7 +1085,9 @@ export class DesktopAppStore {
       ...(previous.length ? { previousSuggestions: previous.map(({ title }) => title) } : {}),
       ...(similarTo ? { similarTo } : {}),
     });
-    const systemPrompt = [instructions, novelty].filter(Boolean).join(" ");
+    const systemPrompt = [prefetchKey ? PROJECT_WORKFLOW_IDEAS_PROMPT : instructions, novelty]
+      .filter(Boolean)
+      .join(" ");
     const interrupted = (signal: AbortSignal): CodeSuggestionResult => ({
       context,
       state: "unavailable",
@@ -1113,24 +1128,27 @@ export class DesktopAppStore {
         };
       }
       try {
-        const suggestions = parseIdeas(response);
+        const { suggestions, workflowRecommendation } = parseIdeas(response);
+        const details = { context, ...(workflowRecommendation ? { workflowRecommendation } : {}) };
         return suggestions.length
-          ? { state: "suggestion", suggestions, context }
-          : { state: "none", context };
+          ? { state: "suggestion", suggestions, ...details }
+          : { state: "none", ...details };
       } catch {
         return undefined;
       }
     };
     const parseIdeas = (response: string) => {
-      return parseCodeSuggestions(response, {
-        allowManualChecks: fromProject,
+      const result = parseSuggestionResponse(response, Boolean(prefetchKey), {
+        allowManualChecks: fromProject && !cleanup && !maintenance,
+        maintenance,
         includeAvailability:
           fromProject &&
           request.intent !== "investigate" &&
           "files" in context &&
           Boolean(context.inProgressRequest),
         excludedTitles: previous.map((idea) => idea.title),
-      })
+      });
+      const suggestions = result.suggestions
         .filter(
           (suggestion) =>
             suggestion.availability !== "try-now" ||
@@ -1148,6 +1166,7 @@ export class DesktopAppStore {
               }
             : suggestion,
         );
+      return { suggestions, workflowRecommendation: result.workflowRecommendation };
     };
     const generate = async (signal: AbortSignal): Promise<CodeSuggestionResult> => {
       const first = await requestIdeas(signal, systemPrompt);
@@ -1155,7 +1174,7 @@ export class DesktopAppStore {
       if (runId) {
         const corrected = await requestIdeas(
           signal,
-          `${systemPrompt} The previous response could not be read. Return a JSON array only, with brief title and description fields and a plan when possible. Omit commentary and Markdown. Return [] if there is no suitable new idea.`,
+          `${instructions} ${novelty} The previous response could not be read. Return a JSON array only, with fields described above and no nested plan unless requested. Omit commentary and Markdown. Return [] if there is no suitable new idea.`,
         );
         if (corrected) return corrected;
       }
@@ -1227,11 +1246,14 @@ export class DesktopAppStore {
       state: "unavailable" as const,
       message: "The next step timed out. Try again.",
     };
+    const intent = isProjectSuggestionSource(request.source) ? request.source.intent : undefined;
     const instructions = request.continuePlaytestId
       ? `${SUGGESTION_PLANNING_PROMPT} The developer explicitly chose to plan a build for the selected idea. Use the recorded playtest as evidence only for the behavior that was checked. Scope a missing part of the selected idea, or explain if the checkout already provides the whole outcome.`
-      : isProjectSuggestionSource(request.source) && request.source.intent === "investigate"
+      : intent === "investigate"
         ? `${SUGGESTION_PLANNING_PROMPT} Help confirm the selected symptom before committing to a fix. If evidence is missing, offer a short question or a diagnostic first step.`
-        : SUGGESTION_PLANNING_PROMPT;
+        : intent === "cleanup"
+          ? `${SUGGESTION_PLANNING_PROMPT} ${CLEANUP_SCOPE}`
+          : SUGGESTION_PLANNING_PROMPT;
     const requestPlan = async (
       signal: AbortSignal,
       prompt: string,
@@ -1340,6 +1362,7 @@ export class DesktopAppStore {
     this.parallelSuggestionProjects.add(rootWorkspaceId);
     const text = [
       "Complete this independent task in this checkout only.",
+      ...(request.source.intent === "cleanup" ? [CLEANUP_SCOPE] : []),
       ...("files" in input.context
         ? [
             `Parallel work to avoid (context only): ${JSON.stringify(
@@ -1416,6 +1439,7 @@ export class DesktopAppStore {
     if (input.state === "unavailable") return input.message;
     const { context } = input;
     const projectMode = "kind" in context && context.kind === "project";
+    const cleanup = projectMode && context.intent === "cleanup";
     const { step, choices } = request;
     const playtest = request.repairPlaytestId
       ? latestPlaytestResults(await this.suggestionHistory.read(target)).find(
@@ -1449,7 +1473,10 @@ export class DesktopAppStore {
         : [
             projectMode && context.intent === "investigate" && !request.continuePlaytestId
               ? "Investigate the agreed issue only. Confirm the symptom and its cause before changing behavior."
-              : "Implement the agreed next step only.",
+              : cleanup
+                ? CLEANUP_BUILD_INTRO
+                : "Implement the agreed next step only.",
+            ...(cleanup ? [CLEANUP_SCOPE] : []),
             ...goal,
             ...(previousReport?.kind === "message"
               ? [

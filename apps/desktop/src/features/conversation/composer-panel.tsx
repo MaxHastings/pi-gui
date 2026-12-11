@@ -1,3 +1,4 @@
+import type { ProjectWorkflowRecommendation } from "../../../contracts/code-suggestion";
 import {
   type ClipboardEvent,
   type Dispatch,
@@ -79,8 +80,11 @@ interface ComposerPanelProps {
   readonly onSetThinking: (level: string) => void;
   readonly modelOnboarding: ModelOnboardingState;
   readonly onOpenModelSettings: (section: ModelOnboardingSettingsSection) => void;
-  readonly onOpenNextStep: () => void;
-  readonly onOpenIssue: () => void;
+  readonly workflow: {
+    readonly openBuild: () => void;
+    readonly openMaintain: () => void;
+    readonly recommendation?: ProjectWorkflowRecommendation;
+  };
   readonly onSubmit: () => void;
   readonly onSubmitDictation: (draft: string) => void;
   readonly onStop: () => void;
@@ -141,8 +145,7 @@ export function ComposerPanel({
   onSetThinking,
   modelOnboarding,
   onOpenModelSettings,
-  onOpenNextStep,
-  onOpenIssue,
+  workflow,
   onSubmit,
   onSubmitDictation,
   onStop,
@@ -169,16 +172,39 @@ export function ComposerPanel({
         <ExtensionNotices notices={extensionNotices} />
         {!selectedSession.archivedAt && (
           <div className="composer__guidance">
-            <button
-              type="button"
-              className="button button--primary composer__next-step"
-              onClick={onOpenNextStep}
-            >
-              <SparkIcon /> Next step
-            </button>
-            <button type="button" className="button button--secondary" onClick={onOpenIssue}>
-              Something feels off
-            </button>
+            {(
+              [
+                { action: "build", label: "Build", open: workflow.openBuild },
+                { action: "maintain", label: "Maintain", open: workflow.openMaintain },
+              ] as const
+            ).map(({ action, label, open }) => {
+              const recommendation = workflow.recommendation;
+              const preferred = recommendation
+                ? recommendation.action === "build"
+                  ? "build"
+                  : "maintain"
+                : "build";
+              const recommended = recommendation && preferred === action;
+              return (
+                <button
+                  key={action}
+                  type="button"
+                  className={`button button--${preferred === action ? "primary" : "secondary"} composer__workflow`}
+                  aria-label={label}
+                  aria-description={
+                    recommended ? `Recommended. ${workflow.recommendation.reason}` : undefined
+                  }
+                  title={recommended ? workflow.recommendation.reason : undefined}
+                  onClick={open}
+                >
+                  {action === "build" && <SparkIcon />}
+                  {label}
+                  {recommended && (
+                    <span className="composer__workflow-recommended">Recommended</span>
+                  )}
+                </button>
+              );
+            })}
           </div>
         )}
         <ComposerSurface

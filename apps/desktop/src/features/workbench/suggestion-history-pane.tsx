@@ -81,13 +81,17 @@ export function SuggestionHistoryPane({
             source && "path" in source
               ? `${source.path}:${source.line}`
               : source?.kind === "project"
-                ? source.intent === "investigate"
-                  ? "Something feels off"
-                  : source.intent === "continue"
-                    ? "Build on recent work"
-                    : source.intent === "pivot"
-                      ? "Explore other directions"
-                      : "Next step"
+                ? source.intent === "maintain"
+                  ? "Maintain"
+                  : source.intent === "investigate"
+                    ? "Fix"
+                    : source.intent === "cleanup"
+                      ? "Clean"
+                      : source.intent === "continue"
+                        ? "Build on recent work"
+                        : source.intent === "pivot"
+                          ? "Explore other directions"
+                          : "Build"
                 : "Message";
           return (
             <details key={id} open={index === 0} className="suggestion-history__run">

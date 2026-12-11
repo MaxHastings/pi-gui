@@ -45,6 +45,7 @@ test("loads plans with the cards and prefetches only answers to opened questions
     { ...ideas[2]!, availability: "after" },
   ];
   const reply = "The photo library is ready to browse.";
+  const recommendationReason = "One shared album loader would prevent filter drift.";
   const workPrompt = "Implement the photo import filter.";
   const childWorkPrompt = "Check the album names.";
   let finishWork = () => {};
@@ -70,7 +71,12 @@ test("loads plans with the cards and prefetches only answers to opened questions
     if (content.startsWith('{"kind":"project"')) {
       return {
         text: JSON.stringify(
-          content.includes('"inProgressRequest"') ? suggestionsWhileWorking : readyIdeas,
+          content.includes('"inProgressRequest"')
+            ? suggestionsWhileWorking
+            : {
+                recommendation: { action: "clean", reason: recommendationReason },
+                suggestions: readyIdeas,
+              },
         ),
       };
     }
@@ -160,7 +166,13 @@ test("loads plans with the cards and prefetches only answers to opened questions
     const pane = page.getByRole("region", { name: "Suggestions" });
     await expect(pane).toBeHidden();
     expect(planRequests()).toHaveLength(0);
-    await page.getByRole("button", { name: "Next step", exact: true }).click();
+    const maintain = page.getByRole("button", { name: "Maintain", exact: true });
+    await expect(maintain).toContainText("Recommended");
+    await expect(maintain).toHaveAccessibleDescription(`Recommended. ${recommendationReason}`);
+    await expect(
+      page.locator(".composer__guidance").getByText("Recommended", { exact: true }),
+    ).toHaveCount(1);
+    await page.getByRole("button", { name: "Build", exact: true }).click();
     await expect(pane.getByRole("button", { name: /Show recent photos/ })).toBeVisible();
     expect(projectRequests()).toHaveLength(1);
     await pane.getByRole("button", { name: /Show recent photos/ }).click();
@@ -197,7 +209,7 @@ test("loads plans with the cards and prefetches only answers to opened questions
       albumPath,
       "export function openAlbum() { return 'working thumbnail grid'; }\n",
     );
-    await page.getByRole("button", { name: "Next step", exact: true }).click();
+    await page.getByRole("button", { name: "Build", exact: true }).click();
     await pane
       .getByLabel("Suggested ideas")
       .getByRole("button", { name: /Search by camera/ })
@@ -258,7 +270,7 @@ test("loads plans with the cards and prefetches only answers to opened questions
     await expect(page.getByTestId("timeline-working")).toBeVisible();
     await pane.getByRole("button", { name: "Close suggestions" }).click();
 
-    await page.getByRole("button", { name: "Next step", exact: true }).click();
+    await page.getByRole("button", { name: "Build", exact: true }).click();
     await pane
       .getByLabel("Suggested ideas")
       .getByRole("button", { name: /Search by camera/ })
@@ -342,7 +354,7 @@ test("loads plans with the cards and prefetches only answers to opened questions
     await composer.fill(childWorkPrompt);
     await composer.press("Enter");
     await expect(page.getByTestId("timeline-working")).toBeVisible();
-    await page.getByRole("button", { name: "Next step", exact: true }).click();
+    await page.getByRole("button", { name: "Build", exact: true }).click();
     await pane.getByRole("button", { name: /Organize albums/ }).click();
     await pane.getByRole("button", { name: "Start in separate worktree", exact: true }).click();
     await expect(pane.getByRole("heading", { name: "Separate task started" })).toBeVisible();
@@ -361,7 +373,7 @@ test("loads plans with the cards and prefetches only answers to opened questions
     finishWork();
     await selectSession(page, "Explore a photo library");
     await expect(page.getByTestId("timeline-working")).toBeHidden();
-    await page.getByRole("button", { name: "Next step", exact: true }).click();
+    await page.getByRole("button", { name: "Build", exact: true }).click();
     await pane.getByRole("button", { name: /Ready to start.*Search by camera/ }).click();
     await expect(
       pane.getByRole("heading", { name: "Show photos from the last day" }),
@@ -459,7 +471,7 @@ test("records a playtest result while preserving the original build idea", async
     const page = await app.firstWindow();
     await createNamedThread(page, "Test photo preview focus");
     const composer = page.getByTestId("composer");
-    const nextStep = page.getByRole("button", { name: "Next step", exact: true });
+    const nextStep = page.getByRole("button", { name: "Build", exact: true });
     const pane = page.getByRole("region", { name: "Suggestions" });
     const repairRequests = () =>
       server.requests.filter(({ messages }) => {

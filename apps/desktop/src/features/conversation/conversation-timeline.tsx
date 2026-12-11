@@ -1,6 +1,7 @@
 import {
   activeRequestIndex,
   PLAYTEST_REPAIR_INTRO,
+  CLEANUP_BUILD_INTRO,
   suggestionDraftTitle,
   type MessageSuggestionSource,
 } from "../../../contracts/code-suggestion";
@@ -241,6 +242,7 @@ function ActiveWorkRow({
   const firstLine = text.split("\n", 1)[0]?.trim();
   const fromSuggestion =
     firstLine === PLAYTEST_REPAIR_INTRO ||
+    firstLine === CLEANUP_BUILD_INTRO ||
     /^(Implement the agreed next step only\.|Investigate the agreed issue only\.|Complete this independent task in this checkout only\.)/.test(
       text,
     );
