@@ -4049,6 +4049,12 @@ mark.thread-find-active {
   margin-bottom: 12px;
 }
 
+.suggestions-pane__navigation {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .suggestions-pane__source {
   max-width: 100%;
   border: 0;

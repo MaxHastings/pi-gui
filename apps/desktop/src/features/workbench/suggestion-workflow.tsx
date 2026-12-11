@@ -29,12 +29,25 @@ type PlanRequest = Omit<CodeSuggestionPlanRequest, "source" | "sessionId">;
 type BuildRequest = Omit<BuildCodeSuggestionRequest, "source" | "sessionId">;
 type Question = Extract<CodeSuggestionPlanResult, { state: "question" }>;
 type Decision = SuggestionChoice & { readonly options: readonly string[] };
+type ReadyPlan = Extract<CodeSuggestionPlanResult, { state: "ready" }>;
+interface ScopeRevision {
+  readonly direction: "smaller" | "larger";
+  readonly previous: ReadyPlan;
+  readonly decisions: readonly Decision[];
+}
 
 export interface PlanProgress {
   readonly stepId: string;
   readonly decisions: readonly Decision[];
   readonly result?: CodeSuggestionPlanResult;
-  readonly smallerThan?: SuggestionBuildStep;
+  readonly scopeRevision?: ScopeRevision;
+}
+
+function scopeRequest(revision: ScopeRevision | undefined) {
+  if (!revision) return {};
+  return revision.direction === "larger"
+    ? { largerThan: revision.previous.step }
+    : { smallerThan: revision.previous.step };
 }
 
 function selectedChoices(decisions: readonly Decision[]): SuggestionChoice[] {
@@ -59,6 +72,7 @@ export function SuggestionWorkflow({
   onAnswer,
   onMoreLike,
   onMakeSmaller,
+  onExpandScope,
   onBuildStarted,
   onBack,
 }: {
@@ -85,6 +99,7 @@ export function SuggestionWorkflow({
   readonly onAnswer: (choice: SuggestionChoice, previousAnswer?: string) => void;
   readonly onMoreLike?: (discardStepId?: string) => void;
   readonly onMakeSmaller: () => void;
+  readonly onExpandScope?: () => void;
   readonly onBuildStarted: (stepId: string) => void;
   readonly onBack: () => void;
 }) {
@@ -115,7 +130,7 @@ export function SuggestionWorkflow({
   const didStart = useRef(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const busy = useRef(false);
-  const smallerThan = useRef(progress?.smallerThan);
+  const scopeRevision = useRef(progress?.scopeRevision);
   const warmedQuestion = useRef<Question | undefined>(undefined);
 
   function remember(nextDecisions: readonly Decision[], nextResult: CodeSuggestionPlanResult) {
@@ -123,7 +138,7 @@ export function SuggestionWorkflow({
       stepId,
       decisions: nextDecisions,
       result: nextResult,
-      smallerThan: smallerThan.current,
+      scopeRevision: scopeRevision.current,
     });
     if (nextResult.state === "ready" && suggestion.availability === "try-now") {
       onSaveStep({
@@ -135,6 +150,24 @@ export function SuggestionWorkflow({
     }
   }
 
+  function reviseScope(direction: ScopeRevision["direction"], previous: ReadyPlan) {
+    if (busy.current) return;
+    scopeRevision.current = { direction, previous, decisions };
+    if (direction === "larger") onExpandScope?.();
+    else onMakeSmaller();
+    next(decisions);
+  }
+
+  function restoreScope() {
+    const revision = scopeRevision.current;
+    if (!revision || busy.current) return;
+    scopeRevision.current = undefined;
+    setDecisions(revision.decisions);
+    setBuildError(undefined);
+    setResult(revision.previous);
+    remember(revision.decisions, revision.previous);
+  }
+
   function next(nextDecisions: readonly Decision[]) {
     if (busy.current) return;
     busy.current = true;
@@ -142,7 +175,7 @@ export function SuggestionWorkflow({
     setEditIndex(undefined);
     setBuildError(undefined);
     setResult(undefined);
-    onProgress({ stepId, decisions: nextDecisions, smallerThan: smallerThan.current });
+    onProgress({ stepId, decisions: nextDecisions, scopeRevision: scopeRevision.current });
     const finish = (nextResult: CodeSuggestionPlanResult) => {
       busy.current = false;
       if (!active.current) return;
@@ -152,7 +185,7 @@ export function SuggestionWorkflow({
     plan({
       suggestion,
       choices: selectedChoices(nextDecisions),
-      smallerThan: smallerThan.current,
+      ...scopeRequest(scopeRevision.current),
     }).then(finish, () =>
       finish({ state: "unavailable", message: "Couldn’t get the next step. Try again." }),
     );
@@ -175,7 +208,7 @@ export function SuggestionWorkflow({
         {
           suggestion,
           choices: [...choices, { question: result.question, answer }],
-          smallerThan: smallerThan.current,
+          ...scopeRequest(scopeRevision.current),
         },
         true,
       ).catch(() => {});
@@ -264,7 +297,11 @@ export function SuggestionWorkflow({
   const saveForLater = running && (!availability || availability === "after");
   const question = editing ?? (result?.state === "question" ? result : undefined);
   const canShrink = result?.state === "ready" && availability !== "try-now" && !savedStep;
+  const canExpand = canShrink && Boolean(onExpandScope);
+  const canRestoreScope = Boolean(result && scopeRevision.current?.direction === "larger");
   const discuss = !savedStep && !availability ? onAddToDraft : undefined;
+  const readyCleanup = result?.state === "ready" && Boolean(onExpandScope);
+  const showMoreOptions = !readyCleanup && Boolean(canShrink || discuss || onMoreLike);
 
   function answer(current: Pick<Question, "question" | "options">, selected: string) {
     if (busy.current) return;
@@ -376,6 +413,26 @@ export function SuggestionWorkflow({
                       ? "Start in separate worktree"
                       : actionLabel}
             </button>
+            {canExpand && (
+              <button
+                type="button"
+                className="button button--secondary"
+                disabled={starting}
+                onClick={() => reviseScope("larger", result)}
+              >
+                Expand scope
+              </button>
+            )}
+            {readyCleanup && discuss && (
+              <button
+                type="button"
+                className="button button--secondary"
+                disabled={starting}
+                onClick={() => discuss(selectedChoices(decisions), result, stepId)}
+              >
+                Discuss
+              </button>
+            )}
             {availability === "try-now" ? (
               <>
                 <button
@@ -440,7 +497,11 @@ export function SuggestionWorkflow({
         <>
           <div className="suggestions-pane__planning" role="status">
             <span className="suggestions-pane__planning-spinner" aria-hidden="true" />
-            <h2>Planning the next step…</h2>
+            <h2>
+              {scopeRevision.current?.direction === "larger"
+                ? "Planning a broader cleanup…"
+                : "Planning the next step…"}
+            </h2>
           </div>
           <p>{suggestion.description}</p>
         </>
@@ -484,71 +545,73 @@ export function SuggestionWorkflow({
           </ol>
         </details>
       ) : null}
-      <footer className="suggestions-pane__actions">
-        {editing ? (
-          <button
-            type="button"
-            className="button button--secondary"
-            onClick={() => setEditIndex(undefined)}
-          >
-            Cancel edit
-          </button>
-        ) : (
-          <>
+      {(editing || canRestoreScope || showMoreOptions) && (
+        <footer className="suggestions-pane__actions">
+          {editing ? (
             <button
               type="button"
               className="button button--secondary"
-              disabled={starting}
-              onClick={onBack}
+              onClick={() => setEditIndex(undefined)}
             >
-              Back to suggestions
+              Cancel edit
             </button>
-            {(canShrink || discuss || onMoreLike) && (
-              <details className="suggestions-pane__context">
-                <summary>More options</summary>
-                <div className="suggestions-pane__actions">
-                  {canShrink && (
-                    <button
-                      type="button"
-                      className="button button--secondary"
-                      disabled={starting}
-                      onClick={() => {
-                        smallerThan.current = result.step;
-                        onMakeSmaller();
-                        next(decisions);
-                      }}
-                    >
-                      Make it smaller
-                    </button>
-                  )}
-                  {onMoreLike && (
-                    <button
-                      type="button"
-                      className="button button--secondary"
-                      disabled={starting}
-                      onClick={() =>
-                        onMoreLike(result === initialPlan && !decisions.length ? stepId : undefined)
-                      }
-                    >
-                      More like this
-                    </button>
-                  )}
-                  {discuss && (
-                    <button
-                      type="button"
-                      className="button button--secondary"
-                      disabled={starting}
-                      onClick={() => discuss(selectedChoices(decisions), result, stepId)}
-                    >
-                      Discuss this idea in chat
-                    </button>
-                  )}
-                </div>
-              </details>
-            )}
-          </>
-        )}
-      </footer>
+          ) : (
+            <>
+              {canRestoreScope && (
+                <button
+                  type="button"
+                  className="button button--secondary"
+                  disabled={starting}
+                  onClick={restoreScope}
+                >
+                  Use previous plan
+                </button>
+              )}
+              {showMoreOptions && (
+                <details className="suggestions-pane__context">
+                  <summary>More options</summary>
+                  <div className="suggestions-pane__actions">
+                    {canShrink && (
+                      <button
+                        type="button"
+                        className="button button--secondary"
+                        disabled={starting}
+                        onClick={() => reviseScope("smaller", result)}
+                      >
+                        Make it smaller
+                      </button>
+                    )}
+                    {onMoreLike && (
+                      <button
+                        type="button"
+                        className="button button--secondary"
+                        disabled={starting}
+                        onClick={() =>
+                          onMoreLike(
+                            result === initialPlan && !decisions.length ? stepId : undefined,
+                          )
+                        }
+                      >
+                        More like this
+                      </button>
+                    )}
+                    {discuss && (
+                      <button
+                        type="button"
+                        className="button button--secondary"
+                        disabled={starting}
+                        onClick={() => discuss(selectedChoices(decisions), result, stepId)}
+                      >
+                        Discuss this idea in chat
+                      </button>
+                    )}
+                  </div>
+                </details>
+              )}
+            </>
+          )}
+        </footer>
+      )}
     </section>
   );
 }

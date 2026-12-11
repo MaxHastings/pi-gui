@@ -115,6 +115,12 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     work: "Consolidate the duplicated filter predicate.",
     verify: "Run the combined filter regression test.",
   };
+  const expandedCleanupStep = {
+    outcome: "Search and saved searches share the same filter policy",
+    work: "Move the filter policy and all three callers into one module.",
+    verify: "Run filter regression tests for both search entry points and saved searches.",
+  };
+  let expansionAttempts = 0;
   const cleanupIdea = {
     title: "Protect how search filters stack",
     description: "Share one predicate to keep the two search entry points in sync.",
@@ -269,6 +275,16 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
       };
     }
     if (typeof content === "string" && content.startsWith('{"context":')) {
+      if (content.includes('"largerThan"')) {
+        expansionAttempts += 1;
+        return {
+          text: JSON.stringify(
+            expansionAttempts === 1
+              ? { state: "blocked", prerequisite: "Find the saved search caller first." }
+              : { state: "ready", step: expandedCleanupStep },
+          ),
+        };
+      }
       if (
         content.includes('"kind":"project"') &&
         !content.includes('"selectedCode"') &&
@@ -1093,6 +1109,7 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     await projectPane.getByRole("button", { name: projectAnswer }).click();
     await expect(projectPane.getByRole("heading", { name: projectStep.outcome })).toBeFocused();
     await expect(projectPane.getByRole("button", { name: "Make it smaller" })).toBeHidden();
+    await expect(projectPane.getByRole("button", { name: "Expand scope" })).toHaveCount(0);
     await projectPane.getByText("More options", { exact: true }).click();
     await projectPane.getByRole("button", { name: "Make it smaller" }).click();
     await expect(
@@ -1183,6 +1200,32 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     await projectChoices.getByRole("button", { name: new RegExp(cleanupIdea.title) }).click();
     await expect(projectPane.getByRole("heading", { name: cleanupStep.outcome })).toBeVisible();
     await expect(projectPane.getByText(cleanupStep.verify, { exact: false })).toBeVisible();
+    const planActions = projectPane.getByRole("region", { name: "Plan this suggestion" });
+    await expect(planActions.getByRole("button")).toHaveText([
+      "Do this cleanup",
+      "Expand scope",
+      "Discuss",
+    ]);
+    await expect(
+      projectPane.locator("header").getByRole("button", { name: "Back to suggestions" }),
+    ).toBeVisible();
+    const expandScope = projectPane.getByRole("button", { name: "Expand scope" });
+    await expect(expandScope).toBeVisible();
+    await expandScope.click();
+    await expect(projectPane.getByText("Find the saved search caller first.")).toBeVisible();
+    await projectPane.getByRole("button", { name: "Use previous plan" }).click();
+    await expect(projectPane.getByRole("heading", { name: cleanupStep.outcome })).toBeVisible();
+    await expandScope.click();
+    await expect(
+      projectPane.getByRole("heading", { name: expandedCleanupStep.outcome }),
+    ).toBeVisible();
+    expect(server.requests.at(-1)?.messages.at(-1)?.content).toContain(cleanupStep.work);
+    expect(expansionAttempts).toBe(2);
+    expect(
+      server.requests.some(({ messages }) =>
+        messages.at(-1)?.content?.startsWith("Implement the agreed cleanup only."),
+      ),
+    ).toBe(false);
     await projectPane.getByRole("button", { name: "Do this cleanup" }).click();
     await expect
       .poll(() =>
@@ -1195,7 +1238,7 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     const cleanupBuild = server.requests.find(({ messages }) =>
       messages.at(-1)?.content?.startsWith("Implement the agreed cleanup only."),
     );
-    expect(cleanupBuild?.messages.at(-1)?.content).toContain(cleanupStep.work);
+    expect(cleanupBuild?.messages.at(-1)?.content).toContain(expandedCleanupStep.work);
     expect(cleanupBuild?.messages.at(-1)?.content).toContain(
       "Keep existing behavior and complete the agreed maintenance outcome.",
     );
@@ -1205,7 +1248,7 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     expect(cleanupBuild?.messages.at(-1)?.content).not.toContain("put it in a focused module");
     expect(cleanupBuild?.messages.filter(({ role }) => role === "user")).toHaveLength(1);
     const activeCleanup = restarted.getByRole("button", {
-      name: `Working on ${cleanupStep.outcome}`,
+      name: `Working on ${expandedCleanupStep.outcome}`,
       exact: true,
     });
     await expect(activeCleanup).toBeVisible();

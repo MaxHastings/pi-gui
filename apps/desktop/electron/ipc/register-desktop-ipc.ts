@@ -1715,6 +1715,7 @@ function expectSuggestionInteraction(raw: unknown) {
           value.similarTo === undefined ? undefined : expectSuggestionIdea(value.similarTo),
       };
       break;
+    case "larger":
     case "smaller":
     case "back":
     case "closed":
@@ -1735,9 +1736,19 @@ function expectSuggestionPlanRequest(raw: unknown): CodeSuggestionPlanRequest {
   if (!Array.isArray(input.choices) || input.choices.length > 60) {
     throw new Error("Invalid suggestion plan.");
   }
+  const source = expectSuggestionSource(input.source);
+  if (
+    input.largerThan !== undefined &&
+    (input.smallerThan !== undefined ||
+      !("kind" in source) ||
+      source.kind !== "project" ||
+      source.intent !== "cleanup")
+  ) {
+    throw new Error("Only a cleanup plan can expand its scope.");
+  }
   return {
     sessionId: expectNonEmptyString(input.sessionId, "sessionId"),
-    source: expectSuggestionSource(input.source),
+    source,
     suggestion: expectSuggestionIdea(input.suggestion),
     choices: (input.choices as unknown[]).map(expectSuggestionChoice),
     ...(input.continuePlaytestId === undefined
@@ -1746,6 +1757,9 @@ function expectSuggestionPlanRequest(raw: unknown): CodeSuggestionPlanRequest {
     ...(input.smallerThan === undefined
       ? {}
       : { smallerThan: expectSuggestionBuildStep(input.smallerThan) }),
+    ...(input.largerThan === undefined
+      ? {}
+      : { largerThan: expectSuggestionBuildStep(input.largerThan) }),
   };
 }
 

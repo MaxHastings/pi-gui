@@ -167,6 +167,7 @@ export interface CodeSuggestionPlanRequest {
   readonly suggestion: CodeSuggestion;
   readonly choices: readonly SuggestionChoice[];
   readonly smallerThan?: SuggestionBuildStep;
+  readonly largerThan?: SuggestionBuildStep;
   readonly continuePlaytestId?: string;
 }
 

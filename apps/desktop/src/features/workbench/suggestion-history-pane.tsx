@@ -200,6 +200,9 @@ function HistoryEvent({ entry }: { readonly entry: SuggestionHistoryEntry }) {
         </p>
       );
       break;
+    case "larger":
+      content = <p>Asked for broader cleanup scope</p>;
+      break;
     case "smaller":
       content = <p>Asked for a smaller step</p>;
       break;

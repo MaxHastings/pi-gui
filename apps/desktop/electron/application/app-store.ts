@@ -1246,6 +1246,7 @@ export class DesktopAppStore {
         ? { requestedAction: "build the missing part of the selected idea" }
         : {}),
       ...(request.smallerThan ? { smallerThan: request.smallerThan } : {}),
+      ...(request.largerThan ? { largerThan: request.largerThan } : {}),
     });
     const prefetchKey = JSON.stringify([sessionKey(target), workspace.path, model, payload]);
     const unavailable = {

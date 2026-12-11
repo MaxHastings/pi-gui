@@ -1,4 +1,4 @@
-import { CloseIcon } from "../../ui/icons";
+import { ArrowLeftIcon, CloseIcon } from "../../ui/icons";
 import {
   latestPlaytestResults,
   resumablePassedPlaytest,
@@ -376,6 +376,15 @@ export function SuggestionsPane({
     onClose();
   }
 
+  function returnToSuggestions() {
+    track({ type: "back" });
+    setSavedPlaytest(undefined);
+    setSavedStep(undefined);
+    setResuming(false);
+    setContinuePlaytestId(undefined);
+    setSelected(undefined);
+  }
+
   function changeDirection(
     intent: ProjectSuggestionSource["intent"],
     focus?: string,
@@ -599,15 +608,28 @@ export function SuggestionsPane({
     >
       <div className="suggestions-pane__content">
         <header className="suggestions-pane__header">
-          <button
-            type="button"
-            className="icon-button"
-            aria-label="Close suggestions"
-            title="Close suggestions"
-            onClick={close}
-          >
-            <CloseIcon />
-          </button>
+          <div className="suggestions-pane__navigation">
+            {selected && !separateThread && (
+              <button
+                type="button"
+                className="icon-button"
+                aria-label="Back to suggestions"
+                title="Back to suggestions"
+                onClick={returnToSuggestions}
+              >
+                <ArrowLeftIcon />
+              </button>
+            )}
+            <button
+              type="button"
+              className="icon-button"
+              aria-label="Close suggestions"
+              title="Close suggestions"
+              onClick={close}
+            >
+              <CloseIcon />
+            </button>
+          </div>
           {location ? (
             <span className="suggestions-pane__source" title={location.path}>
               {location.path}
@@ -742,14 +764,7 @@ export function SuggestionsPane({
             onAnswer={(choice, previousAnswer) => {
               track({ type: "answered", choice, previousAnswer });
             }}
-            onBack={() => {
-              track({ type: "back" });
-              setSavedPlaytest(undefined);
-              setSavedStep(undefined);
-              setResuming(false);
-              setContinuePlaytestId(undefined);
-              setSelected(undefined);
-            }}
+            onBack={returnToSuggestions}
             onMoreLike={
               batch && !savedStep && !savedPlaytest
                 ? (discardStepId) => {
@@ -762,6 +777,11 @@ export function SuggestionsPane({
                 : undefined
             }
             onMakeSmaller={() => track({ type: "smaller" })}
+            onExpandScope={
+              isProjectSuggestionSource(actionSource) && actionSource.intent === "cleanup"
+                ? () => track({ type: "larger" })
+                : undefined
+            }
             onBuildStarted={(stepId) => {
               onProgress(stepId);
               if (selected.availability !== "parallel") close();
