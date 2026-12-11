@@ -127,4 +127,4 @@ dmg:
 publish:
   provider: github
   owner: MaxHastings
-  repo: pi-gui
+  repo: pi-max

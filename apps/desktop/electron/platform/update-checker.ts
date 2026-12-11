@@ -1,7 +1,7 @@
 import { app, net, Notification, shell } from "electron";
 
-const RELEASES_API = "https://api.github.com/repos/MaxHastings/pi-gui/releases";
-const RELEASES_PAGE = "https://github.com/MaxHastings/pi-gui/releases";
+const RELEASES_API = "https://api.github.com/repos/MaxHastings/pi-max/releases";
+const RELEASES_PAGE = "https://github.com/MaxHastings/pi-max/releases";
 
 const CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000; // 4 hours
 const INITIAL_DELAY_MS = 15_000; // 15 seconds after launch

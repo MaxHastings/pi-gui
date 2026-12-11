@@ -12,7 +12,7 @@ Review shows the exact change alongside the checks Pi ran._
 
 ## Download Pi-Max
 
-**[Download the Apple Silicon Mac preview (.dmg)](https://github.com/MaxHastings/pi-gui/releases/download/pi-max-v1.0.2-preview.1/Pi-Max-1.0.2-preview.1-arm64.dmg)** · [Release notes and SHA-256](https://github.com/MaxHastings/pi-gui/releases/tag/pi-max-v1.0.2-preview.1)
+**[Download the Apple Silicon Mac preview (.dmg)](https://github.com/MaxHastings/pi-max/releases/download/pi-max-v1.0.2-preview.1/Pi-Max-1.0.2-preview.1-arm64.dmg)** · [Release notes and SHA-256](https://github.com/MaxHastings/pi-max/releases/tag/pi-max-v1.0.2-preview.1)
 
 This preview is ad-hoc signed, without an Apple Developer ID signature or notarization.
 macOS may block it. Check the download against the release checksum or
@@ -24,7 +24,7 @@ macOS may block it. Check the download against the release checksum or
    Select a model and return to the project. Provider usage charges may apply.
 
 Pi-Max keeps its own desktop profile and checks this fork for updates. Each preview
-is a snapshot of a tagged commit. [Send feedback](https://github.com/MaxHastings/pi-gui/issues/new)
+is a snapshot of a tagged commit. [Send feedback](https://github.com/MaxHastings/pi-max/issues/new)
 with your app version, macOS version and steps to reproduce. Leave out secrets and private code.
 
 ## From a project idea to a reviewed change
@@ -60,8 +60,8 @@ by default. Change this under **Settings → Prompts**. See the
 Use Node.js 22.19 or newer and [pnpm](https://pnpm.io) through Corepack.
 
 ```bash
-git clone https://github.com/MaxHastings/pi-gui.git
-cd pi-gui
+git clone https://github.com/MaxHastings/pi-max.git
+cd pi-max
 corepack enable
 pnpm install
 pnpm dev

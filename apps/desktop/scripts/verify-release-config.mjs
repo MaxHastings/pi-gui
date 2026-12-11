@@ -148,7 +148,7 @@ function validateBuilderConfig(config, desktopPackage, afterRemoveSource) {
   );
 
   assert(
-    desktopPackage.homepage === "https://github.com/MaxHastings/pi-gui",
+    desktopPackage.homepage === "https://github.com/MaxHastings/pi-max",
     "Desktop package metadata must provide the Debian Homepage",
   );
   assert(

@@ -42,21 +42,21 @@ test("releaseUrlFor keeps the selected repository release URL", () => {
   expect(
     releaseUrlFor({
       tag_name: "v0.1.0-beta.34",
-      html_url: "https://github.com/MaxHastings/pi-gui/releases/tag/v0.1.0-beta.34",
+      html_url: "https://github.com/MaxHastings/pi-max/releases/tag/v0.1.0-beta.34",
     }),
-  ).toBe("https://github.com/MaxHastings/pi-gui/releases/tag/v0.1.0-beta.34");
+  ).toBe("https://github.com/MaxHastings/pi-max/releases/tag/v0.1.0-beta.34");
 });
 
 test("releaseUrlFor falls back to the exact tag instead of the generic latest route", () => {
   expect(releaseUrlFor({ tag_name: "v0.1.0-beta.34" })).toBe(
-    "https://github.com/MaxHastings/pi-gui/releases/tag/v0.1.0-beta.34",
+    "https://github.com/MaxHastings/pi-max/releases/tag/v0.1.0-beta.34",
   );
   expect(
     releaseUrlFor({
       tag_name: "v0.1.0-beta.34",
       html_url: "https://example.com/releases/tag/v0.1.0-beta.34",
     }),
-  ).toBe("https://github.com/MaxHastings/pi-gui/releases/tag/v0.1.0-beta.34");
+  ).toBe("https://github.com/MaxHastings/pi-max/releases/tag/v0.1.0-beta.34");
 });
 
 test("preview updates use the newest published fork release and ignore drafts", () => {
@@ -70,7 +70,7 @@ test("preview updates use the newest published fork release and ignore drafts", 
     { tag_name: "v1.0.1" },
   ]);
   expect(release && releaseUrlFor(release)).toBe(
-    "https://github.com/MaxHastings/pi-gui/releases/tag/pi-max-v1.0.2-preview.10",
+    "https://github.com/MaxHastings/pi-max/releases/tag/pi-max-v1.0.2-preview.10",
   );
   expect(
     newestPreviewRelease([{ tag_name: "v1.0.2" }, { tag_name: "pi-max-v1.0.2-preview.10" }])

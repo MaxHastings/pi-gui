@@ -1,7 +1,7 @@
 # Contributing to Pi-Max
 
 For changes to [this fork’s workflow](./README.md#from-a-project-idea-to-a-reviewed-change),
-choose **MaxHastings/pi-gui** as the base repository when opening a pull request.
+choose **MaxHastings/pi-max** as the base repository when opening a pull request.
 GitHub may offer the upstream repository by default.
 
 For changes to Build, Maintain or task approval, check that discovery leaves the checkout
