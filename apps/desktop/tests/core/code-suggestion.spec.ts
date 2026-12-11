@@ -928,6 +928,7 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     await restarted.screenshot({ path: info.outputPath("more-like-this.png") });
     await projectPane.getByRole("button", { name: "Get more suggestions" }).click();
     await expect(projectPane.getByRole("status")).toHaveText("Getting suggestions…");
+    await expect.poll(() => holdFirstFreshIdeas).toBe(false);
     await projectPane.getByRole("button", { name: "Previous suggestions" }).click();
     await expect(projectChoices.locator(".suggestions-pane__choice")).toHaveCount(3);
     finishFreshIdeas();
