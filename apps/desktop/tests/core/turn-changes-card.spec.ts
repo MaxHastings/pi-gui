@@ -17,10 +17,43 @@ import {
 // one assistant message, and "just talk" answers without touching the checkout.
 const providerExtension = String.raw`
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
+import { access, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 
 const FILES = ["a.txt", "b.txt", "c.txt", "d.txt", "e.txt", "src/nested/f.txt", "src/nested/g.txt"];
 
 export default function turnChangesFixture(pi) {
+  pi.registerTool({
+    name: "replace",
+    label: "Replace",
+    description: "Replace a line in the test checkout",
+    parameters: { type: "object", properties: { path: { type: "string" }, replacement_lines: { type: "array", items: { type: "string" } } } },
+    async execute(_id, input, _signal, _onUpdate, ctx) {
+      await writeFile(join(ctx.cwd, input.path), "line one\n" + input.replacement_lines[0] + "\n");
+      return {
+        content: [{ type: "text", text: "Successfully replaced a line." }],
+        details: {
+          diff: " abc│line one\n-def│old line\n+ghi│line two",
+          patch: "--- a.txt\n+++ a.txt\n@@ -1,2 +1,2 @@\n line one\n-old line\n+line two\n",
+        },
+      };
+    },
+  });
+  pi.registerTool({
+    name: "wait_for_preview",
+    label: "Waiting for review fixture",
+    description: "Hold the turn open until the test observes the live patches",
+    parameters: { type: "object", properties: {} },
+    async execute(_id, _input, signal, _onUpdate, ctx) {
+      for (;;) {
+        const released = await access(join(ctx.cwd, ".git", "release-preview")).then(() => true, () => false);
+        if (released) break;
+        await delay(20, undefined, { signal });
+      }
+      return { content: [{ type: "text", text: "Preview was visible." }] };
+    },
+  });
   pi.registerProvider("turn-changes-test", {
     baseUrl: "http://127.0.0.1:9/never-contact",
     apiKey: "LOCAL_TEST_CANARY",
@@ -34,14 +67,20 @@ export default function turnChangesFixture(pi) {
       const lastUser = context.messages.findLastIndex((message) => message.role === "user");
       const prompt = JSON.stringify(context.messages[lastUser]);
       const edits = prompt.includes("edit files");
-      const finished = !edits || context.messages.slice(lastUser + 1).some((message) => message.role === "toolResult");
+      const results = context.messages.slice(lastUser + 1).filter((message) => message.role === "toolResult");
+      const finished = !edits || results.some((message) => message.toolName === "wait_for_preview");
       const text = edits ? "Edited the files" : "Nothing to change";
       const message = {
         role: "assistant",
-        content: finished ? [{ type: "text", text }] : FILES.map((path, index) => ({
-          type: "toolCall", id: "write-" + index, name: "write",
-          arguments: { path, content: "line one\nline two\n" },
-        })),
+        content: finished ? [{ type: "text", text }] : results.length
+          ? [{ type: "toolCall", id: "preview-gate", name: "wait_for_preview", arguments: {} }]
+          : FILES.map((path, index) => index === 0 ? ({
+            type: "toolCall", id: "replace-line", name: "replace",
+            arguments: { path, replacement_lines: ["line two"] },
+          }) : ({
+            type: "toolCall", id: "write-" + index, name: "write",
+            arguments: { path, content: "line one\nline two\n" },
+          })),
         api: model.api, provider: model.provider, model: model.id,
         usage: {
           input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2,
@@ -103,7 +142,18 @@ test("a turn that edits files gets a changes card whose rows open that file's di
       .click();
     await window.getByLabel("New thread prompt", { exact: true }).fill("edit files");
     await window.getByRole("button", { name: "Start thread", exact: true }).click();
+    const liveDiff = window.getByRole("region", { name: "Changes to a.txt", exact: true });
+    await expect(liveDiff.locator(".diff-line--removed .diff-line__content")).toHaveText(
+      "old line",
+    );
+    await expect(liveDiff.locator(".diff-line--added .diff-line__content")).toHaveText("line two");
+    await expect(liveDiff.locator(".diff-line--added .diff-line__marker")).toHaveText("+");
+    await expect(liveDiff.locator(".diff-line--removed .diff-line__marker")).toHaveText("−");
+    await expect(liveDiff).not.toContainText("replacement_lines");
+    await expect(window.getByTestId("send")).toHaveAttribute("aria-label", "Stop run");
+    await writeFile(join(workspacePath, ".git", "release-preview"), "");
     await expectCompleted(window, "Edited the files");
+    await expect(liveDiff).toBeAttached();
 
     const card = window.getByTestId("turn-changes");
     await expect(card).toHaveCount(1);

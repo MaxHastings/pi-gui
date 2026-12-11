@@ -491,20 +491,16 @@
   overflow-y: auto;
 }
 
-.timeline-tool__diff-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 6px 12px;
-  background: var(--surface-muted);
-  border-bottom: 1px solid var(--border);
+.timeline-tool__header--edit {
+  cursor: default;
 }
 
-.timeline-tool__diff-filename {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  font-weight: 600;
+.timeline-tool__header--edit .timeline-tool__label {
   color: var(--ink);
+}
+
+.timeline-tool__body--diff {
+  max-height: min(400px, 45vh);
 }
 
 .timeline-tool__body-actions {
@@ -755,6 +751,13 @@
   color: var(--muted-soft);
   user-select: none;
   flex-shrink: 0;
+}
+
+.diff-line__marker {
+  flex: 0 0 16px;
+  text-align: center;
+  font-weight: 700;
+  user-select: none;
 }
 
 .diff-line__content {

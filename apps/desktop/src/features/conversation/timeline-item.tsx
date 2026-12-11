@@ -28,7 +28,7 @@ import { MessageMarkdown } from "./message-markdown";
 import { stringifyToolValue, toolOutputImages } from "./tool-output-images";
 import { TurnChangesCard, type OpenTurnChange } from "./turn-changes-card";
 import type { WorkspaceFileLine } from "./workspace-file-line";
-import { InlineDiff, extractDiffFromOutput } from "../../ui/diff-inline";
+import { InlineDiff, extractDiffFromOutput, inlineDiffStats } from "../../ui/diff-inline";
 import {
   CheckIcon,
   ChevronRightIcon,
@@ -329,13 +329,19 @@ function TimelineToolCallItem({
   // An extension's tool shows the label it registered instead of a guess from its name.
   const extensionLabel = useExtensionToolLabel(item.toolName);
   const writeTool = isWriteTool(item.toolName);
-  const diffText = writeTool ? extractDiffFromOutput(item.output) : undefined;
-  const diffStats = diffText ? countDiffStats(diffText) : undefined;
+  const diffText = useMemo(
+    () =>
+      item.status === "success"
+        ? extractDiffFromOutput(item.output, item.toolName, writeTool)
+        : undefined,
+    [item.output, item.status, item.toolName, writeTool],
+  );
+  const diffStats = useMemo(() => (diffText ? inlineDiffStats(diffText) : undefined), [diffText]);
   const compactLabel =
-    extensionLabel === undefined
-      ? buildCompactLabel(item, diffStats)
+    extensionLabel === undefined || diffText
+      ? buildCompactLabel(item, writeTool || Boolean(diffText))
       : extensionToolRowLabel(extensionLabel, item.input);
-  const filePath = writeTool ? extractFilename(item.input) || undefined : undefined;
+  const filePath = writeTool || diffText ? extractFilename(item.input) || undefined : undefined;
   const diffLanguage = diffText && filePath ? extensionToLanguage(filePath) : undefined;
   const inlineDetail = item.status === "error" ? item.detail : undefined;
   const images = toolOutputImages(item.output);
@@ -347,39 +353,73 @@ function TimelineToolCallItem({
     });
   };
 
+  const summary = (
+    <>
+      <span className="timeline-tool__label" title={filePath}>
+        {compactLabel}
+      </span>
+      {inlineDetail ? <span className="timeline-tool__detail">{inlineDetail}</span> : null}
+      {diffStats ? (
+        <span className="timeline-tool__diff-stats">
+          <span className="timeline-tool__stat-add" aria-label={`${diffStats.added} added`}>
+            +{diffStats.added}
+          </span>{" "}
+          <span className="timeline-tool__stat-del" aria-label={`${diffStats.removed} removed`}>
+            -{diffStats.removed}
+          </span>
+        </span>
+      ) : (
+        <span className="timeline-tool__meta-inline">
+          <span className="timeline-tool__status-pip" aria-hidden="true" />
+          {`${item.toolName} \u00b7 ${statusLabel(item.status)}`}
+        </span>
+      )}
+    </>
+  );
+
   return (
     <article className={`timeline-tool timeline-tool--${item.status}`}>
       <div className="timeline-tool__header-row">
         <span className="timeline-tool__glyph" aria-hidden="true">
-          {extensionLabel === undefined || diffText ? toolGlyph(item.toolName) : <SparkIcon />}
+          {diffText ? (
+            <DiffIcon />
+          ) : extensionLabel === undefined ? (
+            toolGlyph(item.toolName)
+          ) : (
+            <SparkIcon />
+          )}
         </span>
-        <button
-          className="timeline-tool__header"
-          type="button"
-          aria-expanded={expanded}
-          disabled={!hasContent}
-          onClick={() => onToggle?.(item.callId)}
-        >
-          {hasContent ? (
-            <span
-              className={`timeline-tool__chevron ${expanded ? "timeline-tool__chevron--expanded" : ""}`}
-            >
-              <ChevronRightIcon />
-            </span>
-          ) : null}
-          <span className="timeline-tool__label">{compactLabel}</span>
-          {inlineDetail ? <span className="timeline-tool__detail">{inlineDetail}</span> : null}
-          {diffStats ? (
-            <span className="timeline-tool__diff-stats">
-              <span className="timeline-tool__stat-add">+{diffStats.added}</span>{" "}
-              <span className="timeline-tool__stat-del">-{diffStats.removed}</span>
-            </span>
-          ) : null}
-          <span className="timeline-tool__meta-inline">
-            <span className="timeline-tool__status-pip" aria-hidden="true" />
-            {`${item.toolName} \u00b7 ${statusLabel(item.status)}`}
-          </span>
-        </button>
+        {diffText ? (
+          <div className="timeline-tool__header timeline-tool__header--edit">{summary}</div>
+        ) : (
+          <button
+            className="timeline-tool__header"
+            type="button"
+            aria-expanded={expanded}
+            disabled={!hasContent}
+            onClick={() => onToggle?.(item.callId)}
+          >
+            {hasContent ? (
+              <span
+                className={`timeline-tool__chevron ${expanded ? "timeline-tool__chevron--expanded" : ""}`}
+              >
+                <ChevronRightIcon />
+              </span>
+            ) : null}
+            {summary}
+          </button>
+        )}
+        {diffText && (
+          <button
+            className="icon-button timeline-tool__copy"
+            type="button"
+            onClick={handleCopy}
+            aria-label="Copy diff"
+            title="Copy diff"
+          >
+            <CopyIcon />
+          </button>
+        )}
         {filePath && onViewFileInDiff ? (
           <button
             aria-label={`View ${filePath} in changes`}
@@ -408,47 +448,29 @@ function TimelineToolCallItem({
           ))}
         </div>
       ) : null}
-      {expanded && hasContent ? (
+      {diffText ? (
+        <div
+          className="timeline-tool__body timeline-tool__body--diff"
+          data-testid="timeline-tool-diff"
+          role="region"
+          aria-label={filePath ? `Changes to ${filePath}` : "File changes"}
+          tabIndex={0}
+        >
+          <InlineDiff diff={diffText} language={diffLanguage} showChangeMarkers />
+        </div>
+      ) : expanded && hasContent ? (
         <div className="timeline-tool__body">
-          {diffText ? (
-            <>
-              <div className="timeline-tool__diff-header">
-                <span className="timeline-tool__diff-filename">
-                  {extractFilename(item.input)}
-                  {diffStats ? (
-                    <span className="timeline-tool__diff-stats">
-                      {" "}
-                      <span className="timeline-tool__stat-add">+{diffStats.added}</span>{" "}
-                      <span className="timeline-tool__stat-del">-{diffStats.removed}</span>
-                    </span>
-                  ) : null}
-                </span>
-                <button
-                  className="icon-button timeline-tool__copy"
-                  type="button"
-                  onClick={handleCopy}
-                  aria-label="Copy"
-                >
-                  <CopyIcon />
-                </button>
-              </div>
-              <InlineDiff diff={diffText} language={diffLanguage} />
-            </>
-          ) : (
-            <>
-              <div className="timeline-tool__body-actions">
-                <button
-                  className="icon-button timeline-tool__copy"
-                  type="button"
-                  onClick={handleCopy}
-                  aria-label="Copy"
-                >
-                  <CopyIcon />
-                </button>
-              </div>
-              <pre className="timeline-tool__pre">{formatToolContent(item.input, item.output)}</pre>
-            </>
-          )}
+          <div className="timeline-tool__body-actions">
+            <button
+              className="icon-button timeline-tool__copy"
+              type="button"
+              onClick={handleCopy}
+              aria-label="Copy"
+            >
+              <CopyIcon />
+            </button>
+          </div>
+          <pre className="timeline-tool__pre">{formatToolContent(item.input, item.output)}</pre>
         </div>
       ) : null}
     </article>
@@ -456,7 +478,7 @@ function TimelineToolCallItem({
 }
 
 function isWriteTool(toolName: string): boolean {
-  return /write|edit|patch|apply/i.test(toolName);
+  return /write|edit|patch|apply|^(?:replace|insert)$/i.test(toolName);
 }
 
 function toolGlyph(toolName: string) {
@@ -472,11 +494,8 @@ function toolGlyph(toolName: string) {
   return <SparkIcon />;
 }
 
-function buildCompactLabel(
-  item: TimelineToolCall,
-  diffStats: { added: number; removed: number } | undefined,
-): string {
-  if (isWriteTool(item.toolName)) {
+function buildCompactLabel(item: TimelineToolCall, fileEdit: boolean): string {
+  if (fileEdit) {
     const filename = extractFilename(item.input);
     if (filename) {
       return `Edited ${shortenPath(filename)}`;
@@ -503,19 +522,6 @@ function shortenPath(filePath: string): string {
     return filePath;
   }
   return parts.slice(-3).join("/");
-}
-
-function countDiffStats(diff: string): { added: number; removed: number } {
-  let added = 0;
-  let removed = 0;
-  for (const line of diff.split("\n")) {
-    if (line.startsWith("+") && !line.startsWith("+++")) {
-      added += 1;
-    } else if (line.startsWith("-") && !line.startsWith("---")) {
-      removed += 1;
-    }
-  }
-  return { added, removed };
 }
 
 function formatToolContent(input: unknown, output: unknown): string {

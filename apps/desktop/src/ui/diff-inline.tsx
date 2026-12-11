@@ -12,9 +12,11 @@ export function InlineDiff({
   diff,
   language,
   unmodifiedGaps = false,
+  showChangeMarkers = false,
 }: {
   readonly diff: string;
   readonly language?: string;
+  readonly showChangeMarkers?: boolean;
   /** Replace hunk headers with "N unmodified lines" rows for the new-file lines they skip. */
   readonly unmodifiedGaps?: boolean;
 }) {
@@ -34,6 +36,11 @@ export function InlineDiff({
           ) : (
             <span className="diff-line__number" />
           )}
+          {showChangeMarkers && (
+            <span className="diff-line__marker" aria-hidden="true">
+              {line.type === "added" ? "+" : line.type === "removed" ? "−" : ""}
+            </span>
+          )}
           <span className="diff-line__content">
             {highlightActive && line.type !== "header" && line.type !== "unmodified" ? (
               <HighlightedLine content={line.content} language={language!} />
@@ -52,7 +59,7 @@ function parseDiff(diff: string, unmodifiedGaps: boolean): DiffLine[] {
   // A patch ends with a newline; that final empty piece is not a blank context line.
   if (lines.at(-1) === "") lines.pop();
   const result: DiffLine[] = [];
-  let lineNumber = 0;
+  let lineNumber: number | undefined;
   // The next new-file line not yet shown, so a hunk header can count the lines it skips.
   let nextUnshown = 1;
   // File headers only come before a file's first hunk; inside one, "---" is a removed "--" line.
@@ -66,8 +73,8 @@ function parseDiff(diff: string, unmodifiedGaps: boolean): DiffLine[] {
     if (line.startsWith("@@")) {
       inHunk = true;
       const match = /^@@ -\d+(?:,\d+)? \+(\d+)/.exec(line);
-      lineNumber = match ? parseInt(match[1] ?? "0", 10) : 0;
-      if (!unmodifiedGaps) {
+      lineNumber = match ? Number(match[1]) : undefined;
+      if (!unmodifiedGaps || lineNumber === undefined) {
         result.push({ type: "header", content: line });
         continue;
       }
@@ -88,39 +95,70 @@ function parseDiff(diff: string, unmodifiedGaps: boolean): DiffLine[] {
     }
     if (line.startsWith("+")) {
       result.push({ type: "added", content: line.slice(1), lineNumber });
-      lineNumber += 1;
-      nextUnshown = lineNumber;
+      if (lineNumber !== undefined) nextUnshown = ++lineNumber;
     } else if (line.startsWith("-")) {
       result.push({ type: "removed", content: line.slice(1) });
     } else if (line.startsWith(" ") || line === "") {
       result.push({ type: "context", content: line.slice(1), lineNumber });
-      lineNumber += 1;
-      nextUnshown = lineNumber;
+      if (lineNumber !== undefined) nextUnshown = ++lineNumber;
     }
   }
 
   return result;
 }
 
-export function extractDiffFromOutput(output: unknown): string | undefined {
-  if (typeof output === "string" && (output.includes("@@") || output.startsWith("diff "))) {
-    return output;
+export function inlineDiffStats(diff: string): { added: number; removed: number } {
+  let added = 0;
+  let removed = 0;
+  for (const { type } of parseDiff(diff, false)) {
+    if (type === "added") added++;
+    if (type === "removed") removed++;
   }
-  if (isObj(output)) {
-    if (typeof output.diff === "string") {
-      return output.diff;
-    }
-    if (isObj(output.details) && typeof output.details.diff === "string") {
-      return output.details.diff;
-    }
-    if (Array.isArray(output.content)) {
-      for (const part of output.content) {
-        if (isObj(part) && part.type === "text" && typeof part.text === "string") {
-          if (part.text.includes("@@") || part.text.startsWith("diff ")) {
-            return part.text;
-          }
-        }
-      }
+  return { added, removed };
+}
+
+function unifiedPatch(value: unknown): string | undefined {
+  if (typeof value === "string" && /^@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@/m.test(value))
+    return value.replace(/\r\n/g, "\n");
+}
+
+export function extractDiffFromOutput(
+  output: unknown,
+  toolName: string,
+  acceptText: boolean,
+): string | undefined {
+  if (typeof output === "string") return acceptText ? unifiedPatch(output) : undefined;
+  if (!isObj(output)) return undefined;
+  const details = isObj(output.details) ? output.details : undefined;
+  const patch =
+    unifiedPatch(details?.patch) ??
+    unifiedPatch(output.patch) ??
+    unifiedPatch(details?.diff) ??
+    unifiedPatch(output.diff);
+  if (patch) return patch;
+
+  // Older hashline results carry a signed display diff with short line hashes.
+  const diff = details?.diff ?? output.diff;
+  if (
+    typeof diff === "string" &&
+    /^(?:replace|insert)$/i.test(toolName) &&
+    /^[+-](?:[0-9a-z]{3}| {3})│/im.test(diff)
+  ) {
+    return diff.replace(/^([ +\-])(?:[0-9a-z]{3}| {3})│/gim, "$1").replace(/^ \.\.\.$/gm, "@@ …");
+  }
+  if (acceptText && typeof diff === "string" && /^[+-](?![+-]{2} )/m.test(diff)) {
+    const numbered =
+      toolName.toLowerCase() === "edit" &&
+      /^[+-] *\d+ /m.test(diff) &&
+      diff.split("\n").every((line) => !line || /^[ +\-] *(?:\d+ |\.\.\.$)/.test(line));
+    return numbered
+      ? diff.replace(/^([ +\-]) *\d+ /gm, "$1").replace(/^ +\.\.\.$/gm, "@@ …")
+      : diff;
+  }
+  if (acceptText && Array.isArray(output.content)) {
+    for (const part of output.content) {
+      const patch = isObj(part) && part.type === "text" ? unifiedPatch(part.text) : undefined;
+      if (patch) return patch;
     }
   }
   return undefined;
