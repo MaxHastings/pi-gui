@@ -43,28 +43,6 @@ export interface MessageSuggestionContext {
   readonly truncated?: true;
 }
 
-export interface ProjectSuggestionContext extends ProjectSuggestionSource {
-  readonly selectedCode?: CodeSuggestionContext;
-  readonly referencePassage?: MessageSuggestionContext;
-  readonly directoryFiles?: readonly string[];
-  readonly projectGoal?: string;
-  readonly recentRequest?: string;
-  readonly recentReply?: string;
-  readonly recentFeedback?: string;
-  readonly lastRunOutcome?: "completed" | "stopped" | "failed" | "incomplete";
-  readonly inProgressRequest?: string;
-  readonly steeringAmendments?: readonly string[];
-  readonly checkoutHead?: string;
-  readonly cleanCheckoutCommit?: string;
-  readonly queuedRequests?: readonly string[];
-  readonly changedFiles?: readonly { readonly path: string; readonly status: string }[];
-  readonly files: readonly {
-    readonly path: string;
-    readonly excerpt: string;
-    readonly source?: "working-tree" | "entry-point" | "recent-commit" | "documentation";
-  }[];
-}
-
 export interface CodeSuggestionExcerpt extends CodeLocation {
   readonly startLine: number;
   readonly text: string;

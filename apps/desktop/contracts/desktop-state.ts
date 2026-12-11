@@ -431,7 +431,7 @@ export interface CreateWorktreeInput {
 export type StartThreadInput = {
   readonly rootWorkspaceId: string;
   readonly environment: NewThreadEnvironment;
-  readonly proposal?: {
+  readonly suggestion?: {
     readonly intent: WorkflowIntent;
     readonly direction: SuggestionProjectGoal;
   };

@@ -436,6 +436,11 @@ function transcriptFromSources(
         role,
         text,
         ...(attachments.length > 0 ? { attachments } : {}),
+        ...(role === "assistant" &&
+        typeof message.stopReason === "string" &&
+        message.stopReason !== "stop"
+          ? { incomplete: true as const }
+          : {}),
         createdAt,
       });
     }

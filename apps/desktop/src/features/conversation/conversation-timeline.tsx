@@ -1,6 +1,5 @@
 import type { ProjectSuggestionSource } from "../../../contracts/code-suggestion";
-import { ProposalCard, ProposalControlsContext, type ProposalControls } from "./proposal-card";
-import type { SessionRef } from "@pi-gui/session-driver/types";
+import { latestSuggestionTurn, type SuggestionAction } from "../../../contracts/suggestion-turn";
 import { MessageSuggestionActionContext } from "./message-suggestion-action";
 import {
   memo,
@@ -44,12 +43,8 @@ interface ConversationTimelineProps {
   readonly transcript: readonly TimelineTranscriptItem[];
   /** A run with nothing in the transcript yet still shows its Working line, not the empty state. */
   readonly running: boolean;
-  readonly proposalControls?: Pick<ProposalControls, "act" | "discuss" | "editingQueue"> & {
-    readonly error?: string;
-    readonly retry: () => void;
-  };
-  readonly proposalArchived?: boolean;
-  readonly onOpenProposalThread?: (target: SessionRef) => void;
+  readonly onSuggestionAction?: (action: SuggestionAction) => void;
+  readonly suggestionError?: string;
   readonly onSuggest?: (source: ProjectSuggestionSource) => void;
   readonly isTranscriptLoading: boolean;
   readonly transcriptFailed?: { readonly retrying: boolean } | null;
@@ -72,9 +67,8 @@ export function ConversationTimeline({
   transcript,
   running,
   onSuggest,
-  proposalControls,
-  proposalArchived = false,
-  onOpenProposalThread,
+  onSuggestionAction,
+  suggestionError,
   isTranscriptLoading,
   transcriptFailed = null,
   onRetryTranscript,
@@ -130,13 +124,11 @@ export function ConversationTimeline({
       return new Set([...current].filter((id) => available.has(id)));
     });
   }, [transcript]);
-  const messageRowBySource = useMemo(() => {
-    const rows = new Map<string, string>();
-    for (const item of transcript) {
-      if (item.kind === "message" && item.sourceMessageId) rows.set(item.sourceMessageId, item.id);
-    }
-    return rows;
-  }, [transcript]);
+  const suggestion = useMemo(
+    () => (running || !onSuggestionAction ? undefined : latestSuggestionTurn(transcript)),
+    [onSuggestionAction, running, transcript],
+  );
+  const suggestionMessage = suggestion?.reply ?? suggestion?.prompt;
   const renderedMessageIndexById = useMemo(() => {
     const indices = new Map<string, number>();
     let index = 0;
@@ -144,166 +136,107 @@ export function ConversationTimeline({
     return indices;
   }, [transcript]);
   return (
-    <ProposalControlsContext.Provider
-      value={
-        proposalControls
-          ? {
-              ...proposalControls,
-              running,
-              archived: proposalArchived,
-              openThread: onOpenProposalThread,
-            }
-          : null
-      }
-    >
-      <MessageSuggestionActionContext.Provider value={onSuggest}>
-        <ExtensionToolLabelsContext.Provider value={extensionToolLabels}>
-          {running && <ActiveWorkRow transcript={transcript} onJump={viewport.navigateToRow} />}
-          <div className="timeline-surface" ref={surfaceRef}>
-            <div className="timeline-column">
-              {proposalControls?.error && (
-                <div className="proposal-card" role="alert">
-                  <p>{proposalControls.error}</p>
-                  <button
-                    className="button button--secondary"
-                    type="button"
-                    onClick={proposalControls.retry}
-                  >
-                    Reload proposals
-                  </button>
+    <MessageSuggestionActionContext.Provider value={onSuggest}>
+      <ExtensionToolLabelsContext.Provider value={extensionToolLabels}>
+        <div className="timeline-surface" ref={surfaceRef}>
+          <div className="timeline-column">
+            {suggestionError && (
+              <p className="timeline-suggestion-error" role="alert">
+                {suggestionError}
+              </p>
+            )}
+            {threadSearch.isOpen ? (
+              <ThreadSearchBar
+                query={threadSearch.query}
+                matchCount={threadSearch.matchCount}
+                activeIndex={threadSearch.activeIndex}
+                inputRef={threadSearch.inputRef}
+                onSearch={threadSearch.search}
+                onNext={() => threadSearch.goToMatch(1)}
+                onPrev={() => threadSearch.goToMatch(-1)}
+                onClose={threadSearch.close}
+              />
+            ) : null}
+            <div
+              className="timeline-pane timeline-pane--thread"
+              data-testid="timeline-pane"
+              ref={viewport.attachPane}
+              tabIndex={0}
+            >
+              {transcriptFailed ? (
+                <div className="timeline" data-testid="transcript">
+                  <TranscriptHydrateError
+                    retrying={transcriptFailed.retrying}
+                    onRetry={onRetryTranscript}
+                  />
+                </div>
+              ) : isTranscriptLoading ? (
+                <div className="timeline" data-testid="transcript">
+                  <TranscriptSkeleton />
+                </div>
+              ) : transcript.length === 0 && viewport.totalHeight === 0 && !running ? (
+                <div className="timeline" data-testid="transcript">
+                  <TranscriptEmptyState />
+                </div>
+              ) : (
+                <div
+                  className="timeline timeline--virtualized"
+                  data-testid="transcript"
+                  style={{ height: viewport.totalHeight }}
+                >
+                  {viewport.visibleRows.map(({ item, top, height }, index, rows) => (
+                    <MeasuredTimelineItem
+                      key={item.id}
+                      item={item}
+                      offset={top - rowBottom(rows[index - 1])}
+                      height={height}
+                      className="timeline__virtual-row"
+                      onHeightChange={viewport.measureRow}
+                      suggestion={item.id === suggestionMessage?.id ? suggestion : undefined}
+                      onSuggestionAction={
+                        item.id === suggestionMessage?.id ? onSuggestionAction : undefined
+                      }
+                      generation={viewport.layoutGeneration}
+                      expandedToolCallIds={expandedToolCallIds}
+                      onToggleToolCall={toggleToolCall}
+                      onViewFileInDiff={onViewFileInDiff}
+                      onOpenTurnChange={onOpenTurnChange}
+                      sourceMessageIndex={renderedMessageIndexById.get(item.id)}
+                      onForkFromMessage={onForkFromMessage}
+                      onOpenWorkspaceFileLine={onOpenWorkspaceFileLine}
+                      onExtensionAction={onExtensionAction}
+                      workspacePath={workspacePath}
+                      annotationMarkers={
+                        markersByMessage.get(item.id) ??
+                        (item.kind === "message" && item.sourceMessageId
+                          ? markersByMessage.get(item.sourceMessageId)
+                          : undefined) ??
+                        NO_MARKERS
+                      }
+                      onOpenAnnotation={annotationSelection.openAnnotation}
+                      scheduledOrigin={
+                        item.kind === "message" ? scheduledOrigins?.get(item.id) : undefined
+                      }
+                    />
+                  ))}
                 </div>
               )}
-              {threadSearch.isOpen ? (
-                <ThreadSearchBar
-                  query={threadSearch.query}
-                  matchCount={threadSearch.matchCount}
-                  activeIndex={threadSearch.activeIndex}
-                  inputRef={threadSearch.inputRef}
-                  onSearch={threadSearch.search}
-                  onNext={() => threadSearch.goToMatch(1)}
-                  onPrev={() => threadSearch.goToMatch(-1)}
-                  onClose={threadSearch.close}
-                />
+              {!transcriptFailed && viewport.showJumpToLatest ? (
+                <button
+                  className="timeline-jump"
+                  data-testid="timeline-jump"
+                  type="button"
+                  onClick={viewport.jumpToLatest}
+                >
+                  New activity below
+                </button>
               ) : null}
-              <div
-                className="timeline-pane timeline-pane--thread"
-                data-testid="timeline-pane"
-                ref={viewport.attachPane}
-                tabIndex={0}
-              >
-                {transcriptFailed ? (
-                  <div className="timeline" data-testid="transcript">
-                    <TranscriptHydrateError
-                      retrying={transcriptFailed.retrying}
-                      onRetry={onRetryTranscript}
-                    />
-                  </div>
-                ) : isTranscriptLoading ? (
-                  <div className="timeline" data-testid="transcript">
-                    <TranscriptSkeleton />
-                  </div>
-                ) : transcript.length === 0 && viewport.totalHeight === 0 && !running ? (
-                  <div className="timeline" data-testid="transcript">
-                    <TranscriptEmptyState />
-                  </div>
-                ) : (
-                  <div
-                    className="timeline timeline--virtualized"
-                    data-testid="transcript"
-                    style={{ height: viewport.totalHeight }}
-                  >
-                    {viewport.visibleRows.map(({ item, top, height }, index, rows) => (
-                      <MeasuredTimelineItem
-                        key={item.id}
-                        item={item}
-                        offset={top - rowBottom(rows[index - 1])}
-                        height={height}
-                        className="timeline__virtual-row"
-                        onHeightChange={viewport.measureRow}
-                        proposalRunRow={
-                          item.kind === "proposal" &&
-                          "messageId" in item.proposal.state &&
-                          item.proposal.state.messageId
-                            ? messageRowBySource.get(item.proposal.state.messageId)
-                            : undefined
-                        }
-                        onJumpToProposalRun={viewport.navigateToRow}
-                        generation={viewport.layoutGeneration}
-                        expandedToolCallIds={expandedToolCallIds}
-                        onToggleToolCall={toggleToolCall}
-                        onViewFileInDiff={onViewFileInDiff}
-                        onOpenTurnChange={onOpenTurnChange}
-                        sourceMessageIndex={renderedMessageIndexById.get(item.id)}
-                        onForkFromMessage={onForkFromMessage}
-                        onOpenWorkspaceFileLine={onOpenWorkspaceFileLine}
-                        onExtensionAction={onExtensionAction}
-                        workspacePath={workspacePath}
-                        annotationMarkers={
-                          markersByMessage.get(item.id) ??
-                          (item.kind === "message" && item.sourceMessageId
-                            ? markersByMessage.get(item.sourceMessageId)
-                            : undefined) ??
-                          NO_MARKERS
-                        }
-                        onOpenAnnotation={annotationSelection.openAnnotation}
-                        scheduledOrigin={
-                          item.kind === "message" ? scheduledOrigins?.get(item.id) : undefined
-                        }
-                      />
-                    ))}
-                  </div>
-                )}
-                {!transcriptFailed && viewport.showJumpToLatest ? (
-                  <button
-                    className="timeline-jump"
-                    data-testid="timeline-jump"
-                    type="button"
-                    onClick={viewport.jumpToLatest}
-                  >
-                    New activity below
-                  </button>
-                ) : null}
-              </div>
             </div>
-            {annotationSelection.layer}
           </div>
-        </ExtensionToolLabelsContext.Provider>
-      </MessageSuggestionActionContext.Provider>
-    </ProposalControlsContext.Provider>
-  );
-}
-
-function ActiveWorkRow({
-  transcript,
-  onJump,
-}: {
-  readonly transcript: readonly TimelineTranscriptItem[];
-  readonly onJump: (messageId: string) => void;
-}) {
-  let request: TimelineTranscriptItem | undefined;
-  for (let index = transcript.length - 1; index >= 0; index--) {
-    const item = transcript[index];
-    if (item?.kind === "message" && item.role === "user" && !item.steering) {
-      request = item;
-      break;
-    }
-  }
-  if (request?.kind !== "message") return null;
-
-  const text = request.text.trim();
-  const title = /^Implement this approved proposal\.\s+([^\n]+)/.exec(text)?.[1];
-  if (!title) return null;
-  return (
-    <button
-      type="button"
-      className="thread-active-work"
-      title="Jump to the active request"
-      onClick={() => onJump(request.id)}
-    >
-      <span className="thread-active-work__spinner" aria-hidden="true" />
-      <span className="thread-active-work__label">Working on</span>
-      <strong>{title}</strong>
-    </button>
+          {annotationSelection.layer}
+        </div>
+      </ExtensionToolLabelsContext.Provider>
+    </MessageSuggestionActionContext.Provider>
   );
 }
 
@@ -388,8 +321,8 @@ interface MeasuredTimelineItemProps {
   readonly workspacePath?: string;
   readonly annotationMarkers: readonly AnnotationMarker[];
   readonly onOpenAnnotation: OpenAnnotation;
-  readonly proposalRunRow?: string;
-  readonly onJumpToProposalRun: (id: string) => void;
+  readonly suggestion?: ReturnType<typeof latestSuggestionTurn>;
+  readonly onSuggestionAction?: (action: SuggestionAction) => void;
 }
 
 function MeasuredTimelineItemBase({
@@ -411,8 +344,8 @@ function MeasuredTimelineItemBase({
   workspacePath,
   annotationMarkers,
   onOpenAnnotation,
-  proposalRunRow,
-  onJumpToProposalRun,
+  suggestion,
+  onSuggestionAction,
 }: MeasuredTimelineItemProps) {
   const rowRef = useRef<HTMLDivElement | null>(null);
 
@@ -447,27 +380,40 @@ function MeasuredTimelineItemBase({
       style={{ marginTop: offset, height }}
     >
       <div className="timeline__virtual-row-content" ref={rowRef}>
-        {item.kind === "proposal" ? (
-          <ProposalCard
-            proposal={item.proposal}
-            openRun={proposalRunRow ? () => onJumpToProposalRun(proposalRunRow) : undefined}
-          />
-        ) : (
-          <TimelineItem
-            item={item}
-            expandedToolCallIds={expandedToolCallIds}
-            onToggleToolCall={onToggleToolCall}
-            onViewFileInDiff={onViewFileInDiff}
-            onOpenTurnChange={onOpenTurnChange}
-            sourceMessageIndex={sourceMessageIndex}
-            onForkFromMessage={onForkFromMessage}
-            onOpenWorkspaceFileLine={onOpenWorkspaceFileLine}
-            onExtensionAction={onExtensionAction}
-            scheduledOrigin={scheduledOrigin}
-            workspacePath={workspacePath}
-            annotationMarkers={annotationMarkers}
-            onOpenAnnotation={onOpenAnnotation}
-          />
+        <TimelineItem
+          item={item}
+          expandedToolCallIds={expandedToolCallIds}
+          onToggleToolCall={onToggleToolCall}
+          onViewFileInDiff={onViewFileInDiff}
+          onOpenTurnChange={onOpenTurnChange}
+          sourceMessageIndex={sourceMessageIndex}
+          onForkFromMessage={onForkFromMessage}
+          onOpenWorkspaceFileLine={onOpenWorkspaceFileLine}
+          onExtensionAction={onExtensionAction}
+          scheduledOrigin={scheduledOrigin}
+          workspacePath={workspacePath}
+          annotationMarkers={annotationMarkers}
+          onOpenAnnotation={onOpenAnnotation}
+        />
+        {suggestion && onSuggestionAction && (
+          <div className="timeline-suggestion-actions" role="group" aria-label="Suggestion actions">
+            {!suggestion.retry && (
+              <button
+                type="button"
+                className="button button--secondary"
+                onClick={() => onSuggestionAction({ action: "start", messageId: item.id })}
+              >
+                Try this
+              </button>
+            )}
+            <button
+              type="button"
+              className="button button--secondary"
+              onClick={() => onSuggestionAction({ action: "another", messageId: item.id })}
+            >
+              {suggestion.retry ? "Retry" : "Give me another"}
+            </button>
+          </div>
         )}
       </div>
     </div>
@@ -547,8 +493,8 @@ function areMeasuredTimelineItemPropsEqual(
     prev.height === next.height &&
     prev.generation === next.generation &&
     prev.onHeightChange === next.onHeightChange &&
-    prev.proposalRunRow === next.proposalRunRow &&
-    prev.onJumpToProposalRun === next.onJumpToProposalRun &&
+    prev.suggestion === next.suggestion &&
+    prev.onSuggestionAction === next.onSuggestionAction &&
     prev.expandedToolCallIds === next.expandedToolCallIds &&
     prev.onToggleToolCall === next.onToggleToolCall &&
     prev.onViewFileInDiff === next.onViewFileInDiff &&

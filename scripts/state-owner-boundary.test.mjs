@@ -14,7 +14,6 @@ const ownerFiles = [
 ];
 
 const reviewedStore = "apps/desktop/electron/workbench/reviewed-store.ts";
-const proposalOwner = "apps/desktop/electron/proposals/proposal-owner.ts";
 const checkpointStore = "apps/desktop/electron/workbench/checkpoint-store.ts";
 // Durable files and the atomic writer may appear only in the modules that own them.
 const durableStateOwners = [
@@ -33,7 +32,6 @@ const durableStateOwners = [
       "apps/desktop/electron/persistence/attachment-store.ts",
       "apps/desktop/electron/scheduled-tasks/scheduled-task-store.ts",
       reviewedStore,
-      proposalOwner,
       checkpointStore,
     ],
   },

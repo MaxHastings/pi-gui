@@ -1,4 +1,4 @@
-import type { Proposal, ProposalAction, ProposalChange } from "./proposal";
+import type { SuggestionAction } from "./suggestion-turn";
 import type {
   SaveSuggestionProjectGoal,
   SuggestionProjectGoal,
@@ -239,9 +239,7 @@ export const desktopIpc = {
   listWorkspaceFiles: "pi-gui:list-workspace-files",
   getWorkspaceFileLineCounts: "pi-gui:get-workspace-file-line-counts",
   findRustReferences: "pi-gui:find-rust-references",
-  listProposals: "pi-gui:list-proposals",
-  proposalAction: "pi-gui:proposal-action",
-  proposalsChanged: "pi-gui:proposals-changed",
+  sendSuggestion: "pi-gui:send-suggestion",
   getSuggestionProjectGoal: "pi-gui:get-suggestion-project-goal",
   saveSuggestionProjectGoal: "pi-gui:save-suggestion-project-goal",
   readWorkspaceFile: "pi-gui:read-workspace-file",
@@ -942,9 +940,7 @@ export interface PiDesktopApi {
     paths: readonly string[],
   ): Promise<readonly (number | null)[]>;
   readWorkspaceFile(workspaceId: string, filePath: string): Promise<WorkspaceFilePreview>;
-  listProposals(target: SessionRef): Promise<readonly Proposal[]>;
-  proposalAction(target: SessionRef, action: ProposalAction): Promise<void>;
-  onProposalsChanged(listener: (change: ProposalChange) => void): () => void;
+  sendSuggestion(target: SessionRef, action: SuggestionAction): Promise<void>;
   getSuggestionProjectGoal(workspaceId: string): Promise<SuggestionProjectGoal>;
   saveSuggestionProjectGoal(input: SaveSuggestionProjectGoal): Promise<SuggestionProjectGoal>;
   findRustReferences(

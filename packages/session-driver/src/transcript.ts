@@ -31,6 +31,8 @@ export interface SessionTranscriptMessage {
   readonly sourceMessageId?: string;
   /** Live user rows delivered as a steering amendment belong to the current task. */
   readonly steering?: true;
+  /** This assistant message ended before a final answer. */
+  readonly incomplete?: true;
 }
 
 export interface SessionTranscriptToolCall {

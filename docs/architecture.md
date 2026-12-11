@@ -153,21 +153,16 @@ timing is diagnostic, not a shared-runner CI threshold. The real-provider verifi
 also checks reading during active streaming and retains `scroll-frames.json`. Row anchors
 preserve offsets; they do not preserve the exact word after reflow within a large message.
 
-## Conversation proposals
+## Build and Maintain conversation turns
 
-Build and Maintain share the same main-process proposal owner and conversation timeline.
-The file, code, and passage actions capture their source in the selected thread. Main-frame
-requests carry the full thread target. The owner commits the initial activity before starting
-read-only discovery and routes cancellation by proposal ID. A late response can update only
-the discovery attempt that is still active.
+Build and Maintain send short user messages through the selected Pi session. The main
+process includes the project direction and a small excerpt or the selected context.
+Pi answers from that context in a single reply. The session owns streaming, Stop,
+and transcript persistence.
 
-Proposal records live in separate per-thread files under `proposals/` in application data.
-They retain the plan, selected source, answers, and the evidence needed to revalidate a start.
-An interrupted discovery or start is visible after restart, and a linked run whose outcome
-could not be recorded is marked interrupted. Retry is explicit. Start waits for an idle
-thread, rechecks the context and repository observations, and sends through the ordinary
-Pi conversation in the current checkout. The owner records Pi's run ID and links the native
-user-message entry after it is persisted. A secondary worktree action is offered for
-proposals discovered from a clean Git checkout. It starts a separate thread at the captured
-commit and checks that the new checkout still supports the proposal. Run outcome updates
-must match the linked thread and run ID.
+The latest suggestion reply has two fixed actions. Try this references the preceding
+reply and asks Pi to check the recommendation before editing. Give me another sends a
+read-only follow-up for the same scope. The main process checks the message against the
+selected thread before sending either follow-up. An unfinished discovery can retry its
+original request. Follow-ups preserve the composer draft. New Thread still offers the
+normal Local and Worktree choices when opening a conversation.

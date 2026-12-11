@@ -596,13 +596,8 @@ contextBridge.exposeInMainWorld("piApp", {
       readonly state: DesktopAppState;
       readonly result: NavigateSessionTreeResult;
     }>,
-  listProposals: (target) =>
-    ipcRenderer.invoke(desktopIpc.listProposals, target) as ReturnType<
-      PiDesktopApi["listProposals"]
-    >,
-  proposalAction: (target, action) =>
-    ipcRenderer.invoke(desktopIpc.proposalAction, { target, action }) as Promise<void>,
-  onProposalsChanged: (listener) => subscribeIpc(desktopIpc.proposalsChanged, listener),
+  sendSuggestion: (target, action) =>
+    ipcRenderer.invoke(desktopIpc.sendSuggestion, { target, action }) as Promise<void>,
   getSuggestionProjectGoal: (workspaceId: string) =>
     ipcRenderer.invoke(desktopIpc.getSuggestionProjectGoal, workspaceId) as ReturnType<
       PiDesktopApi["getSuggestionProjectGoal"]

@@ -183,7 +183,12 @@ export function applyTimelineEvent(
       if (activeId) state.pendingAssistantMessageBySession.set(key, activeId);
       else state.pendingAssistantMessageBySession.delete(key);
       clearActiveAssistantMessage(state.activeAssistantMessageBySession, event.sessionRef);
-      return;
+      if (!activeId || !event.incomplete) return;
+      const index = transcript.findIndex((item) => item.id === activeId);
+      const item = transcript[index];
+      if (item?.kind !== "message") return;
+      transcript[index] = { ...item, incomplete: true };
+      break;
     }
     case "assistantMessagePersisted": {
       const endedId = state.pendingAssistantMessageBySession.get(key);

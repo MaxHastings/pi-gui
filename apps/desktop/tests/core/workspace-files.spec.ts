@@ -8,6 +8,7 @@ import {
   makeUserDataDir,
   makeWorkspace,
 } from "../helpers/electron-app";
+import { seedScriptedProvider, startScriptedOpenAiServer } from "../helpers/scripted-openai-server";
 
 async function expectConversationFileExplorerSplit(window: Page): Promise<void> {
   const conversation = window.locator(".canvas--thread");
@@ -89,7 +90,13 @@ test("Files workbench puts the explorer to the right of an open file pane", asyn
   await mkdir(join(workspacePath, "src", "nested"), { recursive: true });
   await writeFile(filePath, content, "utf8");
 
+  const provider = await startScriptedOpenAiServer(() => ({
+    text: "Clarify the public API with a short example.",
+  }));
+  const agentDir = join(userDataDir, "agent");
+  await seedScriptedProvider(agentDir, provider.baseUrl);
   const harness = await launchDesktop(userDataDir, {
+    agentDir,
     initialWorkspaces: [workspacePath],
     testMode: "background",
   });
@@ -274,22 +281,24 @@ test("Files workbench puts the explorer to the right of an open file pane", asyn
 
     for (const action of ["Build", "Maintain"] as const) {
       await choose(action);
-      const card = window.getByRole("article", { name: `${action} proposal` });
-      await expect(card).toBeVisible();
-      await expect(card.locator(".proposal-card__source")).toHaveText(`${relativePath}:1`);
+      const prompt = window.locator(".timeline-item--user").last();
+      await expect(prompt).toContainText(
+        action === "Build" ? "one useful capability to add" : "one concrete thing worth fixing",
+      );
+      await expect(prompt).toContainText(`Code excerpt in ${relativePath}:1`);
+      await expect(window.getByRole("button", { name: "Try this", exact: true })).toBeVisible();
     }
     await tree.locator(`[data-file-path="${relativePath}"]`).click({ button: "right" });
     await window
       .getByRole("button", { name: "Maintain", exact: true })
       .and(window.locator(".workflow-action-menu button"))
       .click();
-    const fileProposal = window
-      .getByRole("article", { name: "Maintain proposal" })
-      .filter({ has: window.getByText(relativePath, { exact: true }) });
-    await expect(fileProposal).toBeVisible();
-    await expect(fileProposal.locator(".proposal-card__source")).toHaveText(relativePath);
+    await expect(window.locator(".timeline-item--user").last()).toContainText(
+      `Focus on this file: ${relativePath}`,
+    );
   } finally {
     await harness.close();
+    await provider.close();
   }
 });
 

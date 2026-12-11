@@ -1,4 +1,3 @@
-import type { Proposal } from "../../../contracts/proposal";
 import type { TurnChangeSummary } from "../../../contracts/review";
 import type {
   DisplayTimelineItem,
@@ -37,7 +36,6 @@ export function buildDisplayTimelineItems(
     readonly lastTurnRunning?: boolean;
     readonly runningLabel?: string;
     readonly turnChanges?: readonly TurnChangeSummary[];
-    readonly proposals?: readonly Proposal[];
   } = {},
 ): readonly DisplayTimelineItem[] {
   // Marker to emit immediately before the transcript item at that index.
@@ -97,26 +95,13 @@ export function buildDisplayTimelineItems(
   }
 
   const cardsAfter = turnChangeCardPositions(transcript, options.turnChanges ?? []);
-  const proposals = options.proposals ?? [];
-  if (
-    proposals.length === 0 &&
-    markersBefore.size === 0 &&
-    cardsAfter.size === 0 &&
-    !options.lastTurnRunning
-  ) {
+  if (markersBefore.size === 0 && cardsAfter.size === 0 && !options.lastTurnRunning) {
     return transcript;
   }
 
   const result: DisplayTimelineItem[] = [];
-  let proposalIndex = 0;
   for (let index = 0; index <= transcript.length; index += 1) {
     const item = transcript[index];
-    while (proposalIndex < proposals.length) {
-      const proposal = proposals[proposalIndex]!;
-      if (item && proposal.createdAt >= item.createdAt) break;
-      result.push({ kind: "proposal", id: `proposal:${proposal.id}`, proposal });
-      proposalIndex += 1;
-    }
     const marker = markersBefore.get(index);
     if (marker) {
       result.push(marker);

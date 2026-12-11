@@ -190,8 +190,7 @@ export interface ConversationOwner {
     options?: {
       readonly rollbackOptimisticMessageOnError?: boolean;
       readonly preserveComposer?: boolean;
-      readonly onStarted?: (runId: string) => void;
-      readonly onInputPersisted?: (runId: string, messageId: string) => void;
+      readonly readOnly?: boolean;
     },
   ): Promise<void>;
   deliverBackgroundInstruction(
@@ -808,8 +807,7 @@ async function sendMessageToSession(
   options: {
     readonly rollbackOptimisticMessageOnError?: boolean;
     readonly preserveComposer?: boolean;
-    readonly onStarted?: (runId: string) => void;
-    readonly onInputPersisted?: (runId: string, messageId: string) => void;
+    readonly readOnly?: boolean;
   } = {},
 ): Promise<void> {
   const key = sessionKey(sessionRef);
@@ -835,43 +833,14 @@ async function sendMessageToSession(
     store.conversationState.composerAttachmentsBySession.delete(key);
     await store.persistComposerAttachments(key, []);
   }
-  let started = false;
-  const onStarted = options.onStarted;
   await store.driver
     .sendUserMessage(
       sessionRef,
-      {
-        text,
-        attachments: toSessionAttachments(attachments),
-      },
-      onStarted || options.onInputPersisted
-        ? {
-            onStarted: (runId) => {
-              started = true;
-              onStarted?.(runId);
-            },
-            ...(options.onInputPersisted
-              ? {
-                  onInputPersisted: (runId: string, messageId: string) => {
-                    const transcript = store.conversationState.transcriptCache.get(key) ?? [];
-                    store.conversationState.transcriptCache.set(
-                      key,
-                      transcript.map((item) =>
-                        item.kind === "message" && item.id === optimisticMessageId
-                          ? { ...item, sourceMessageId: messageId }
-                          : item,
-                      ),
-                    );
-                    store.publishSelectedTranscriptFor(sessionRef);
-                    options.onInputPersisted?.(runId, messageId);
-                  },
-                }
-              : {}),
-          }
-        : undefined,
+      { text, attachments: toSessionAttachments(attachments) },
+      options.readOnly ? { readOnly: true } : undefined,
     )
     .catch((error: unknown) => {
-      if (rollbackOptimisticMessageOnError && !started) {
+      if (rollbackOptimisticMessageOnError) {
         const transcript = store.conversationState.transcriptCache.get(key) ?? [];
         store.conversationState.transcriptCache.set(
           key,

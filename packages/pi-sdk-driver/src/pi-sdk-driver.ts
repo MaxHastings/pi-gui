@@ -1,4 +1,3 @@
-import type { PromptObserver } from "./session-supervisor.js";
 import type {
   SessionCatalogSnapshot,
   WorkspaceCatalogSnapshot,
@@ -29,10 +28,10 @@ import {
   SessionSupervisor,
   type PiSdkDriverOptions,
   type SyncWorkspaceResult,
+  type SendMessageOptions,
 } from "./session-supervisor.js";
 import { RuntimeSupervisor, type RuntimeSupervisorOptions } from "./runtime-supervisor.js";
 import { createRuntimeDependencies } from "./runtime-deps.js";
-import { completeInMemory } from "./in-memory-completion.js";
 import { generateThreadTitle, type GenerateThreadTitleOptions } from "./thread-title-generator.js";
 
 export interface PiSdkDriverConfig extends PiSdkDriverOptions, RuntimeSupervisorOptions {}
@@ -91,9 +90,9 @@ export class PiSdkDriver implements SessionDriver {
   sendUserMessage(
     sessionRef: SessionRef,
     input: SessionMessageInput,
-    observer?: PromptObserver,
+    options?: SendMessageOptions,
   ): Promise<void> {
-    return this.supervisor.sendUserMessage(sessionRef, input, observer);
+    return this.supervisor.sendUserMessage(sessionRef, input, options);
   }
 
   replaceQueuedMessages(
@@ -195,29 +194,6 @@ export class PiSdkDriver implements SessionDriver {
 
   getSessionSchemaInfo(sessionRef: SessionRef) {
     return this.supervisor.getSessionSchemaInfo(sessionRef);
-  }
-
-  runSuggestionAgent(
-    workspace: WorkspaceRef,
-    prompt: string,
-    model: SessionModelSelection,
-    signal: AbortSignal,
-    systemPrompt: string,
-    customTools: import("@earendil-works/pi-coding-agent").ToolDefinition[],
-  ): Promise<string | null> {
-    return completeInMemory(
-      workspace,
-      {
-        prompt,
-        systemPrompt,
-        model,
-        signal,
-        customTools,
-        thinkingLevel: "off",
-        requireSuccessfulResponse: true,
-      },
-      { agentDir: this.agentDir },
-    );
   }
 
   generateThreadTitle(

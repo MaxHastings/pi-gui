@@ -20,10 +20,6 @@ export function estimateRowHeight(item: DisplayTimelineItem, width: number): num
     case "turn-marker":
     case "working":
       return 32;
-    case "proposal": {
-      const state = item.proposal.state;
-      return "plan" in state ? 230 : 112;
-    }
     case "turn-changes":
       return 74 + Math.min(item.turn.files.length, 6) * 36;
     case "message":
@@ -83,8 +79,6 @@ export function sameRowContent(a: DisplayTimelineItem, b: DisplayTimelineItem): 
     case "card":
       return b.kind === a.kind && sameCard(a.card, b.card);
     // A captured turn's marker and file list never change once drawn.
-    case "proposal":
-      return b.kind === "proposal" && a.proposal === b.proposal;
     case "turn-marker":
     case "turn-changes":
       return true;

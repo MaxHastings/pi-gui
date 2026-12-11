@@ -1,4 +1,6 @@
 import { createServer } from "node:http";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import type { AddressInfo } from "node:net";
 
 export interface ScriptedChatMessage {
@@ -23,6 +25,31 @@ export interface ScriptedOpenAiServer {
   readonly baseUrl: string;
   readonly requests: readonly ScriptedChatRequest[];
   readonly close: () => Promise<void>;
+}
+
+export async function seedScriptedProvider(agentDir: string, baseUrl: string): Promise<void> {
+  await mkdir(agentDir, { recursive: true });
+  await writeFile(
+    join(agentDir, "settings.json"),
+    JSON.stringify({
+      defaultProvider: "scripted",
+      defaultModel: "scripted",
+      defaultThinkingLevel: "off",
+    }),
+  );
+  await writeFile(
+    join(agentDir, "models.json"),
+    JSON.stringify({
+      providers: {
+        scripted: {
+          baseUrl,
+          api: "openai-completions",
+          apiKey: "unused",
+          models: [{ id: "scripted" }],
+        },
+      },
+    }),
+  );
 }
 
 /**

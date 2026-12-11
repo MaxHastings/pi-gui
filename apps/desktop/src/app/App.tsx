@@ -25,7 +25,7 @@ import { DiffPanel } from "../features/workbench/diff-panel";
 import type { DiffPanelFileRequest } from "../features/workbench/diff-panel-types";
 import { FileWorkbench } from "../features/workbench/file-workbench";
 import { GoalRow } from "../features/workbench/project-goal";
-import { useProposals } from "../features/conversation/use-proposals";
+import { useSuggestionActions } from "../features/conversation/use-suggestion-actions";
 import { SchemaSkewNotice, StartupDiagnostics } from "./desktop-notices";
 import { useWorkbench } from "../features/workbench/use-workbench";
 import {
@@ -293,23 +293,14 @@ export default function App() {
       composerRef.current?.focus();
     });
   };
-  const proposals = useProposals({
-    api,
-    target: workbenchTarget,
-    setComposerDraft,
-    composerDraftRef,
-    focusComposer,
-    editingQueue: Boolean(editingQueuedMessageId),
-  });
   const timelineRows = useMemo(
     () =>
       buildDisplayTimelineItems(pins.timeline, {
         lastTurnRunning: selectedSessionRunning,
         runningLabel,
         turnChanges: turnChanges.turns,
-        proposals: proposals.proposals,
       }),
-    [pins.timeline, selectedSessionRunning, runningLabel, turnChanges.turns, proposals.proposals],
+    [pins.timeline, selectedSessionRunning, runningLabel, turnChanges.turns],
   );
   const viewport = useTimelineViewport({
     sessionKey: selectedSessionKey,
@@ -318,8 +309,12 @@ export default function App() {
     transcriptReady: !isTranscriptLoading && !transcriptFailed,
     paneRef: timelinePaneRef,
   });
-  const { revealNewRow } = proposals;
-  useEffect(() => revealNewRow(viewport.jumpToLatest), [revealNewRow, viewport.jumpToLatest]);
+  const suggestions = useSuggestionActions(
+    api,
+    workbenchTarget,
+    pins.timeline,
+    viewport.jumpToLatest,
+  );
   const threadSearch = useThreadSearch(
     timelinePaneRef,
     viewport.navigateToElement,
@@ -1072,10 +1067,10 @@ export default function App() {
             rootWorkspaceOptions.length > 0 ? (
               <NewThreadView
                 api={api}
-                startingProposal={newThread.startingProposal}
-                proposalError={newThread.proposalError}
-                onStartProposal={(proposal) => newThread.startThread({ proposal })}
-                onClearError={() => newThread.setProposalError(undefined)}
+                startingSuggestion={newThread.startingSuggestion}
+                suggestionError={newThread.suggestionError}
+                onStartSuggestion={(suggestion) => newThread.startThread({ suggestion })}
+                onClearError={() => newThread.setSuggestionError(undefined)}
                 workspaces={rootWorkspaceOptions}
                 selectedWorkspaceId={newThread.rootWorkspaceId || rootWorkspaceOptions[0]?.id || ""}
                 runtime={newThread.runtime}
@@ -1155,10 +1150,13 @@ export default function App() {
                     <ConversationTimeline
                       key={selectedSessionKey}
                       transcript={pins.timeline}
-                      proposalControls={proposals}
-                      proposalArchived={Boolean(selectedSession.archivedAt)}
-                      onOpenProposalThread={handleSelectSession}
-                      onSuggest={selectedSession.archivedAt ? undefined : proposals.open}
+                      onSuggestionAction={selectedSession.archivedAt ? undefined : suggestions.act}
+                      suggestionError={suggestions.error}
+                      onSuggest={
+                        selectedSession.archivedAt || selectedSessionRunning
+                          ? undefined
+                          : suggestions.open
+                      }
                       running={selectedSessionRunning}
                       isTranscriptLoading={isTranscriptLoading}
                       transcriptFailed={transcriptFailed}
@@ -1188,8 +1186,8 @@ export default function App() {
                 ) : null}
                 <ComposerPanel
                   workflow={{
-                    openBuild: () => proposals.open({ kind: "project", intent: "next-step" }),
-                    openMaintain: () => proposals.open({ kind: "project", intent: "maintain" }),
+                    openBuild: () => suggestions.open({ kind: "project", intent: "next-step" }),
+                    openMaintain: () => suggestions.open({ kind: "project", intent: "maintain" }),
                   }}
                   key={selectedSessionKey}
                   preparingTaskDraft={extensionHostActions.preparingTaskDraft}
@@ -1389,7 +1387,7 @@ export default function App() {
                       key={selectedSessionKey}
                       api={api}
                       onTabsChange={workbench.setFiles}
-                      onSuggest={proposals.open}
+                      onSuggest={suggestions.open}
                       sessionStatus={selectedSession.status}
                       tabs={workbench.view.files.tabs}
                       worktree={filesWorktree}

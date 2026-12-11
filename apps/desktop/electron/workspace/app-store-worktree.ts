@@ -126,9 +126,10 @@ export async function startThread(
       activeView: "threads",
     });
 
-    if (input.proposal) {
-      // Persist the initial activity within this action. Discovery continues after the reply.
-      await store.beginThreadProposal(session.ref, input.proposal.intent);
+    if (input.suggestion) {
+      store.beginThreadSuggestion(session.ref, input.suggestion.intent).catch((error: unknown) => {
+        console.error("[app-store-worktree] could not report suggestion error", error);
+      });
       return state;
     }
 
@@ -168,23 +169,10 @@ export async function startThread(
   });
 }
 
-export async function createProposalWorktree(
-  store: WorkspaceOwnerHost,
-  input: StartThreadInput,
-  basis: { readonly title: string; readonly commit: string },
-): Promise<SessionRef> {
-  const root = store.workspaceRefFromState(input.rootWorkspaceId);
-  if (!root) throw new Error("The project is no longer available.");
-  const { session } = await prepareThread(store, root, input, basis);
-  await store.refreshState({ refreshWorktrees: true, markSelectedSessionViewed: false });
-  return session.ref;
-}
-
 async function prepareThread(
   store: WorkspaceOwnerHost,
   rootWorkspace: WorkspaceRef,
   input: StartThreadInput,
-  worktree?: { readonly title: string; readonly commit: string },
 ) {
   // Checked against the folder the user chose the flags in; a new worktree has the
   // same committed extensions.
@@ -200,12 +188,9 @@ async function prepareThread(
       rootWorkspace,
       undefined,
       undefined,
-      worktree?.title ?? input.prompt,
+      input.prompt,
     );
-    const createAt = worktree
-      ? { ...worktreeOptions, startPoint: worktree.commit }
-      : worktreeOptions;
-    const created = await store.worktreeManager.createWorktree(rootWorkspace, createAt);
+    const created = await store.worktreeManager.createWorktree(rootWorkspace, worktreeOptions);
     rollbackWorktree = () => rollbackCreatedWorktree(store, rootWorkspace, worktreeOptions);
     try {
       const synced = await store.driver.syncWorkspace(created.path, created.displayName);
@@ -229,13 +214,11 @@ async function prepareThread(
     initialThinkingLevel = input.thinkingLevel ?? createOptions.initialThinkingLevel;
     session = await store.driver.createSession(targetWorkspace, {
       ...createOptions,
-      title:
-        worktree?.title ??
-        (input.proposal
-          ? input.proposal.intent === "next-step"
-            ? "Build proposal"
-            : "Maintain proposal"
-          : NEW_THREAD_PLACEHOLDER_TITLE),
+      title: input.suggestion
+        ? input.suggestion.intent === "next-step"
+          ? "Build"
+          : "Maintain"
+        : NEW_THREAD_PLACEHOLDER_TITLE,
       ...(initialModel ? { initialModel } : {}),
       ...(initialThinkingLevel ? { initialThinkingLevel } : {}),
       extensionFlagValues: extensionFlags.applied,

@@ -24,7 +24,7 @@ export function NewThreadDirection({
   readonly needsModel: boolean;
   readonly startError?: string;
   readonly onClearError: () => void;
-  readonly onStart: (proposal: NonNullable<StartThreadInput["proposal"]>) => void;
+  readonly onStart: (suggestion: NonNullable<StartThreadInput["suggestion"]>) => void;
 }) {
   const inputId = useId();
   const [direction, setDirection] = useState<SuggestionProjectGoal>();

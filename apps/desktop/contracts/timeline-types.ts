@@ -5,7 +5,6 @@ import type {
   SessionTranscriptPin,
   SessionTranscriptRole,
 } from "@pi-gui/session-driver";
-import type { Proposal } from "./proposal";
 import type { TurnChangeSummary } from "./review";
 
 export type SessionRole = SessionTranscriptRole;
@@ -91,8 +90,4 @@ export interface TimelineWorkingIndicator {
 }
 
 export type DisplayTimelineItem =
-  | TimelineTranscriptItem
-  | TimelineTurnMarker
-  | TimelineTurnChanges
-  | TimelineWorkingIndicator
-  | { readonly kind: "proposal"; readonly id: string; readonly proposal: Proposal };
+  TimelineTranscriptItem | TimelineTurnMarker | TimelineTurnChanges | TimelineWorkingIndicator;

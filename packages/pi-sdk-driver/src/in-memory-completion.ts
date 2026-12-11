@@ -7,7 +7,6 @@ import {
   ModelRuntime,
   type CreateAgentSessionOptions,
   type ResourceLoader,
-  type ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
 import type { SessionModelSelection, WorkspaceRef } from "@pi-gui/session-driver";
 import { messageText } from "./session-supervisor-utils.js";
@@ -18,8 +17,6 @@ interface InMemoryCompletionOptions {
   readonly model?: SessionModelSelection;
   readonly thinkingLevel?: string;
   readonly signal?: AbortSignal;
-  readonly requireSuccessfulResponse?: boolean;
-  readonly customTools?: ToolDefinition[];
 }
 
 export async function completeInMemory(
@@ -47,8 +44,7 @@ export async function completeInMemory(
     resourceLoader,
     settingsManager,
     sessionManager: SessionManager.inMemory(workspace.path),
-    tools: options.customTools?.map(({ name }) => name) ?? [],
-    ...(options.customTools ? { customTools: options.customTools } : {}),
+    tools: [],
   };
   if (options.model) {
     const selectedModel = modelRuntime.getModel(options.model.provider, options.model.modelId);
@@ -82,17 +78,6 @@ export async function completeInMemory(
 
     await session.prompt(options.prompt, { source: "interactive" });
     if (options.signal?.aborted) return null;
-    if (options.requireSuccessfulResponse) {
-      // A terminal tool can finish the turn without a follow-up assistant message.
-      const message = [...session.messages].reverse().find(({ role }) => role === "assistant");
-      if (
-        !message ||
-        message.role !== "assistant" ||
-        message.stopReason === "error" ||
-        message.stopReason === "aborted"
-      )
-        throw new Error("The model couldn’t complete the request.");
-    }
     return extractLastAssistantText(session);
   } finally {
     options.signal?.removeEventListener("abort", handleAbort);

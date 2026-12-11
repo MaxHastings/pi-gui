@@ -38,9 +38,9 @@ import type { PiDesktopApi } from "../../../contracts/ipc";
 
 interface NewThreadViewProps {
   readonly api: PiDesktopApi;
-  readonly startingProposal: boolean;
-  readonly proposalError?: string;
-  readonly onStartProposal: (proposal: NonNullable<StartThreadInput["proposal"]>) => void;
+  readonly startingSuggestion: boolean;
+  readonly suggestionError?: string;
+  readonly onStartSuggestion: (suggestion: NonNullable<StartThreadInput["suggestion"]>) => void;
   readonly onClearError: () => void;
   readonly workspaces: readonly WorkspaceRecord[];
   readonly selectedWorkspaceId: string;
@@ -92,9 +92,9 @@ interface NewThreadViewProps {
 
 export function NewThreadView({
   api,
-  startingProposal,
-  proposalError,
-  onStartProposal,
+  startingSuggestion,
+  suggestionError,
+  onStartSuggestion,
   onClearError,
   workspaces,
   selectedWorkspaceId,
@@ -190,7 +190,7 @@ export function NewThreadView({
               className="new-thread__workspace"
               aria-label="Workspace"
               value={workspace.id}
-              disabled={startingProposal}
+              disabled={startingSuggestion}
               onChange={(event) => onSelectWorkspace(event.target.value)}
             >
               {workspaces.map((entry) => (
@@ -206,13 +206,13 @@ export function NewThreadView({
           key={workspace.id}
           api={api}
           workspaceId={workspace.id}
-          starting={startingProposal}
+          starting={startingSuggestion}
           needsModel={modelOnboarding.requiresModelSelection}
-          startError={proposalError}
-          onStart={onStartProposal}
+          startError={suggestionError}
+          onStart={onStartSuggestion}
           onClearError={onClearError}
         />
-        <div className="new-thread__setup" inert={startingProposal}>
+        <div className="new-thread__setup" inert={startingSuggestion}>
           <NewThreadConfiguration
             runtime={runtime}
             environment={environment}
@@ -236,13 +236,13 @@ export function NewThreadView({
             type="button"
             className="button button--secondary new-thread__ask"
             onClick={() => setChatRequested(true)}
-            disabled={startingProposal}
+            disabled={startingSuggestion}
           >
             Ask Pi a question
           </button>
         )}
         {chatOpen && (
-          <div className="new-thread__composer composer" inert={startingProposal}>
+          <div className="new-thread__composer composer" inert={startingSuggestion}>
             <div className="conversation conversation--composer">
               <ComposerSurface
                 lastError={lastError}

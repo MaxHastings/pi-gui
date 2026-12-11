@@ -237,10 +237,10 @@ export function expectStartThreadInput(value: unknown): StartThreadInput {
   if (environment !== "local" && environment !== "worktree") {
     throw new TypeError("input.environment must be local or worktree");
   }
-  let proposal: StartThreadInput["proposal"];
-  if (record.proposal !== undefined) {
-    const input = expectRecord(record.proposal, "input.proposal");
-    const direction = expectRecord(input.direction, "input.proposal.direction");
+  let suggestion: StartThreadInput["suggestion"];
+  if (record.suggestion !== undefined) {
+    const input = expectRecord(record.suggestion, "input.suggestion");
+    const direction = expectRecord(input.direction, "input.suggestion.direction");
     const text = expectNonEmptyString(direction.text, "direction.text");
     const revision = expectString(direction.revision, "direction.revision");
     if (
@@ -250,13 +250,13 @@ export function expectStartThreadInput(value: unknown): StartThreadInput {
       record.prompt !== undefined ||
       record.attachments !== undefined
     )
-      throw new TypeError("Invalid proposal thread input.");
-    proposal = { intent: input.intent, direction: { text, revision } };
+      throw new TypeError("Invalid suggestion thread input.");
+    suggestion = { intent: input.intent, direction: { text, revision } };
   }
   return {
     rootWorkspaceId: expectNonEmptyString(record.rootWorkspaceId, "input.rootWorkspaceId"),
     environment,
-    ...(proposal ? { proposal } : {}),
+    ...(suggestion ? { suggestion } : {}),
     prompt: expectOptionalString(record.prompt, "input.prompt"),
     attachments:
       record.attachments === undefined

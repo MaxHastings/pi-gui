@@ -96,7 +96,10 @@ export interface WorkspaceOwnerHost {
   reloadTranscriptFromDriver(sessionRef: SessionRef): Promise<void>;
   setPendingAutoTitle(sessionRef: SessionRef, pending: PendingAutoTitle): void;
   getPendingAutoTitle(sessionRef: SessionRef): PendingAutoTitle | undefined;
-  beginThreadProposal(sessionRef: SessionRef, intent: WorkflowIntent): Promise<void>;
+  beginThreadSuggestion(
+    sessionRef: SessionRef,
+    intent: WorkflowIntent,
+  ): Promise<DesktopAppState | void>;
   sendMessageToSession(
     sessionRef: SessionRef,
     text: string,
@@ -129,10 +132,6 @@ export interface WorkspaceOwner {
   createWorktree(input: CreateWorktreeInput): Promise<DesktopAppState>;
   removeWorktree(input: RemoveWorktreeInput): Promise<DesktopAppState>;
   startThread(input: StartThreadInput): Promise<DesktopAppState>;
-  createProposalWorktree(
-    input: StartThreadInput,
-    basis: { readonly title: string; readonly commit: string },
-  ): Promise<SessionRef>;
   forkThread(input: ForkThreadInput): Promise<DesktopAppState>;
   reconcileWorktrees(): Promise<void>;
   syncAndListWorktrees(
@@ -156,7 +155,6 @@ export function createWorkspaceOwner(store: WorkspaceOwnerHost): WorkspaceOwner 
     createWorktree: (input) => worktree.createWorktree(store, input),
     removeWorktree: (input) => worktree.removeWorktree(store, input),
     startThread: (input) => worktree.startThread(store, input),
-    createProposalWorktree: (input, basis) => worktree.createProposalWorktree(store, input, basis),
     forkThread: (input) => worktree.forkThread(store, input),
     reconcileWorktrees: () => worktree.reconcileWorktrees(store),
     syncAndListWorktrees: (workspaces) => worktree.syncAndListWorktrees(store, workspaces),

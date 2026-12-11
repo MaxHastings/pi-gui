@@ -208,6 +208,7 @@ export interface AssistantDeltaEvent extends SessionEventBase {
 /** Finalizes one assistant message while the containing run may continue. */
 export interface AssistantMessageEndedEvent extends SessionEventBase {
   readonly type: "assistantMessageEnded";
+  readonly incomplete?: true;
 }
 
 /** Identifies the immediately preceding ended assistant message after Pi persists it. */

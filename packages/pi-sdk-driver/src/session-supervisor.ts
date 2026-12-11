@@ -197,16 +197,18 @@ export interface SyncWorkspaceResult {
   readonly sessions: SessionCatalogSnapshot["sessions"];
 }
 
-export interface PromptObserver {
-  readonly onStarted?: (runId: string) => void;
-  readonly onInputPersisted?: (runId: string, messageId: string) => void;
+export interface SendMessageOptions {
+  readonly readOnly?: boolean;
 }
 
 /** Only a direct send revives an archived thread. */
-type SendInput = SessionMessageInput & {
-  readonly revivesArchived?: boolean;
-  readonly observer?: PromptObserver;
-};
+type SendInput = SessionMessageInput &
+  SendMessageOptions & {
+    readonly revivesArchived?: boolean;
+  };
+
+const READ_ONLY_BUSY =
+  "Wait for the read-only suggestion to finish or stop it before sending another message.";
 
 interface ManagedSessionRecord {
   ref: SessionRef;
@@ -1064,7 +1066,7 @@ export class SessionSupervisor {
   async sendUserMessage(
     sessionRef: SessionRef,
     input: SessionMessageInput,
-    observer?: PromptObserver,
+    options?: SendMessageOptions,
   ): Promise<void> {
     const record = await this.ensureRecord(sessionRef);
     // Counted until the send marks the session busy, so an idle-only archive cannot
@@ -1077,7 +1079,7 @@ export class SessionSupervisor {
       sending = this.sendReadyMessage(record, {
         ...input,
         revivesArchived: true,
-        ...(observer ? { observer } : {}),
+        ...options,
       });
     } finally {
       record.sendsSettling -= 1;
@@ -1088,6 +1090,13 @@ export class SessionSupervisor {
   /** Synchronous until the session counts as busy (promptStarting, or a command running). */
   private async sendReadyMessage(record: ManagedSessionRecord, input: SendInput): Promise<void> {
     const session = this.requireSession(record);
+    if (this.readOnlySessions.has(session)) throw new Error(READ_ONLY_BUSY);
+    if (
+      input.readOnly &&
+      (isRecordBusy(record) || record.queuedMessages.length > 0 || record.queueStepsPending > 0)
+    ) {
+      throw new Error("Wait for this thread’s current and queued work to finish.");
+    }
     const isExtensionCommand = this.isExtensionCommand(session, input.text);
     if (input.extensionCommandOnly && !isExtensionCommand) {
       throw new Error(`${input.text.trim().split(/\s/, 1)[0]} is not an extension command`);
@@ -1104,9 +1113,11 @@ export class SessionSupervisor {
     // A command can wait on the person (a sign-in dialog), so a reload waits for it. Counted
     // from here so a pending reload cannot start during the awaits before pi runs it.
     if (isExtensionCommand) record.extensionCommandsRunning += 1;
+    if (input.readOnly) this.readOnlySessions.add(session);
     try {
       await this.sendCheckedMessage(record, session, input, isExtensionCommand);
     } finally {
+      if (input.readOnly) this.readOnlySessions.delete(session);
       if (isExtensionCommand) {
         record.extensionCommandsRunning -= 1;
         this.whenIdle(record);
@@ -1211,46 +1222,18 @@ export class SessionSupervisor {
           source: "interactive",
         });
       } else {
-        const { observer } = input;
-        let runStarted = false;
-        let unsubscribe: (() => void) | undefined;
-        if (runId && observer) {
-          // agent_start precedes user-message persistence. Capture the input from the
-          // first branch entry written for this prompt on a later lifecycle event.
-          const previousLeaf = observer.onInputPersisted
-            ? session.sessionManager.getLeafId()
-            : undefined;
-          unsubscribe = session.subscribe((event) => {
-            if (!runStarted) {
-              if (event.type !== "agent_start" || record.runningRunId !== runId) return;
-              runStarted = true;
-              observer.onStarted?.(runId);
-            } else if (observer.onInputPersisted) {
-              const branch = session.sessionManager.getBranch();
-              const boundary = previousLeaf
-                ? branch.findIndex(({ id }) => id === previousLeaf)
-                : -1;
-              if (previousLeaf && boundary < 0) return;
-              const request = branch
-                .slice(boundary + 1)
-                .find((entry) => entry.type === "message" && entry.message.role === "user");
-              if (!request) return;
-              observer.onInputPersisted(runId, request.id);
-            }
-            if (!observer.onInputPersisted || event.type !== "agent_start") {
-              unsubscribe?.();
-              unsubscribe = undefined;
-            }
-          });
-        }
         try {
-          await session.prompt(promptText, {
-            ...(images && images.length > 0 ? { images } : {}),
-            source: "interactive",
-          });
-          if (unsubscribe && !runStarted) throw new Error("Pi didn’t start a run for this step.");
+          const prompt = () =>
+            session.prompt(promptText, {
+              ...(images && images.length > 0 ? { images } : {}),
+              source: "interactive",
+            });
+          if (input.readOnly) {
+            await this.promptReadOnly(session, prompt);
+          } else {
+            await prompt();
+          }
         } finally {
-          unsubscribe?.();
           record.promptStarting = false;
           if (record.abortOnRunStart) {
             // Pi never started a run for this prompt, so nothing is left to stop.
@@ -1321,6 +1304,31 @@ export class SessionSupervisor {
     }
   }
 
+  private readonly readOnlySessions = new WeakSet<AgentSession>();
+
+  private async promptReadOnly(session: AgentSession, prompt: () => Promise<void>): Promise<void> {
+    const previousTools = session.getActiveToolNames();
+    const beforeToolCall = session.agent.beforeToolCall;
+    const finishTurn = session.agent.finishTurn;
+    try {
+      session.setActiveToolsByName([]);
+      session.agent.beforeToolCall = () =>
+        Promise.resolve({ block: true, reason: "Recommendation turns do not run tools." });
+      // A provider can still attempt a tool call. End this answer after the first response.
+      session.agent.finishTurn = async (turn, signal) => {
+        await finishTurn?.(turn, signal);
+        return { action: "end" };
+      };
+      await prompt();
+    } finally {
+      if (finishTurn) session.agent.finishTurn = finishTurn;
+      else delete session.agent.finishTurn;
+      if (beforeToolCall) session.agent.beforeToolCall = beforeToolCall;
+      else delete session.agent.beforeToolCall;
+      session.setActiveToolsByName(previousTools);
+    }
+  }
+
   async replaceQueuedMessages(
     sessionRef: SessionRef,
     messages: readonly SessionQueuedMessage[],
@@ -1328,6 +1336,8 @@ export class SessionSupervisor {
     const record = await this.ensureRecord(sessionRef);
     this.requireSession(record);
     await this.changeQueue(record, (session) => {
+      if (messages.length > 0 && this.readOnlySessions.has(session))
+        throw new Error(READ_ONLY_BUSY);
       // The app's list can still hold messages pi has delivered; they must not go back to pi.
       forgetDeliveredQueuedMessages(record, session);
       record.queuedMessages = messages
@@ -2855,7 +2865,12 @@ export class SessionSupervisor {
         }
         if (event.type === "message_end" && event.message.role === "assistant") {
           return toDriverEvents(
-            { type: "assistantMessageEnded", sessionRef: record.ref, timestamp },
+            {
+              type: "assistantMessageEnded",
+              sessionRef: record.ref,
+              timestamp,
+              ...(event.message.stopReason !== "stop" ? { incomplete: true as const } : {}),
+            },
             record,
           );
         }

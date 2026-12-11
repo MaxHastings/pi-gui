@@ -179,6 +179,10 @@ export function ComposerPanel({
                 type="button"
                 className="button button--secondary composer__workflow"
                 onClick={open}
+                disabled={selectedSession.status === "running"}
+                title={
+                  selectedSession.status === "running" ? "Wait for this run to finish" : undefined
+                }
               >
                 {label === "Build" && <SparkIcon />}
                 {label}
