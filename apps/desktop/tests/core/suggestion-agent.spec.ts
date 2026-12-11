@@ -1060,7 +1060,16 @@ test("Stop on a streaming printed call leaves recovery to the user", async () =>
     await openNewThreadSurface(page);
     await page.getByRole("button", { name: "Build", exact: true }).click();
     await expect(page.getByText(/printed a tool request/)).toBeVisible();
+    const composer = page.getByTestId("composer");
+    await composer.fill("Keep my draft");
+    await expect(page.getByText(/Send after Pi finishes investigating/)).toBeVisible();
+    await expect(page.getByRole("group", { name: "While Pi works" })).toHaveCount(0);
+    await composer.press("Enter");
+    await composer.press("ControlOrMeta+Enter");
+    await expect(composer).toHaveValue("Keep my draft");
     await page.getByRole("button", { name: "Stop run" }).click();
+    await expect(page.getByRole("button", { name: "Send message" })).toBeEnabled();
+    await expect(composer).toHaveValue("Keep my draft");
     await expect(page.getByRole("button", { name: "Retry", exact: true })).toBeEnabled();
     expect(server.requests).toHaveLength(1);
   } finally {

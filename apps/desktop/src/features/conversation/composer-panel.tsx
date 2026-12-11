@@ -42,6 +42,7 @@ import { ExtensionFlagsBadge } from "../threads/extension-flags-selector";
 import type { ExtensionDockModel } from "../extensions/extension-session-ui";
 
 interface ComposerPanelProps {
+  readonly discovering: boolean;
   readonly preparingTaskDraft?: boolean;
   readonly selectedSession: SessionRecord;
   readonly lastError?: string;
@@ -105,6 +106,7 @@ interface ComposerPanelProps {
 }
 
 export function ComposerPanel({
+  discovering,
   preparingTaskDraft = false,
   selectedSession,
   lastError,
@@ -166,7 +168,7 @@ export function ComposerPanel({
   const hasComposerInput =
     composerDraft.trim().length > 0 || attachments.length > 0 || annotations.list.length > 0;
   const running = selectedSession.status === "running";
-  const canSend = hasComposerInput && !modelOnboarding.requiresModelSelection;
+  const canSend = !discovering && hasComposerInput && !modelOnboarding.requiresModelSelection;
 
   return (
     <footer className="composer" aria-busy={preparingTaskDraft}>
@@ -218,9 +220,11 @@ export function ComposerPanel({
           textareaLabel="Composer"
           textareaTestId="composer"
           textareaPlaceholder={
-            running
-              ? "Guide this run or queue a follow-up…"
-              : "Ask Pi to inspect the project, make a change, or continue…"
+            discovering
+              ? "Draft a message while Pi investigates…"
+              : running
+                ? "Guide this run or queue a follow-up…"
+                : "Ask Pi to inspect the project, make a change, or continue…"
           }
           pinnedCards={pinnedCards}
           extensionDock={extensionDock}
@@ -232,7 +236,12 @@ export function ComposerPanel({
           }
           footer={(dictationButton, dictationActive) => (
             <div className="composer__footer">
-              {running && hasComposerInput && (
+              {discovering && hasComposerInput && (
+                <span className="composer__hint" role="status">
+                  Send after Pi finishes investigating, or stop to send sooner.
+                </span>
+              )}
+              {running && !discovering && hasComposerInput && (
                 <div className="composer__delivery" role="group" aria-label="While Pi works">
                   {commandDraft ? (
                     <button

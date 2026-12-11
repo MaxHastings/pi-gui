@@ -95,7 +95,7 @@ export function useSessionComposer(params: UseSessionComposerParams) {
   const submitComposerDraft = (
     options: { readonly deliverAs?: "steer" | "followUp"; readonly draft?: string } = {},
   ) => {
-    if (!api || !selectedSession) {
+    if (!api || !selectedSession || snapshot?.suggestionPending === "discovery") {
       return;
     }
 

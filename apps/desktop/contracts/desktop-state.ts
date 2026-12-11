@@ -516,7 +516,7 @@ export interface DesktopAppState {
   readonly childThreadLinks: readonly ChildThreadLink[];
   readonly scheduledTasks: readonly ScheduledTaskRecord[];
   /** A suggestion send for the selected thread, including automatic recovery. */
-  readonly suggestionPending?: boolean;
+  readonly suggestionPending?: "discovery" | "task";
   readonly suggestionPrompts: SuggestionPromptSettings;
   readonly notificationPreferences: NotificationPreferences;
   readonly integratedTerminalShell: string;

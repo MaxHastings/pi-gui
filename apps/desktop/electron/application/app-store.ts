@@ -206,6 +206,7 @@ import {
 } from "../conversation/session-visibility";
 
 interface SuggestionSend {
+  readonly kind: "discovery" | "task";
   recovery?: { prompt: string; messageTag: string };
 }
 
@@ -790,9 +791,9 @@ export class DesktopAppStore {
       selectedSessionId,
       activeView,
       sidebarCollapsed,
-      suggestionPending: this.suggestionSends.has(
+      suggestionPending: this.suggestionSends.get(
         sessionKey({ workspaceId: selectedWorkspaceId, sessionId: selectedSessionId }),
-      ),
+      )?.kind,
       composerDraft: this.resolveComposerDraft(selectedWorkspaceId, selectedSessionId),
       composerDraftSyncSource: selectionChanged
         ? "selection"
@@ -1134,7 +1135,7 @@ export class DesktopAppStore {
     }
     // A new thread starts discovery in main, outside the renderer's pending set.
     // Publish before the optimistic prompt so neither attempt flashes Retry.
-    const send: SuggestionSend = {};
+    const send: SuggestionSend = { kind: request.action === "create-task" ? "task" : "discovery" };
     this.suggestionSends.set(key, send);
     try {
       this.emit();

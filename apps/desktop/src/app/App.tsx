@@ -1192,6 +1192,7 @@ export default function App() {
                 ) : null}
                 <ComposerPanel
                   workflow={suggestions}
+                  discovering={snapshot.suggestionPending === "discovery"}
                   key={selectedSessionKey}
                   preparingTaskDraft={extensionHostActions.preparingTaskDraft}
                   activeSlashCommand={slashMenu.activeSlashFlow?.command}
