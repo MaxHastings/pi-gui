@@ -135,6 +135,9 @@ test("Create task opens a draft on new and existing threads and keeps a selected
     await task.fill("Describe what the editor forgets.");
     await start.click();
     await expect(dialog).toHaveCount(0);
+    await expect(page.locator(".chat-header__title")).toHaveText(
+      "Describe what the editor forgets.",
+    );
     const reply = page.locator(".timeline-item--assistant").getByText(recommendation);
     await expect(reply).toBeVisible();
     await expect(page.getByRole("button", { name: "Stop run" })).toHaveCount(0);
@@ -502,6 +505,9 @@ test("Build and Maintain use visible, read-only conversation turns and send inli
     await startTask.click();
     await expect(user.last()).toContainText(trySuggestionPrompt);
     await expect(assistant.getByText("Added the recent files list.")).toBeVisible();
+    const taskName = "Persist recent file paths and show them in a list when the editor…";
+    await expect(page.locator(".chat-header__title")).toHaveText(taskName);
+    await expect(page.locator(".session-row__title").filter({ hasText: taskName })).toBeVisible();
     const tryRequest = server.requests.find((request) =>
       requestText(request).startsWith(trySuggestionPrompt),
     );
@@ -689,6 +695,7 @@ test("fresh suggestion contexts stay in one thread and Keep prior context surviv
     expect(requestText(cleanup)).toBe(response);
     await review.getByRole("button", { name: "Start task" }).click();
     await expect(resumed.getByRole("button", { name: "Build" })).toBeEnabled();
+    await expect(page.locator(".chat-header__title")).toHaveText("Context boundaries");
     const retainedStart = server.requests.at(-1)!;
     expect(requestText(retainedStart)).toBe(
       approvedTask(DEFAULT_SUGGESTION_PROMPTS.start, response),

@@ -1,6 +1,7 @@
 import {
   approvedTask,
   taskInstruction,
+  taskTitle,
   assembleSuggestionMessage,
   describeTaskReference,
   parseSuggestionPrompts,
@@ -27,6 +28,7 @@ import {
 } from "../platform/files/code-suggestion-context";
 import {
   latestSuggestionTurn,
+  isUntitledDiscovery,
   printedToolCall,
   SUGGESTION_MESSAGE_TAGS,
   type SuggestionAction,
@@ -1122,6 +1124,9 @@ export class DesktopAppStore {
       const settings = this.state.suggestionPrompts;
       if (request.action === "create-task") {
         const reference = await this.resolveSuggestionReference(target, request.source, "task");
+        const nameTask =
+          (thread.title === "Build" || thread.title === "Maintain") &&
+          isUntitledDiscovery(thread.title, await transcript());
         await this.conversationOwner.sendMessageToSession(
           target,
           approvedTask(settings.start, request.text),
@@ -1135,6 +1140,14 @@ export class DesktopAppStore {
               : {}),
           },
         );
+        if (nameTask && this.findSessionRecord(target)?.title === thread.title) {
+          // A failed rename must never offer to resend an accepted task.
+          await this.driver
+            .renameSession(target, taskTitle(request.text))
+            .catch((error: unknown) => {
+              console.warn("[app-store] Could not name approved task", error);
+            });
+        }
         return;
       }
       let prompt: string;
@@ -1546,7 +1559,11 @@ export class DesktopAppStore {
     }
     return this.workspaceOwner.startThread(
       input.directTask && input.prompt
-        ? { ...input, prompt: approvedTask(this.state.suggestionPrompts.start, input.prompt) }
+        ? {
+            ...input,
+            taskTitle: taskTitle(input.prompt),
+            prompt: approvedTask(this.state.suggestionPrompts.start, input.prompt),
+          }
         : input,
     );
   }

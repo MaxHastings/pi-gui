@@ -81,6 +81,21 @@ export function approvedTask(prompt: string, text: string): string {
   return [prompt.trim(), "Approved task", text.trim()].join("\n\n");
 }
 
+/** Use only the approved wording, never the start instructions or attached reference. */
+export function taskTitle(text: string): string {
+  const line = text.trim().split(/\r?\n/, 1)[0] ?? "";
+  const title = line
+    .replace(/^#{1,6}\s+/, "")
+    .replaceAll(/[*\x60]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  const chars = Array.from(title);
+  if (chars.length <= 72) return title || "Task";
+  const prefix = chars.slice(0, 71).join("");
+  const boundary = prefix.lastIndexOf(" ");
+  return (boundary > 45 ? prefix.slice(0, boundary) : prefix).trimEnd() + "…";
+}
+
 export function directionInstruction(prompt: string): string {
   return [
     prompt.trim(),

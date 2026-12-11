@@ -1,4 +1,5 @@
 import type { SessionSnapshot, SessionTranscriptMessage } from "@pi-gui/session-driver";
+import { CREATED_TASK_TAG } from "./code-suggestion";
 import type {
   DiscoveryIntent,
   ProjectSuggestionSource,
@@ -26,6 +27,23 @@ type SuggestionTranscriptItem =
   | SessionTranscriptMessage
   | { readonly kind: "summary"; readonly freshContext?: true }
   | { readonly kind: "tool" | "activity" | "card" | "custom" | "pin" | "contextBoundary" };
+
+/** A manual title alone is never enough evidence that this is a discovery thread. */
+export function isUntitledDiscovery(
+  title: "Build" | "Maintain",
+  transcript: readonly SuggestionTranscriptItem[],
+) {
+  const expected = SUGGESTION_MESSAGE_TAGS[title === "Build" ? "next-step" : "maintain"];
+  let started = false;
+  for (const item of transcript) {
+    if (item.kind !== "message" || item.role !== "user") continue;
+    if (!started && item.messageTag !== expected) return false;
+    if (item.messageTag === CREATED_TASK_TAG || item.messageTag === SUGGESTION_MESSAGE_TAGS.start)
+      return false;
+    started = true;
+  }
+  return started;
+}
 
 function separatesSuggestionContext(item: SuggestionTranscriptItem | undefined): boolean {
   return (

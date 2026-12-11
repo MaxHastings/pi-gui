@@ -111,6 +111,8 @@ export interface WorkspaceOwnerHost {
   ): Promise<void>;
 }
 
+export type WorkspaceThreadInput = StartThreadInput & { readonly taskTitle?: string };
+
 export interface WorkspaceOwner {
   addWorkspace(path: string): Promise<DesktopAppState>;
   renameWorkspace(workspaceId: string, displayName: string): Promise<DesktopAppState>;
@@ -132,7 +134,7 @@ export interface WorkspaceOwner {
   syncCurrentWorkspace(): Promise<DesktopAppState>;
   createWorktree(input: CreateWorktreeInput): Promise<DesktopAppState>;
   removeWorktree(input: RemoveWorktreeInput): Promise<DesktopAppState>;
-  startThread(input: StartThreadInput): Promise<DesktopAppState>;
+  startThread(input: WorkspaceThreadInput): Promise<DesktopAppState>;
   forkThread(input: ForkThreadInput): Promise<DesktopAppState>;
   reconcileWorktrees(): Promise<void>;
   syncAndListWorktrees(

@@ -1,6 +1,10 @@
 import type { SessionTranscriptMessage } from "@pi-gui/session-driver";
 import { expect, test } from "@playwright/test";
-import { latestSuggestionTurn, SUGGESTION_MESSAGE_TAGS } from "../../contracts/suggestion-turn";
+import {
+  isUntitledDiscovery,
+  latestSuggestionTurn,
+  SUGGESTION_MESSAGE_TAGS,
+} from "../../contracts/suggestion-turn";
 
 function message(role: "user" | "assistant", text: string): SessionTranscriptMessage {
   return { kind: "message", id: role, role, text, createdAt: "2026-01-01T00:00:00Z" };
@@ -31,4 +35,17 @@ test("a suggestion before the latest fresh context is no longer actionable", () 
   const divider = { kind: "summary", freshContext: true } as const;
   const reply = message("assistant", "Add a file history.");
   expect(latestSuggestionTurn([earlier, reply, divider])).toBeUndefined();
+});
+
+test("only name discovery threads on their first task", () => {
+  const build = {
+    ...message("user", "Custom prompt"),
+    messageTag: SUGGESTION_MESSAGE_TAGS["next-step"],
+  };
+  expect(isUntitledDiscovery("Build", [build])).toBe(true);
+  expect(isUntitledDiscovery("Maintain", [build])).toBe(false);
+  expect(isUntitledDiscovery("Build", [message("user", "Earlier chat"), build])).toBe(false);
+  expect(isUntitledDiscovery("Build", [build, { ...build, messageTag: "pi-gui.task.start" }])).toBe(
+    false,
+  );
 });

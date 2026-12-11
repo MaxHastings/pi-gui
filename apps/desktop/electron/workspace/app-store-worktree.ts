@@ -9,10 +9,9 @@ import type {
   DesktopAppState,
   ForkThreadInput,
   RemoveWorktreeInput,
-  StartThreadInput,
 } from "../../contracts/desktop-state";
 import type { CreateWorktreeOptions } from "../platform/worktrees/worktree-manager";
-import type { WorkspaceOwnerHost } from "./app-store-workspace";
+import type { WorkspaceOwnerHost, WorkspaceThreadInput } from "./app-store-workspace";
 import { NEW_THREAD_PLACEHOLDER_TITLE } from "../conversation/thread-title-constants";
 
 /* ── Public methods ─────────────────────────────────────── */
@@ -97,7 +96,7 @@ export async function removeWorktree(
 
 export async function startThread(
   store: WorkspaceOwnerHost,
-  input: StartThreadInput,
+  input: WorkspaceThreadInput,
 ): Promise<DesktopAppState> {
   await store.initialize();
   const rootWorkspace = store.workspaceRefFromState(input.rootWorkspaceId);
@@ -174,7 +173,7 @@ export async function startThread(
 async function prepareThread(
   store: WorkspaceOwnerHost,
   rootWorkspace: WorkspaceRef,
-  input: StartThreadInput,
+  input: WorkspaceThreadInput,
 ) {
   // Checked against the folder the user chose the flags in; a new worktree has the
   // same committed extensions.
@@ -220,9 +219,7 @@ async function prepareThread(
         ? input.suggestion.intent === "next-step"
           ? "Build"
           : "Maintain"
-        : input.directTask
-          ? "Task"
-          : NEW_THREAD_PLACEHOLDER_TITLE,
+        : (input.taskTitle ?? NEW_THREAD_PLACEHOLDER_TITLE),
       ...(initialModel ? { initialModel } : {}),
       ...(initialThinkingLevel ? { initialThinkingLevel } : {}),
       extensionFlagValues: extensionFlags.applied,
