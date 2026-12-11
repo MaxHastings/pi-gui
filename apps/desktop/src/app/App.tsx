@@ -24,7 +24,6 @@ import { ComposerPanel } from "../features/conversation/composer-panel";
 import { DiffPanel } from "../features/workbench/diff-panel";
 import type { DiffPanelFileRequest } from "../features/workbench/diff-panel-types";
 import { FileWorkbench } from "../features/workbench/file-workbench";
-import { latestSuggestionTurn } from "../../contracts/suggestion-turn";
 import { GoalRow } from "../features/workbench/project-goal";
 import { useSuggestionActions } from "../features/conversation/use-suggestion-actions";
 import { SchemaSkewNotice, StartupDiagnostics } from "./desktop-notices";
@@ -47,6 +46,7 @@ import { getDesktopShortcutLabel } from "../../contracts/ipc";
 import { CommandPaletteSurface } from "../features/command-palette/command-palette-surface";
 import { deriveModelOnboardingState } from "../features/settings/model-onboarding";
 import type { SettingsSection } from "../features/settings/settings-view";
+import { usePromptDraft, PromptDraftContext } from "../features/settings/settings-prompts-section";
 import { SecondarySurfaces } from "./secondary-surfaces";
 import { NewThreadView } from "../features/threads/new-thread-view";
 import {
@@ -105,6 +105,7 @@ export default function App() {
   const snapshot = desktop.snapshot;
   const setSnapshot = desktop.setSnapshot;
   const selectedTranscript = desktop.selectedTranscript;
+  const promptDraft = usePromptDraft();
   const [settingsSection, setSettingsSection] = useState<SettingsSection>("general");
   const [settingsWorkspaceId, setSettingsWorkspaceId] = useState("");
   const [skillsWorkspaceId, setSkillsWorkspaceId] = useState("");
@@ -316,15 +317,9 @@ export default function App() {
     pins.timeline,
     viewport.jumpToLatest,
     snapshot?.activeView === "threads",
-    selectedSessionRunning,
+    selectedSession,
     snapshot?.suggestionPrompts.keepPriorContext ?? false,
-  );
-  const suggestion = useMemo(
-    () =>
-      isTranscriptLoading || transcriptFailed
-        ? undefined
-        : latestSuggestionTurn(pins.timeline, selectedSession?.lastRunOutcome),
-    [isTranscriptLoading, pins.timeline, selectedSession?.lastRunOutcome, transcriptFailed],
+    isTranscriptLoading || Boolean(transcriptFailed),
   );
   const threadSearch = useThreadSearch(
     timelinePaneRef,
@@ -965,24 +960,26 @@ export default function App() {
   if (secondarySurfaceView) {
     return (
       <>
-        <SecondarySurfaces
-          api={api}
-          snapshot={snapshot}
-          setSnapshot={setSnapshot}
-          activeView={secondarySurfaceView}
-          rootWorkspaceOptions={rootWorkspaceOptions}
-          settingsSection={settingsSection}
-          onSelectSettingsSection={setSettingsSection}
-          settingsWorkspaceId={settingsWorkspaceId}
-          onSelectSettingsWorkspace={setSettingsWorkspaceId}
-          skillsWorkspaceId={skillsWorkspaceId}
-          onSelectSkillsWorkspace={setSkillsWorkspaceId}
-          extensionsWorkspaceId={extensionsWorkspaceId}
-          onSelectExtensionsWorkspace={setExtensionsWorkspaceId}
-          onBack={() => setActiveView("threads")}
-          onSelectView={setActiveView}
-          onTrySkill={handleTrySkill}
-        />
+        <PromptDraftContext.Provider value={promptDraft}>
+          <SecondarySurfaces
+            api={api}
+            snapshot={snapshot}
+            setSnapshot={setSnapshot}
+            activeView={secondarySurfaceView}
+            rootWorkspaceOptions={rootWorkspaceOptions}
+            settingsSection={settingsSection}
+            onSelectSettingsSection={setSettingsSection}
+            settingsWorkspaceId={settingsWorkspaceId}
+            onSelectSettingsWorkspace={setSettingsWorkspaceId}
+            skillsWorkspaceId={skillsWorkspaceId}
+            onSelectSkillsWorkspace={setSkillsWorkspaceId}
+            extensionsWorkspaceId={extensionsWorkspaceId}
+            onSelectExtensionsWorkspace={setExtensionsWorkspaceId}
+            onBack={() => setActiveView("threads")}
+            onSelectView={setActiveView}
+            onTrySkill={handleTrySkill}
+          />
+        </PromptDraftContext.Provider>
         {commandPalette}
       </>
     );
@@ -1194,11 +1191,7 @@ export default function App() {
                   />
                 ) : null}
                 <ComposerPanel
-                  workflow={{
-                    ...suggestions,
-                    suggestion,
-                    pending: suggestions.pending || isTranscriptLoading,
-                  }}
+                  workflow={suggestions}
                   key={selectedSessionKey}
                   preparingTaskDraft={extensionHostActions.preparingTaskDraft}
                   activeSlashCommand={slashMenu.activeSlashFlow?.command}

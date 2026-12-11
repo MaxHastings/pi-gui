@@ -61,20 +61,22 @@ export function NewThreadDirection({
   const dirty = direction && text !== direction.text;
   const canStart = Boolean(direction && !busy && !needsModel);
 
-  async function refine() {
+  function refine() {
     setRefining(true);
     setError("");
-    try {
-      const next = await api.refineSuggestionProjectGoal({ workspaceId, text, model });
-      if (next !== draft) {
-        setPrevious(draft);
-        setDraft(next);
-      }
-    } catch (failure) {
-      setError(describeError(failure));
-    } finally {
-      setRefining(false);
-    }
+    api.refineSuggestionProjectGoal({ workspaceId, text, model }).then(
+      (next) => {
+        if (next !== draft) {
+          setPrevious(draft);
+          setDraft(next);
+        }
+        setRefining(false);
+      },
+      (failure: unknown) => {
+        setError(describeError(failure));
+        setRefining(false);
+      },
+    );
   }
 
   function save(afterSave?: () => void) {
@@ -119,7 +121,7 @@ export function NewThreadDirection({
           type="button"
           className="button button--ghost"
           disabled={!text || busy || needsModel}
-          onClick={() => void refine()}
+          onClick={refine}
         >
           <SparkIcon />
           {refining ? "Refining…" : "Refine direction"}

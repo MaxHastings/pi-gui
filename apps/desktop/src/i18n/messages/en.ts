@@ -166,6 +166,7 @@ export const en = {
   "settings.prompts.action": "Action",
   "settings.prompts.editor": "{action} prompt",
   "settings.prompts.reset": "Reset to default",
+  "settings.prompts.discard": "Discard edits",
   "settings.prompts.save": "Save prompts",
   "settings.prompts.saving": "Saving prompts…",
   "settings.prompts.empty": "Enter a prompt for {action} before saving.",

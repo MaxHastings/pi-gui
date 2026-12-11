@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from "react";
+import { createContext, useContext, useId, useState, type FormEvent } from "react";
 import {
   approvedTask,
   taskInstruction,
@@ -54,6 +54,16 @@ const EXAMPLES: readonly {
 
 const EXAMPLE_TASK = "Remember the last open file and restore it when the editor starts.";
 
+// Keep unsaved edits in this window across section changes and trips back to chat.
+export function usePromptDraft() {
+  const [action, setAction] = useState<SuggestionPromptAction>("next-step");
+  const [edits, setEdits] = useState<Partial<SuggestionPromptSettings>>({});
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  return { action, setAction, edits, setEdits, saving, setSaving, error, setError };
+}
+export const PromptDraftContext = createContext<ReturnType<typeof usePromptDraft> | null>(null);
+
 export function SettingsPromptsSection({
   prompts,
   onSave,
@@ -63,19 +73,19 @@ export function SettingsPromptsSection({
 }) {
   const { t } = useTranslation();
   const id = useId();
-  const [action, setAction] = useState<SuggestionPromptAction>("next-step");
-  const [edits, setEdits] = useState<Partial<SuggestionPromptSettings>>({});
+  const state = useContext(PromptDraftContext);
+  if (!state) throw new Error("Prompt editor requires a window draft.");
+  const { action, setAction, edits, setEdits, saving, setSaving, error, setError } = state;
   const [scenario, setScenario] = useState(0);
   const [withDirection, setWithDirection] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
+
   const draft = { ...prompts, ...edits };
   const isDiscovery = action === "next-step" || action === "maintain";
   const emptyAction = SUGGESTION_PROMPT_ACTIONS.find((key) => !draft[key].trim());
   const dirty =
     draft.keepPriorContext !== prompts.keepPriorContext ||
     SUGGESTION_PROMPT_ACTIONS.some((key) => draft[key].trim() !== prompts[key]);
-  const startsFresh = action === "prepare" || (action !== "another" && !draft.keepPriorContext);
+  const startsFresh = action !== "another" && !draft.keepPriorContext;
   const preview =
     action === "refine-direction"
       ? `${directionInstruction(draft[action])}\n\n${wrapProjectDirectionDraft(t("settings.prompts.example.directionDraft"))}`
@@ -159,6 +169,19 @@ export function SettingsPromptsSection({
           </p>
         </div>
         <div className="settings-prompts__buttons">
+          {dirty && (
+            <button
+              type="button"
+              className="button button--ghost"
+              disabled={saving}
+              onClick={() => {
+                setEdits({});
+                setError("");
+              }}
+            >
+              {t("settings.prompts.discard")}
+            </button>
+          )}
           <button
             type="button"
             className="button button--secondary"

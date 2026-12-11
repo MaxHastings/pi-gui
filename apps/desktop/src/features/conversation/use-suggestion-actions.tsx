@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { sessionKey, type SessionRef } from "@pi-gui/session-driver";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { sessionKey, type SessionSnapshot, type SessionRef } from "@pi-gui/session-driver";
 import type {
   PrepareTaskDraftInput,
   ProjectSuggestionSource,
 } from "../../../contracts/code-suggestion";
 import type { PiDesktopApi } from "../../../contracts/ipc";
-import type { SuggestionAction } from "../../../contracts/suggestion-turn";
+import { latestSuggestionTurn, type SuggestionAction } from "../../../contracts/suggestion-turn";
 import type { TimelineTranscriptItem } from "../../../contracts/timeline-types";
 import { TaskDraftDialog } from "./task-draft-dialog";
 
@@ -15,9 +15,16 @@ export function useSuggestionActions(
   transcript: readonly TimelineTranscriptItem[],
   jumpToLatest: () => void,
   active: boolean,
-  running: boolean,
+  session: Pick<SessionSnapshot, "status" | "lastRunOutcome"> | null | undefined,
   keepPriorContext: boolean,
+  unavailable: boolean,
 ) {
+  const running = session?.status === "running";
+  const outcome = session?.lastRunOutcome;
+  const suggestion = useMemo(
+    () => (unavailable ? undefined : latestSuggestionTurn(transcript, outcome)),
+    [unavailable, transcript, outcome],
+  );
   const key = target ? sessionKey(target) : undefined;
   const pending = useRef(new Set<string>());
   const [pendingKeys, setPendingKeys] = useState<ReadonlySet<string>>(() => new Set());
@@ -94,7 +101,8 @@ export function useSuggestionActions(
       if (target) setTaskDraft({ ...target, initialText });
     },
     open,
-    pending: key !== undefined && pendingKeys.has(key),
+    suggestion,
+    pending: unavailable || (key !== undefined && pendingKeys.has(key)),
     error: failure?.key === key ? failure?.detail : undefined,
     taskDialog:
       api &&
