@@ -4,6 +4,54 @@ import {
   SuggestionPrefetchQueue,
 } from "../../electron/platform/files/suggestion-prefetch";
 
+test("a foreground click cancels unrelated speculation and can reuse a matching request", async () => {
+  const queue = new SuggestionPrefetchQueue();
+  const ideas = new SuggestionPrefetch<{ state: string }>(queue);
+  const plans = new SuggestionPrefetch<{ state: string }>(queue);
+  const signal = new AbortController().signal;
+  const ready = { state: "ready" };
+  await ideas.warm("completed", signal, async () => ready);
+
+  let speculativeSignal: AbortSignal | undefined;
+  let markStarted = () => {};
+  const started = new Promise<void>((resolve) => {
+    markStarted = resolve;
+  });
+  const speculative = ideas.warm("unrelated", signal, (background) => {
+    speculativeSignal = background;
+    markStarted();
+    return new Promise((resolve) => {
+      background.addEventListener("abort", () => resolve({ state: "unavailable" }), {
+        once: true,
+      });
+    });
+  });
+  await started;
+  const resume = queue.pause();
+  const launched: string[] = [];
+  const selected = plans.warm("selected", signal, async () => {
+    launched.push("selected");
+    return ready;
+  });
+  ideas.cancelPendingExcept();
+  plans.cancelPendingExcept("selected");
+  const deferred = ideas.warm("later", signal, async () => {
+    launched.push("later");
+    return ready;
+  });
+
+  expect(speculativeSignal?.aborted).toBe(true);
+  expect(await speculative).toBeUndefined();
+  expect(await ideas.get("completed", signal)).toEqual(ready);
+  expect(launched).toEqual([]);
+  expect(await plans.get("selected", signal)).toEqual(ready);
+  expect(await selected).toEqual(ready);
+  expect(launched).toEqual(["selected"]);
+  resume();
+  expect(await deferred).toEqual(ready);
+  expect(launched).toEqual(["selected", "later"]);
+});
+
 test("bounds speculation across caches and prioritizes the selected plan", async () => {
   const queue = new SuggestionPrefetchQueue();
   const ideas = new SuggestionPrefetch<{ state: string }>(queue);

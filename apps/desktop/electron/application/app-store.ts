@@ -1030,6 +1030,10 @@ export class DesktopAppStore {
     await this.suggestionHistory.clearDrafts(target);
   }
 
+  pauseSuggestionPrefetch() {
+    return this.suggestionPrefetchQueue.pause();
+  }
+
   async getCodeSuggestion(
     target: SessionRef,
     request: SuggestionSource,
@@ -1201,6 +1205,10 @@ export class DesktopAppStore {
     if (prefetchKey && !runId) {
       return (await this.nextStepPrefetch.warm(prefetchKey, signal, generate)) ?? { state: "none" };
     }
+    if (!signal.aborted) {
+      this.nextStepPrefetch.cancelPendingExcept(prefetchKey);
+      this.questionPrefetch.cancelPendingExcept();
+    }
     const prepared = prefetchKey ? await this.nextStepPrefetch.get(prefetchKey, signal) : undefined;
     return finish(prepared ?? (await generate(signal)));
   }
@@ -1322,6 +1330,10 @@ export class DesktopAppStore {
     };
     if (prefetch)
       return (await this.questionPrefetch.warm(prefetchKey, signal, generate)) ?? unavailable;
+    if (!signal.aborted) {
+      this.nextStepPrefetch.cancelPendingExcept();
+      this.questionPrefetch.cancelPendingExcept(prefetchKey);
+    }
     const prepared = await this.questionPrefetch.get(prefetchKey, signal);
     return prepared ?? generate(signal);
   }

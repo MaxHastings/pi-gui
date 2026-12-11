@@ -116,6 +116,7 @@ type WorkspaceOwner = Pick<
   | "getSuggestionHistory"
   | "recordSuggestionHistory"
   | "clearSuggestionDraft"
+  | "pauseSuggestionPrefetch"
   | "getCodeSuggestion"
   | "planCodeSuggestion"
   | "buildCodeSuggestion"
@@ -1226,9 +1227,11 @@ function registerWorkspaceFileIpc(
     pendingSuggestions.set(contents, controller);
     contents.once("destroyed", abort);
     contents.once("render-process-gone", abort);
+    const resumePrefetch = workspace.pauseSuggestionPrefetch();
     try {
       return await complete(target, controller.signal);
     } finally {
+      resumePrefetch();
       clearTimeout(timeout);
       contents.removeListener("destroyed", abort);
       contents.removeListener("render-process-gone", abort);

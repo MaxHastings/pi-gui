@@ -16,6 +16,15 @@ function deferred<Result>() {
 export class SuggestionPrefetchQueue {
   private readonly pending = new Set<PrefetchJob>();
   private running = false;
+  private foreground = 0;
+
+  pause() {
+    this.foreground += 1;
+    return () => {
+      this.foreground -= 1;
+      this.pump();
+    };
+  }
 
   enqueue(job: PrefetchJob) {
     this.pending.add(job);
@@ -30,7 +39,7 @@ export class SuggestionPrefetchQueue {
 
   private pump() {
     const job = this.pending.values().next().value;
-    if (this.running || !job) return;
+    if (this.foreground || this.running || !job) return;
     this.pending.delete(job);
     this.running = true;
     const next = () => {
@@ -46,6 +55,7 @@ interface Prefetched<Result> {
   readonly expiresAt: number;
   readonly promote: () => Promise<void> | undefined;
   readonly cancel: () => void;
+  pending: boolean;
 }
 
 export class SuggestionPrefetch<Result extends { readonly state: string }> {
@@ -85,10 +95,17 @@ export class SuggestionPrefetch<Result extends { readonly state: string }> {
       resolve(undefined);
     };
     combined.addEventListener("abort", cancel, { once: true });
-    const entry = { promise, expiresAt: now + PREFETCH_TTL, promote: job.promote, cancel };
+    const entry = {
+      promise,
+      expiresAt: now + PREFETCH_TTL,
+      promote: job.promote,
+      cancel,
+      pending: true,
+    };
     this.entries.set(key, entry);
     promise
       .then((result) => {
+        entry.pending = false;
         combined.removeEventListener("abort", cancel);
         if ((!result || result.state === "unavailable") && this.entries.get(key) === entry) {
           this.entries.delete(key);
@@ -96,6 +113,12 @@ export class SuggestionPrefetch<Result extends { readonly state: string }> {
       })
       .catch(() => {});
     return promise;
+  }
+
+  cancelPendingExcept(keep?: string) {
+    for (const [key, entry] of this.entries) {
+      if (entry.pending && key !== keep) this.evict(key);
+    }
   }
 
   async get(key: string, signal: AbortSignal): Promise<Result | undefined> {
