@@ -61,7 +61,7 @@ import {
   type BuiltinExtensionEnabled,
 } from "./builtin-extensions.js";
 import { piAddonExtensions } from "./pi-addon-extensions.js";
-import { beginTaskContext, taskContextExtension } from "./task-context.js";
+import { prepareTaskContext, taskContextExtension } from "./task-context.js";
 import {
   acquireLeaseFile,
   currentLeaseIdentity,
@@ -1209,17 +1209,20 @@ export class SessionSupervisor {
         });
       } else {
         const onStarted = input.onStarted;
+        const taskContext = input.freshContext ? prepareTaskContext(session) : undefined;
+        let runStarted = false;
         let unsubscribe: (() => void) | undefined;
-        if (onStarted) {
+        if (onStarted || taskContext) {
           unsubscribe = session.subscribe((event) => {
             if (event.type !== "agent_start" || record.runningRunId !== runId) return;
             unsubscribe?.();
             unsubscribe = undefined;
-            onStarted();
+            taskContext?.commit();
+            runStarted = true;
+            onStarted?.();
           });
         }
         try {
-          if (input.freshContext) beginTaskContext(session);
           await session.prompt(promptText, {
             ...(images && images.length > 0 ? { images } : {}),
             source: "interactive",
@@ -1227,6 +1230,7 @@ export class SessionSupervisor {
           if (unsubscribe) throw new Error("Pi didn’t start a run for this step.");
         } finally {
           unsubscribe?.();
+          if (!runStarted) taskContext?.restore();
           record.promptStarting = false;
           if (record.abortOnRunStart) {
             // Pi never started a run for this prompt, so nothing is left to stop.

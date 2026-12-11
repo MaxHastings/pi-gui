@@ -2,14 +2,22 @@ import type { AgentSession, ExtensionFactory } from "@earendil-works/pi-coding-a
 
 const TASK_BOUNDARY = "pi-gui-approved-task";
 
-export function beginTaskContext(session: AgentSession): void {
-  const manager = session.sessionManager;
-  manager.appendCustomEntry(TASK_BOUNDARY);
+export function prepareTaskContext(session: AgentSession) {
+  const messages = session.agent.state.messages;
+  const cutoff = Date.now();
   // Pi checks for compaction before the first provider call. Old usage must not trigger a
   // compaction of the previous task while the developer is waiting for this one to start.
-  session.agent.state.messages = session.agent.state.messages.filter(
-    (message) => message.role === "system",
-  );
+  session.agent.state.messages = messages.filter((message) => message.role === "system");
+  return {
+    commit: () => session.sessionManager.appendCustomEntry(TASK_BOUNDARY, { cutoff }),
+    restore: () => {
+      const retained = new Set(messages);
+      session.agent.state.messages = [
+        ...messages,
+        ...session.agent.state.messages.filter((message) => !retained.has(message)),
+      ];
+    },
+  };
 }
 
 export const taskContextExtension: ExtensionFactory = (pi) => {
@@ -41,7 +49,12 @@ function taskBoundary(entries: ReturnType<AgentSession["sessionManager"]["getBra
   for (let index = entries.length - 1; index >= 0; index--) {
     const entry = entries[index];
     if (entry?.type === "custom" && entry.customType === TASK_BOUNDARY) {
-      return { cutoff: Date.parse(entry.timestamp), hasTaskSummary };
+      const data: unknown = entry.data;
+      const cutoff = data && typeof data === "object" && "cutoff" in data ? data.cutoff : undefined;
+      return {
+        cutoff: typeof cutoff === "number" ? cutoff : Date.parse(entry.timestamp),
+        hasTaskSummary,
+      };
     }
     if (entry?.type === "compaction") hasTaskSummary = true;
   }
