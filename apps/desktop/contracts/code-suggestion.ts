@@ -177,6 +177,7 @@ export interface ParallelSuggestionBasis {
 }
 
 export const MAX_SUGGESTION_STEP_LENGTH = 240;
+export const MAX_SUGGESTION_SCOPE_LENGTH = 800;
 
 export interface SuggestionBuildStep {
   readonly outcome: string;

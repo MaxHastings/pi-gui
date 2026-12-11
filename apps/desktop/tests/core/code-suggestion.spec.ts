@@ -118,7 +118,11 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
   };
   const expandedCleanupStep = {
     outcome: "Search and saved searches share the same filter policy",
-    work: "Move the filter policy and all three callers into one module.",
+    work: [
+      "Move the filter policy into one search module and route account search, operator search, and saved searches through it.",
+      "Preserve each caller's existing defaults and saved filter fields.",
+      "Remove the three duplicated predicates once those callers delegate to the shared policy.",
+    ].join(" "),
     verify: "Run filter regression tests for both search entry points and saved searches.",
   };
   let expansionAttempts = 0;

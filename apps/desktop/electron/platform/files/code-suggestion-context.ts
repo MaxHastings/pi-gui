@@ -1,5 +1,6 @@
 import {
   SUGGESTION_AVAILABILITIES,
+  MAX_SUGGESTION_SCOPE_LENGTH,
   MAX_SUGGESTION_STEP_LENGTH,
   type CodeLocation,
   type SuggestionCard,
@@ -366,7 +367,7 @@ function decodeSuggestionPlan(
       const { outcome, work, verify, assumption } = value.step as Record<string, unknown>;
       if (
         validText(outcome, MAX_SUGGESTION_STEP_LENGTH) &&
-        validText(work, MAX_SUGGESTION_STEP_LENGTH) &&
+        validText(work, MAX_SUGGESTION_SCOPE_LENGTH) &&
         validText(verify, MAX_SUGGESTION_STEP_LENGTH)
       ) {
         return {

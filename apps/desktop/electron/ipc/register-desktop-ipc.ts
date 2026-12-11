@@ -22,6 +22,7 @@ import {
   SUGGESTION_AVAILABILITIES,
   MAX_PROJECT_GOAL_LENGTH,
   MAX_SUGGESTION_FOCUS_LENGTH,
+  MAX_SUGGESTION_SCOPE_LENGTH,
   MAX_SUGGESTION_STEP_LENGTH,
   type CodeSuggestionPlanRequest,
   type CodeSuggestionRequest,
@@ -1767,7 +1768,7 @@ function expectSuggestionBuildStep(raw: unknown): SuggestionBuildStep {
   const step = expectRecord(raw, "suggestion step");
   return {
     outcome: expectSuggestionText(step.outcome, "outcome", MAX_SUGGESTION_STEP_LENGTH),
-    work: expectSuggestionText(step.work, "work", MAX_SUGGESTION_STEP_LENGTH),
+    work: expectSuggestionText(step.work, "work", MAX_SUGGESTION_SCOPE_LENGTH),
     verify: expectSuggestionText(step.verify, "verify", MAX_SUGGESTION_STEP_LENGTH),
     ...(step.assumption === undefined
       ? {}
