@@ -82,7 +82,7 @@ export function assembleSuggestionMessage(
           return `Selected message passage:\n\n${selected.passage}`;
         case "recommendation":
           return [
-            `Accepted recommendation:\n\n${selected.text}`,
+            selected.text,
             selected.request ? `Original suggestion request and scope:\n\n${selected.request}` : "",
           ]
             .filter(Boolean)
