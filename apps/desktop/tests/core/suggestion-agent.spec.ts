@@ -876,33 +876,170 @@ test("read-only discovery names the active reader when an extension owns read", 
   }
 });
 
-test("printed discovery calls show an explanation and a bounded read-only retry", async () => {
+const printedCall = "<tool_call>\n<function=read>\n</tool_call>";
+
+test("Build recovers a printed call once without a click and preserves the draft", async ({}, info) => {
+  const finish = deferred();
+  let calls = 0;
+  const { server, launch, file } = await setup(() => {
+    if (++calls === 1) return { text: printedCall, finishAfter: finish.promise };
+    return { text: response };
+  });
+  const app = await launch();
+  try {
+    const page = await app.firstWindow();
+    await createNamedThread(page, "Recover Build");
+    const composer = page.getByTestId("composer");
+    await composer.fill("Preserve this draft.");
+    await page.getByRole("button", { name: "Build", exact: true }).click();
+    await expect(page.getByText(/printed a tool request/)).toBeVisible();
+    expect(server.requests).toHaveLength(1);
+    finish.open();
+    await expect(page.getByRole("button", { name: "Try this" })).toBeEnabled();
+    await expect(composer).toHaveValue("Preserve this draft.");
+    await expect(page.getByRole("button", { name: "Retry", exact: true })).toHaveCount(0);
+    expect(server.requests).toHaveLength(2);
+    const [original, recovered] = server.requests;
+    expect(requestText(recovered!)).toContain(requestText(original!));
+    expect(requestText(recovered!)).toContain("Do not print tool requests.");
+    expectFreshRequest(recovered!, requestText(recovered!));
+    expect(recovered!.toolNames).toEqual(original!.toolNames);
+    expect(recovered!.toolNames).not.toContain("write");
+    expect(await readFile(file, "utf8")).toBe("export const feature = true;\n");
+    await page.screenshot({ path: info.outputPath("recovered-build.png") });
+  } finally {
+    finish.open();
+    await app.close();
+    await server.close();
+  }
+});
+
+test("Maintain stops after one automatic recovery and leaves further retries manual", async () => {
   let turn = 0;
   const { server, launch } = await setup(() => ({
-    text: ++turn < 3 ? "<tool_call>\n<function=read>\n</tool_call>" : response,
+    text: ++turn < 4 ? printedCall : response,
   }));
   const app = await launch();
   try {
     const page = await app.firstWindow();
     await openNewThreadSurface(page);
     await page.getByLabel("Project direction", { exact: true }).fill(direction);
+    // The new-thread send starts in main. Catch even a brief clickable Retry
+    // between the first malformed reply and its automatic recovery.
+    const prematureRetry = await page.evaluateHandle(() => {
+      const state = { seen: false };
+      const observer = new MutationObserver(() => {
+        if (document.querySelectorAll(".timeline-item--user").length >= 2) {
+          observer.disconnect();
+        } else if (
+          Array.from(document.querySelectorAll("button:enabled")).some(
+            (button) => button.textContent?.trim() === "Retry",
+          )
+        )
+          state.seen = true;
+      });
+      observer.observe(document.body, { subtree: true, childList: true, characterData: true });
+      return state;
+    });
     await page.getByRole("button", { name: "Maintain", exact: true }).click();
     const retry = page.getByRole("button", { name: "Retry", exact: true });
-    await expect(page.getByText(/printed a tool request/)).toBeVisible();
+    await expect(page.getByText(/printed a tool request/)).toHaveCount(2);
+    expect(await prematureRetry.evaluate((state) => state.seen)).toBe(false);
+    await expect(retry).toBeEnabled();
+    expect(server.requests).toHaveLength(2);
     await expect(page.getByRole("button", { name: "Create task from entire reply" })).toHaveCount(
       0,
     );
     await retry.click();
-    await expect(page.getByText(/printed a tool request/)).toHaveCount(2);
+    await expect(page.getByText(/printed a tool request/)).toHaveCount(3);
+    await expect(retry).toBeEnabled();
+    expect(server.requests).toHaveLength(3);
     await retry.click();
     await expect(page.getByRole("button", { name: "Try this" })).toBeVisible();
+    expect(server.requests).toHaveLength(4);
     const [original, second, third] = server.requests;
+    expect(requestText(original!)).toContain(direction);
     expect(requestText(second!)).toContain(requestText(original!));
     expect(requestText(second!)).toContain("Do not print tool requests.");
     expect(requestText(third!)).toBe(requestText(second!));
     expectFreshRequest(second!, requestText(second!));
     expectFreshRequest(third!, requestText(second!));
     expect(third!.toolNames).not.toContain("write");
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});
+
+test("printed markup in chat, approved work and Give me another never resends automatically", async () => {
+  const { server, launch } = await setup((request) => ({
+    text: requestText(request) === DEFAULT_SUGGESTION_PROMPTS.maintain ? response : printedCall,
+  }));
+  const app = await launch();
+  try {
+    const page = await app.firstWindow();
+    await createNamedThread(page, "No automatic execution");
+    const actions = page.getByRole("group", { name: "Suggestion actions" });
+    const create = actions.getByRole("button", { name: "Create task" });
+    const printed = page.getByText(/printed a tool request/);
+    await page.getByTestId("composer").fill("Show the tool call.");
+    await page.getByTestId("send").click();
+    await expect(printed).toHaveCount(1);
+    await expect(create).toBeEnabled();
+    await create.click();
+    const dialog = page.getByRole("dialog", { name: "Create task" });
+    await dialog.getByRole("textbox").fill("Check the feature.");
+    await dialog.getByRole("button", { name: "Start task" }).click();
+    await expect(printed).toHaveCount(2);
+    await expect(create).toBeEnabled();
+    await actions.getByRole("button", { name: "Maintain", exact: true }).click();
+    await actions.getByRole("button", { name: "Give me another" }).click();
+    await expect(actions.getByRole("button", { name: "Retry", exact: true })).toBeEnabled();
+    expect(server.requests.map(requestText)).toEqual([
+      "Show the tool call.",
+      approvedTask(DEFAULT_SUGGESTION_PROMPTS.start, "Check the feature."),
+      DEFAULT_SUGGESTION_PROMPTS.maintain,
+      DEFAULT_SUGGESTION_PROMPTS.another,
+    ]);
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});
+
+test("Stop on a streaming printed call leaves recovery to the user", async () => {
+  const held = deferred();
+  const { server, launch } = await setup(() => ({ text: printedCall, finishAfter: held.promise }));
+  const app = await launch();
+  try {
+    const page = await app.firstWindow();
+    await openNewThreadSurface(page);
+    await page.getByRole("button", { name: "Build", exact: true }).click();
+    await expect(page.getByText(/printed a tool request/)).toBeVisible();
+    await page.getByRole("button", { name: "Stop run" }).click();
+    await expect(page.getByRole("button", { name: "Retry", exact: true })).toBeEnabled();
+    expect(server.requests).toHaveLength(1);
+  } finally {
+    held.open();
+    await app.close();
+    await server.close();
+  }
+});
+
+test("a real tool execution before printed markup leaves Retry manual", async () => {
+  const { server, launch } = await setup((request) =>
+    request.messages.at(-1)?.role === "tool"
+      ? { text: printedCall }
+      : { tool: "read", args: { path: "feature.ts" } },
+  );
+  const app = await launch();
+  try {
+    const page = await app.firstWindow();
+    await createNamedThread(page, "Read first");
+    await page.getByRole("button", { name: "Maintain", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Retry", exact: true })).toBeEnabled();
+    expect(server.requests).toHaveLength(2);
+    expect(server.requests[1]?.messages.at(-1)?.content).toContain("export const feature");
   } finally {
     await app.close();
     await server.close();

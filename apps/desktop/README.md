@@ -16,6 +16,9 @@ how to try it and what remains unverified.
 2. Choose **Build** to add a capability or **Maintain** to remove a specific obstacle.
    These turns can inspect the checkout with read-only tools. Give me another keeps the
    conversation context. Change mode returns to the project actions.
+   If Build or Maintain finishes by printing a tool request without running a tool,
+   Pi GUI retries once with the original scope and read-only tools. A second failure
+   leaves **Retry** up to you. Stop cancels automatic recovery.
 3. **Try this** opens the recommendation as an editable task. The same editor is available
    from a whole reply or a passage. Drag over text and choose **Create task** to use just the
    highlighted words. A separate tool-free rewrite can shorten the draft.

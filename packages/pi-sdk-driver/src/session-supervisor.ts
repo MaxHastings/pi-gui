@@ -1150,6 +1150,9 @@ export class SessionSupervisor {
     if (input.toolMode) this.restrictedSessions.add(session);
     try {
       await this.sendCheckedMessage(record, session, input, isExtensionCommand);
+      // A read-only caller may decide its next action from the settled reply.
+      // Pi finishes prompt() before its queued final events reach subscribers.
+      if (input.toolMode === "read-only") await record.eventQueue;
     } finally {
       if (input.toolMode) this.restrictedSessions.delete(session);
       if (isExtensionCommand) {

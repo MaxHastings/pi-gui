@@ -103,6 +103,16 @@ export function printedToolCall(text: string): boolean {
   return /^\s*(?:<tool_call\b|<function=)/i.test(text);
 }
 
+const TOOL_CALL_GUIDANCE =
+  "Call the tools listed for this turn by their exact names. If workspace_read is listed, call workspace_read with the relative file path. Return your recommendation in plain language. Do not print tool requests.";
+
+export function retrySuggestionPrompt(turn: NonNullable<ReturnType<typeof latestSuggestionTurn>>) {
+  const prompt = turn.prompt.text;
+  return turn.reply && printedToolCall(turn.reply.text) && !prompt.endsWith(TOOL_CALL_GUIDANCE)
+    ? prompt + "\n\n" + TOOL_CALL_GUIDANCE
+    : prompt;
+}
+
 function isCompleteReply(reply: SessionTranscriptMessage | undefined): boolean {
   return Boolean(reply && !reply.incomplete && !printedToolCall(reply.text));
 }

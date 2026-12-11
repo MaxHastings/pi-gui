@@ -30,6 +30,7 @@ import {
   latestSuggestionTurn,
   isUntitledDiscovery,
   printedToolCall,
+  retrySuggestionPrompt,
   SUGGESTION_MESSAGE_TAGS,
   type SuggestionAction,
 } from "../../contracts/suggestion-turn";
@@ -204,6 +205,10 @@ import {
   isSessionVisibleInWindow,
 } from "../conversation/session-visibility";
 
+interface SuggestionSend {
+  recovery?: { prompt: string; messageTag: string };
+}
+
 type StateListener = (state: DesktopAppState) => void;
 type SelectedTranscriptListener = (payload: SelectedTranscriptRecord | null) => void;
 type SessionEventListener = (
@@ -301,7 +306,7 @@ export class DesktopAppStore {
   private readonly scheduledTasksFilePath: string;
   private scheduledTasksWritable = false;
   private readonly attachmentStore: AttachmentStore;
-  private readonly suggestionSends = new Set<string>();
+  private readonly suggestionSends = new Map<string, SuggestionSend>();
   private readonly sessionState = new SessionStateMap();
   private readonly taskWorkbenchTemplatesBySession = new Map<string, TaskWorkbenchTemplate>();
   private readonly runtimeByWorkspace = new Map<string, RuntimeSnapshot>();
@@ -785,6 +790,9 @@ export class DesktopAppStore {
       selectedSessionId,
       activeView,
       sidebarCollapsed,
+      suggestionPending: this.suggestionSends.has(
+        sessionKey({ workspaceId: selectedWorkspaceId, sessionId: selectedSessionId }),
+      ),
       composerDraft: this.resolveComposerDraft(selectedWorkspaceId, selectedSessionId),
       composerDraftSyncSource: selectionChanged
         ? "selection"
@@ -1118,8 +1126,12 @@ export class DesktopAppStore {
     if (thread.status === "running" || this.suggestionSends.has(key)) {
       throw new Error("Wait for this thread’s current run to finish.");
     }
-    this.suggestionSends.add(key);
+    // A new thread starts discovery in main, outside the renderer's pending set.
+    // Publish before the optimistic prompt so neither attempt flashes Retry.
+    const send: SuggestionSend = {};
+    this.suggestionSends.set(key, send);
     try {
+      this.emit();
       const transcript = () =>
         this.sessionState.transcriptCache.get(key) ?? this.driver.getTranscript(target);
       const settings = this.state.suggestionPrompts;
@@ -1185,29 +1197,59 @@ export class DesktopAppStore {
           throw new Error("The conversation has moved on. Ask for a fresh suggestion.");
         }
         if (turn.retry) {
-          prompt = turn.prompt.text;
-          const guidance =
-            "Call the tools listed for this turn by their exact names. If workspace_read is listed, call workspace_read with the relative file path. Return your recommendation in plain language. Do not print tool requests.";
-          if (turn.reply && printedToolCall(turn.reply.text) && !prompt.endsWith(guidance)) {
-            prompt += "\n\n" + guidance;
-          }
+          prompt = retrySuggestionPrompt(turn);
           messageTag = turn.tag;
         } else {
           prompt = settings.another;
           messageTag = SUGGESTION_MESSAGE_TAGS.another;
         }
       }
-      await this.conversationOwner.sendMessageToSession(target, prompt, [], {
-        preserveComposer: true,
-        toolMode: "read-only",
-        messageTag,
-        // A retry of Build or Maintain replays its self-contained prompt. Only
-        // "Give me another" depends on the preceding recommendation.
-        freshContext: messageTag !== SUGGESTION_MESSAGE_TAGS.another && !settings.keepPriorContext,
-      });
+      const discover = (text: string) =>
+        this.conversationOwner.sendMessageToSession(target, text, [], {
+          preserveComposer: true,
+          toolMode: "read-only",
+          messageTag,
+          // A retry of Build or Maintain replays its self-contained prompt. Only
+          // "Give me another" depends on the preceding recommendation.
+          freshContext:
+            messageTag !== SUGGESTION_MESSAGE_TAGS.another && !settings.keepPriorContext,
+        });
+      if (request.action === "discover") {
+        send.recovery = { prompt, messageTag };
+      }
+      await discover(prompt);
+      if (!send.recovery) return;
+
+      // The driver has delivered the final events. Wait for this thread's timeline
+      // to apply them before inspecting the reply. Never replay on reload or Retry.
+      await this.sessionEventQueues.get(key);
+      const turn = this.recoverableDiscovery(target);
+      if (turn) {
+        delete send.recovery;
+        await discover(retrySuggestionPrompt(turn));
+      }
     } finally {
       this.suggestionSends.delete(key);
+      this.emit();
     }
+  }
+
+  private recoverableDiscovery(target: SessionRef) {
+    const key = sessionKey(target);
+    const recovery = this.suggestionSends.get(key)?.recovery;
+    if (!recovery) return;
+    const thread = this.findSessionRecord(target);
+    if (thread?.status !== "idle" || thread.archivedAt || thread.lastRunOutcome !== "completed")
+      return;
+    const turn = latestSuggestionTurn(this.sessionState.transcriptCache.get(key) ?? []);
+    if (
+      turn?.tag === recovery.messageTag &&
+      turn.prompt.text === recovery.prompt &&
+      turn.reply &&
+      !turn.reply.incomplete &&
+      printedToolCall(turn.reply.text)
+    )
+      return turn;
   }
 
   getWorkspacePath(workspaceId: string): string | undefined {
@@ -1508,6 +1550,8 @@ export class DesktopAppStore {
     if (!sessionRef || !this.sessionFromState(sessionRef)) {
       return this.emit();
     }
+    const send = this.suggestionSends.get(sessionKey(sessionRef));
+    if (send) delete send.recovery;
     await this.orchestrationOwner.cancelChildRunsForParent(sessionRef);
     return this.conversationOwner.cancelCurrentRun(sessionRef);
   }
@@ -3873,7 +3917,11 @@ export class DesktopAppStore {
           this.pendingRuntimeCommandsBySession.delete(key);
           this.reportedCompatibilityIssuesBySession.delete(key);
           break;
-        case "toolStarted":
+        case "toolStarted": {
+          const send = this.suggestionSends.get(key);
+          if (send) delete send.recovery;
+          break;
+        }
         case "toolUpdated":
         case "toolFinished":
           break;
@@ -3944,7 +3992,10 @@ export class DesktopAppStore {
         this.streamingUiPublisher.cancel(event.sessionRef);
         const snapshot = this.emit();
         this.publishSelectedTranscriptFor(event.sessionRef);
-        await this.emitSessionEvent(event, snapshot);
+        // Don't announce completion between automatic attempts.
+        if (event.type !== "runCompleted" || !this.recoverableDiscovery(event.sessionRef)) {
+          await this.emitSessionEvent(event, snapshot);
+        }
       }
       this.streamingUiPublisher.observe(event);
     }

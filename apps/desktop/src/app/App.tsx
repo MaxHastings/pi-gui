@@ -319,7 +319,7 @@ export default function App() {
     snapshot?.activeView === "threads",
     selectedSession,
     snapshot?.suggestionPrompts.keepPriorContext ?? false,
-    isTranscriptLoading || Boolean(transcriptFailed),
+    isTranscriptLoading || Boolean(transcriptFailed) || Boolean(snapshot?.suggestionPending),
   );
   const threadSearch = useThreadSearch(
     timelinePaneRef,
