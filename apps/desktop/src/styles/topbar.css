@@ -180,6 +180,14 @@
   }
 }
 
+.chat-header__menu-trigger {
+  padding-inline: 10px;
+}
+
+.chat-header__menu-trigger .topbar__control-label {
+  display: inline;
+}
+
 .chat-header__menu-trigger:not(:hover):not([aria-expanded="true"]) {
   background: transparent;
 }

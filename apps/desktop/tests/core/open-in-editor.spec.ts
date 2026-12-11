@@ -104,6 +104,12 @@ test("keeps editor and folder commands inside Actions", async () => {
       }
     }, selected?.id ?? "");
     expect(rejection).toContain("Unknown editor");
+
+    await harness.electronApp.evaluate(({ BrowserWindow }) => {
+      BrowserWindow.getAllWindows()[0]?.setSize(720, 840);
+    });
+    await expect.poll(() => window.evaluate(() => innerWidth)).toBeLessThanOrEqual(740);
+    await expect(actions.getByText("Actions", { exact: true })).toBeVisible();
   } finally {
     await harness.close();
   }
