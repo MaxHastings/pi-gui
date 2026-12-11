@@ -78,13 +78,13 @@ test("reports waiting, streaming and tool execution from Pi without ticking", as
       .toBe(true);
     await expect(status).toHaveText("Waiting for first response…");
     await expect(page.getByRole("button", { name: /^Working on / })).toHaveCount(0);
-    await expect(header).toHaveText("Waiting for first response…");
+    await expect(header).toHaveCount(0);
     await page.screenshot({ path: info.outputPath("waiting.png") });
 
     // Keep the provider pending past the old one-second status tick.
     await page.waitForTimeout(1_100);
     await expect(status).toHaveText("Waiting for first response…");
-    await expect(header).toHaveText("Waiting for first response…");
+    await expect(header).toHaveCount(0);
     expect(
       await status
         .locator(".timeline-working__label")
@@ -106,7 +106,7 @@ test("reports waiting, streaming and tool execution from Pi without ticking", as
     await expect(status).toHaveText("Running bash…");
     await expect(page.locator(".timeline-item--user").getByText(toolPrompt)).toBeVisible();
     await expect(page.getByRole("button", { name: /^Working on / })).toHaveCount(0);
-    await expect(header).toHaveText("Running bash…");
+    await expect(header).toHaveCount(0);
     await page.screenshot({ path: info.outputPath("tool.png") });
 
     await writeFile(join(workspace, "release-tool"), "");

@@ -1,10 +1,11 @@
 .shell {
   --sidebar-width: 236px;
   --titlebar-toggle-left: 86px;
-  --titlebar-toggle-size: 30px;
+  --titlebar-toggle-size: 38px;
+  --titlebar-toggle-width: 84px;
   --titlebar-toggle-main-gap: 16px;
   --titlebar-collapsed-main-padding-left: calc(
-    var(--titlebar-toggle-left) + var(--titlebar-toggle-size) + var(--titlebar-toggle-main-gap)
+    var(--titlebar-toggle-left) + var(--titlebar-toggle-width) + var(--titlebar-toggle-main-gap)
   );
   width: 100%;
   height: 100%;

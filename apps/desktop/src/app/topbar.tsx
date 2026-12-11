@@ -87,6 +87,9 @@ export function Topbar({
               onClick={onTogglePanel}
             >
               <SidePanelIcon />
+              <span className="topbar__control-label" aria-hidden="true">
+                Side panel
+              </span>
             </button>
             <span className="shortcut-tooltip topbar__tooltip" role="tooltip">
               <span>{panelVisible ? "Hide side panel" : "Show side panel"}</span>

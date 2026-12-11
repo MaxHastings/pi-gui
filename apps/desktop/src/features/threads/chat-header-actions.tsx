@@ -7,7 +7,6 @@ import { formatRelativeTime } from "../../lib/string-utils";
 
 interface ChatHeaderActionsProps {
   readonly session: SessionRecord;
-  readonly runningLabel: string;
   readonly threadMenu: ThreadMenuState;
   readonly actions: readonly ThreadAction[] | undefined;
   readonly onOpenSuggestionHistory: () => void;
@@ -20,16 +19,15 @@ interface ChatHeaderActionsProps {
  */
 export function ChatHeaderActions({
   session,
-  runningLabel,
   threadMenu,
   actions,
   onOpenSuggestionHistory,
 }: ChatHeaderActionsProps) {
   return (
     <>
-      <div className="chat-header__status">
-        {session.status === "running" ? runningLabel : formatRelativeTime(session.updatedAt)}
-      </div>
+      {session.status !== "running" && (
+        <div className="chat-header__status">{formatRelativeTime(session.updatedAt)}</div>
+      )}
       <div
         className="chat-header__menu-wrap"
         ref={threadMenu.openMenu?.surface === "header" ? threadMenu.menuWrapRef : undefined}
@@ -38,12 +36,15 @@ export function ChatHeaderActions({
           aria-haspopup="menu"
           aria-expanded={threadMenu.openMenu?.surface === "header"}
           aria-label="Thread actions"
-          className="icon-button"
+          className="icon-button topbar__icon"
           data-testid="thread-header-menu"
           type="button"
           onClick={threadMenu.toggleHeaderMenu}
         >
-          …
+          <span className="topbar__control-label" aria-hidden="true">
+            Actions
+          </span>
+          <span aria-hidden="true">…</span>
         </button>
         {threadMenu.openMenu?.surface === "header" && actions ? (
           <ThreadActionsMenu

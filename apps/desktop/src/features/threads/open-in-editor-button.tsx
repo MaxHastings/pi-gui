@@ -8,6 +8,7 @@ interface OpenInEditorButtonProps {
 }
 
 export function OpenInEditorButton({ state, onOpenFolder }: OpenInEditorButtonProps) {
+  const hasIcon = hasEditorIcon(state.targetEditorId);
   const displayLabel = state.loading ? "…" : (state.targetLabel ?? "Folder");
   const label = state.loading
     ? "Looking for editors…"
@@ -26,13 +27,13 @@ export function OpenInEditorButton({ state, onOpenFolder }: OpenInEditorButtonPr
         type="button"
         onClick={() => state.openIn()}
       >
-        {hasEditorIcon(state.targetEditorId) ? (
-          <EditorIcon editorId={state.targetEditorId} />
-        ) : (
-          <span className="open-in-editor__label" data-testid="open-in-editor-label">
-            {displayLabel}
-          </span>
-        )}
+        {hasIcon && <EditorIcon editorId={state.targetEditorId} />}
+        <span
+          className={`open-in-editor__label${hasIcon ? " topbar__control-label" : ""}`}
+          data-testid="open-in-editor-label"
+        >
+          {displayLabel}
+        </span>
       </button>
       <button
         aria-expanded={state.menuOpen}

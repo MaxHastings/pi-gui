@@ -30,7 +30,10 @@ test("shows the detected editor beside the side panel toggle", async () => {
 
     const mainButton = window.getByTestId("open-in-editor");
     const trigger = window.getByTestId("open-in-editor-menu-trigger");
-    await expect(window.getByTestId("toggle-side-panel")).toBeVisible();
+    const sidePanel = window.getByTestId("toggle-side-panel");
+    await expect(sidePanel).toBeVisible();
+    await expect(sidePanel.getByText("Side panel", { exact: true })).toBeVisible();
+    expect((await sidePanel.boundingBox())?.height).toBeGreaterThanOrEqual(36);
     await expect(mainButton).toBeVisible();
     await expect(trigger).toBeVisible();
     // The control sits in the topbar actions, next to the side-panel toggle.
@@ -48,8 +51,7 @@ test("shows the detected editor beside the side panel toggle", async () => {
       return app.listEditors();
     });
 
-    // The main half shows the target editor's brand mark when the catalog has
-    // one, its short name otherwise. Never both.
+    // The default editor's name is visible alongside its brand mark on wide windows.
     const label = window.getByTestId("open-in-editor-label");
     if (list.editors.length === 0) {
       await expect(label).toHaveText("Folder");
@@ -57,13 +59,8 @@ test("shows the detected editor beside the side panel toggle", async () => {
     } else {
       const preferredId = list.preferredEditorId ?? list.editors[0]?.id;
       const preferred = list.editors.find((editor) => editor.id === preferredId);
-      if (hasEditorIcon(preferredId)) {
-        await expect(mainButton.locator("svg")).toHaveCount(1);
-        await expect(label).toHaveCount(0);
-      } else {
-        await expect(mainButton.locator("svg")).toHaveCount(0);
-        await expect(label).toHaveText(preferred?.shortLabel ?? "Folder");
-      }
+      await expect(mainButton.locator("svg")).toHaveCount(hasEditorIcon(preferredId) ? 1 : 0);
+      await expect(label).toHaveText(preferred?.shortLabel ?? "Folder");
     }
 
     await trigger.click();
@@ -108,12 +105,8 @@ test("shows the detected editor beside the side panel toggle", async () => {
         await expect(menu).toBeVisible();
         await window.getByTestId(`open-in-editor-${other.id}`).click();
         await expect(menu).toHaveCount(0);
-        if (hasEditorIcon(other.id)) {
-          await expect(label).toHaveCount(0);
-          await expect(mainButton.locator("svg")).toHaveCount(1);
-        } else {
-          await expect(label).toHaveText(other.shortLabel);
-        }
+        await expect(label).toHaveText(other.shortLabel);
+        await expect(mainButton.locator("svg")).toHaveCount(hasEditorIcon(other.id) ? 1 : 0);
         const refreshed = await window.evaluate(async () => {
           const app = globalThis.window.piApp;
           if (!app) {

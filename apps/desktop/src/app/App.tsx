@@ -1058,7 +1058,6 @@ export default function App() {
           {snapshot.activeView === "threads" && selectedWorkspace && selectedSession ? (
             <ChatHeaderActions
               actions={selectedThreadActions}
-              runningLabel={runningLabel}
               session={selectedSession}
               threadMenu={threadMenu}
               onOpenSuggestionHistory={suggestions.openHistory}

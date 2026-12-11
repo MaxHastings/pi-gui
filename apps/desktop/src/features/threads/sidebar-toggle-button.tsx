@@ -26,6 +26,9 @@ export function SidebarToggleButton({
         onClick={onToggle}
       >
         <SidebarToggleIcon />
+        <span className="topbar__control-label" aria-hidden="true">
+          Chats
+        </span>
       </button>
       <span className="shortcut-tooltip sidebar-toggle__tooltip" role="tooltip">
         <span>Toggle sidebar</span>
