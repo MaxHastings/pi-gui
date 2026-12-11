@@ -19,11 +19,11 @@ how to try it and what remains unverified.
    If Build or Maintain finishes by printing a tool request without running a tool,
    Pi GUI retries once with the original scope and read-only tools. A second failure
    leaves **Retry** up to you. Stop cancels automatic recovery.
-3. **Try this** opens the recommendation as an editable task. The same editor is available
-   from a whole reply or a passage. Drag over text and choose **Create task** to use just the
-   highlighted words. A separate tool-free rewrite can shorten the draft.
-   Edit immediately to keep your own wording, or undo a rewrite. Review any selected
-   reference before starting. If you already know the task, choose **Create task** directly.
+3. **Try this** prepares one editable task with a separate tool-free request. Expand
+   the original recommendation or the discovery context to check the scope. Start task
+   waits for preparation. If the rewrite fails or repeats the recommendation, choose
+   **Retry** or **Use original**. Neither starts work. Review or edit the draft first.
+   **Create task** also works directly, from a whole reply or from highlighted words.
 4. **Start task** sends the approved text with the configured instruction and enables the
    session's normal tools. A new task thread takes its name from the approved text. The
    first approval also names a Build or Maintain thread that still has its original label.

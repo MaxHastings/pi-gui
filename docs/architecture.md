@@ -163,9 +163,12 @@ Build, Maintain and Start task normally establish fresh model context inside the
 session. The desktop displays a divider and retains earlier transcript rows. Keep prior
 context opts into continuing the current context. Give me another continues discovery.
 Retry reuses the original scope and adds guidance when the model printed a tool call.
-Discovery uses the driver's read-only tools. Try this opens a draft and can request a
-separate tool-free rewrite. Start task sends the approved text with the configured
-instruction and normal tools. Selected text and repair context are bounded text references.
+Discovery uses the driver's read-only tools. Try this prepares a task with a separate
+tool-free rewrite before enabling approval. The captured discovery request follows
+consecutive alternatives back to Build or Maintain and drops retry guidance. It supplies
+the original direction and selection as a bounded text reference during preparation
+and execution. Start task sends the approved text with the configured instruction and
+normal tools. Selected text and repair context are bounded text references.
 The fix draft derives its context from the selected checkpoint's files and matching
 tagged task. A live assistant entry can anchor a task before the local user row has a
 persisted ID. Saved transcripts retain the tag across restarts.

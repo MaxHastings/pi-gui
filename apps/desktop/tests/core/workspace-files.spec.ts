@@ -353,6 +353,15 @@ test("Files workbench puts the explorer to the right of an open file pane", asyn
     );
     await expect(choices.getByRole("button", { name: "Try this" })).toBeVisible();
     expect(providerPrompt()).toContain("\n\nFocus on this directory: src/nested");
+    await choices.getByRole("button", { name: "Try this" }).click();
+    const review = window.getByRole("dialog", { name: "Review task" });
+    await expect(review.getByRole("button", { name: "Use original" })).toBeEnabled();
+    await review.getByText("Discovery context included with task").click();
+    await expect(review.locator("pre").last()).toContainText("Focus on this directory: src/nested");
+    expect(provider.requests.at(-1)?.messages.at(-2)?.content).toContain(
+      "Focus on this directory: src/nested",
+    );
+    await review.getByRole("button", { name: "Cancel" }).click();
   } finally {
     await harness.close();
     await provider.close();

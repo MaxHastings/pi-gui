@@ -29,7 +29,11 @@ export function TaskDraftDialog({
   const form = useRef<HTMLFormElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const seed = quote?.kind === "selection" ? quote.text : initialText;
-  const [draft, setDraft] = useState(seed);
+  const reviewing = Boolean(initialText);
+  const oversized = initialText.length > MAX_TASK_DRAFT_LENGTH;
+  // Keep a recommendation separate until a rewrite succeeds or the user chooses it.
+  const [awaitingTask, setAwaitingTask] = useState(reviewing);
+  const [draft, setDraft] = useState(reviewing ? "" : seed);
   const [previous, setPrevious] = useState<string>();
   const revision = useRef(0);
   const [reference, setReference] = useState(quote?.text);
@@ -47,7 +51,16 @@ export function TaskDraftDialog({
     api.prepareTaskDraft({ ...target, text: original }).then(
       (result) => {
         if (id !== revision.current) return;
-        if (result.text && result.text !== original) {
+        if (
+          awaitingTask &&
+          (!result.text ||
+            result.text.trim().replace(/\s+/g, " ") === original.trim().replace(/\s+/g, " "))
+        ) {
+          setError(
+            "Pi returned the original recommendation. Retry or use the original and edit it.",
+          );
+        } else if (result.text && result.text !== original) {
+          setAwaitingTask(false);
           setPrevious(original);
           setDraft(result.text);
         }
@@ -81,6 +94,8 @@ export function TaskDraftDialog({
           setLoading(false);
         },
       );
+    } else if (oversized) {
+      setError("This recommendation is too long to refine. Use the original and shorten it first.");
     } else if (seed && seed.length <= MAX_TASK_DRAFT_LENGTH) {
       refine(seed);
     }
@@ -88,12 +103,20 @@ export function TaskDraftDialog({
       active = false;
       revision.current++;
     };
-  }, [api, target, seed]);
+  }, [api, target, seed, oversized]);
 
   const instruction = fixing ? "Fix the reported problem and verify the correction.\n\n" : "";
   const limit = MAX_TASK_DRAFT_LENGTH - instruction.length;
   const tooLong = draft.length > limit;
-  const canSubmit = !!draft.trim() && !tooLong && busy !== "start" && !loading && !referenceError;
+  const preparing = awaitingTask && !error;
+  const canSubmit =
+    !awaitingTask &&
+    !(reviewing && busy === "refine") &&
+    !!draft.trim() &&
+    !tooLong &&
+    busy !== "start" &&
+    !loading &&
+    !referenceError;
 
   function start() {
     if (!canSubmit) return;
@@ -131,25 +154,39 @@ export function TaskDraftDialog({
         <h2 id={title} className="extension-dialog__title">
           {fixing ? "Request a fix" : initialText ? "Review task" : "Create task"}
         </h2>
-        <p className="extension-dialog__body">
+        <p className="extension-dialog__body" role="status">
           {keepPriorContext ? "Uses this conversation" : "Starts with fresh context"} ·{" "}
-          {busy === "refine"
-            ? "Edit now to keep your own wording."
-            : "Review the scope before starting."}
+          {preparing
+            ? "Preparing a task from the recommendation…"
+            : awaitingTask
+              ? "Choose how to continue."
+              : busy === "refine" && !reviewing
+                ? "Edit now to keep your own wording."
+                : "Review the scope before starting."}
         </p>
         {fixing && <p className="extension-dialog__body">{instruction}</p>}
+        {reviewing && (
+          <details className="task-draft-dialog__reference">
+            <summary>Original recommendation</summary>
+            <pre>{initialText}</pre>
+          </details>
+        )}
         <textarea
           ref={input}
           className="extension-dialog__editor"
           aria-label="Task"
           placeholder={
-            fixing
-              ? "What went wrong? Describe what you expected instead."
-              : "What do you want Pi to do?"
+            awaitingTask
+              ? preparing
+                ? "The editable task will appear here."
+                : "No task prepared yet."
+              : fixing
+                ? "What went wrong? Describe what you expected instead."
+                : "What do you want Pi to do?"
           }
           value={draft}
           maxLength={limit}
-          readOnly={loading || busy === "start"}
+          readOnly={loading || busy === "start" || awaitingTask || (reviewing && busy === "refine")}
           onChange={(event) => {
             revision.current++;
             setBusy(undefined);
@@ -164,13 +201,15 @@ export function TaskDraftDialog({
           </p>
         )}
         {reference && (
-          <details className="task-draft-dialog__reference" open>
+          <details className="task-draft-dialog__reference" open={!reviewing}>
             <summary>
-              {fixing
-                ? "Previous change included for context"
-                : target.source?.passage || quote
-                  ? "Selected text included with task"
-                  : "Reference"}
+              {reviewing
+                ? "Discovery context included with task"
+                : fixing
+                  ? "Previous change included for context"
+                  : target.source?.passage || quote
+                    ? "Selected text included with task"
+                    : "Reference"}
             </summary>
             <pre>{reference}</pre>
           </details>
@@ -182,15 +221,41 @@ export function TaskDraftDialog({
           </p>
         )}
         <div className="extension-dialog__actions">
-          <button
-            className="button button--ghost task-draft-dialog__refine"
-            type="button"
-            disabled={!canSubmit || !!busy}
-            onClick={() => refine(draft.trim())}
-          >
-            <SparkIcon />
-            {busy === "refine" ? "Refining…" : "Refine"}
-          </button>
+          {awaitingTask && error ? (
+            <>
+              {!oversized && (
+                <button
+                  type="button"
+                  className="button button--secondary"
+                  onClick={() => refine(initialText)}
+                >
+                  Retry
+                </button>
+              )}
+              <button
+                type="button"
+                className="button button--ghost task-draft-dialog__refine"
+                onClick={() => {
+                  setAwaitingTask(false);
+                  setDraft(initialText);
+                  setError("");
+                  input.current?.focus();
+                }}
+              >
+                Use original
+              </button>
+            </>
+          ) : (
+            <button
+              className="button button--ghost task-draft-dialog__refine"
+              type="button"
+              disabled={!canSubmit || !!busy}
+              onClick={() => refine(draft.trim())}
+            >
+              <SparkIcon />
+              {busy === "refine" ? "Refining…" : "Refine"}
+            </button>
+          )}
           {previous !== undefined && (
             <button
               type="button"
@@ -203,7 +268,7 @@ export function TaskDraftDialog({
                 input.current?.focus();
               }}
             >
-              Undo
+              {reviewing && previous === initialText ? "Use original" : "Undo"}
             </button>
           )}
           <button className="button" type="button" disabled={busy === "start"} onClick={onClose}>

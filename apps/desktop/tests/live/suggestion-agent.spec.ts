@@ -170,13 +170,17 @@ test("shows real Build and Maintain conversation turns and inline actions", asyn
     await choices.getByRole("button", { name: "Try this", exact: true }).click();
     const review = page.getByRole("dialog", { name: "Review task" });
     const startTask = review.getByRole("button", { name: "Start task", exact: true });
-    await expect(startTask).toBeEnabled();
+    await expect(review).toBeVisible();
     metrics.reviewReady = Math.round(performance.now() - reviewAt);
     await expect(review.getByRole("button", { name: "Refine", exact: true })).toBeEnabled({
       timeout: 50000,
     });
     metrics.refinementCompleted = Math.round(performance.now() - reviewAt);
-    metrics.usedOriginal = await review.getByRole("alert").count();
+    await expect(startTask).toBeEnabled();
+    await expect(review.getByRole("alert")).toHaveCount(0);
+    const recommendation = await review.locator("pre").first().textContent();
+    expect(await review.getByRole("textbox").inputValue()).not.toBe(recommendation);
+    await expect(review.locator("pre").last()).toContainText(goal);
     await expect(review.getByRole("textbox")).toHaveValue(/getNote|app\.ts|index/i);
     expect(await readFile(file, "utf8")).toBe(before);
     await expect(review.getByRole("button", { name: "Cancel", exact: true })).toBeEnabled();
