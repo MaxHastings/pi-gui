@@ -128,9 +128,10 @@ export function buildThreadActions(
 interface ThreadActionsMenuProps {
   readonly actions: readonly ThreadAction[];
   readonly className: string;
+  readonly children?: ReactNode;
 }
 
-export function ThreadActionsMenu({ actions, className }: ThreadActionsMenuProps) {
+export function ThreadActionsMenu({ actions, className, children }: ThreadActionsMenuProps) {
   return (
     <div className={`workspace-menu ${className}`} role="menu">
       {actions.map((action) => (
@@ -153,6 +154,7 @@ export function ThreadActionsMenu({ actions, className }: ThreadActionsMenuProps
           ) : null}
         </button>
       ))}
+      {children}
     </div>
   );
 }

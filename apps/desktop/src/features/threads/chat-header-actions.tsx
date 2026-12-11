@@ -1,3 +1,5 @@
+import { WorkspaceOpenActions } from "./workspace-open-actions";
+import type { OpenInEditorState } from "./hooks/use-open-in-editor";
 import { SparkIcon } from "../../ui/icons";
 import type { SessionRecord } from "../../../contracts/desktop-state";
 import { ThreadActionsMenu } from "./thread-actions";
@@ -6,7 +8,9 @@ import type { ThreadMenuState } from "./hooks/use-thread-actions";
 import { formatRelativeTime } from "../../lib/string-utils";
 
 interface ChatHeaderActionsProps {
-  readonly session: SessionRecord;
+  readonly session?: SessionRecord;
+  readonly openInEditor: OpenInEditorState;
+  readonly onOpenFolder: () => void;
   readonly threadMenu: ThreadMenuState;
   readonly actions: readonly ThreadAction[] | undefined;
   readonly onOpenSuggestionHistory: () => void;
@@ -22,21 +26,23 @@ export function ChatHeaderActions({
   threadMenu,
   actions,
   onOpenSuggestionHistory,
+  openInEditor,
+  onOpenFolder,
 }: ChatHeaderActionsProps) {
+  const menuOpen = threadMenu.openMenu?.surface === "header";
+  const closeMenu = threadMenu.closeHeaderMenu;
+
   return (
     <>
-      {session.status !== "running" && (
+      {session && session.status !== "running" && (
         <div className="chat-header__status">{formatRelativeTime(session.updatedAt)}</div>
       )}
-      <div
-        className="chat-header__menu-wrap"
-        ref={threadMenu.openMenu?.surface === "header" ? threadMenu.menuWrapRef : undefined}
-      >
+      <div className="chat-header__menu-wrap" ref={menuOpen ? threadMenu.menuWrapRef : undefined}>
         <button
           aria-haspopup="menu"
-          aria-expanded={threadMenu.openMenu?.surface === "header"}
-          aria-label="Thread actions"
-          className="icon-button topbar__icon"
+          aria-expanded={menuOpen}
+          aria-label={session ? "Thread actions" : "Project actions"}
+          className="icon-button topbar__icon chat-header__menu-trigger"
           data-testid="thread-header-menu"
           type="button"
           onClick={threadMenu.toggleHeaderMenu}
@@ -46,23 +52,34 @@ export function ChatHeaderActions({
           </span>
           <span aria-hidden="true">…</span>
         </button>
-        {threadMenu.openMenu?.surface === "header" && actions ? (
+        {menuOpen && (
           <ThreadActionsMenu
-            actions={[
-              ...actions,
-              {
-                id: "suggestion-history",
-                title: "Suggestion history",
-                icon: <SparkIcon />,
-                run: () => {
-                  threadMenu.toggleHeaderMenu();
-                  onOpenSuggestionHistory();
-                },
-              },
-            ]}
+            actions={
+              actions
+                ? [
+                    ...actions,
+                    {
+                      id: "suggestion-history",
+                      title: "Suggestion history",
+                      icon: <SparkIcon />,
+                      run: () => {
+                        closeMenu();
+                        onOpenSuggestionHistory();
+                      },
+                    },
+                  ]
+                : []
+            }
             className="chat-header__menu"
-          />
-        ) : null}
+          >
+            {actions && <div className="workspace-open-actions__separator" role="separator" />}
+            <WorkspaceOpenActions
+              state={openInEditor}
+              onOpenFolder={onOpenFolder}
+              onClose={closeMenu}
+            />
+          </ThreadActionsMenu>
+        )}
       </div>
     </>
   );

@@ -63,7 +63,6 @@ import {
 } from "../features/threads/thread-switcher-order";
 import { useThreadSwitcher } from "../features/threads/hooks/use-thread-switcher";
 import { SidebarToggleButton } from "../features/threads/sidebar-toggle-button";
-import { OpenInEditorButton } from "../features/threads/open-in-editor-button";
 import { useOpenInEditor } from "../features/threads/hooks/use-open-in-editor";
 import { Topbar } from "./topbar";
 import { TerminalPanel } from "../features/workbench/terminal-panel";
@@ -572,7 +571,6 @@ export default function App() {
   const openInEditor = useOpenInEditor({
     api,
     workspaceId: selectedWorkspace?.id,
-    onOpenFolder: openSelectedWorkspaceFolder,
   });
   const threadMenu = useThreadActions({
     api,
@@ -1045,22 +1043,19 @@ export default function App() {
           api={api}
           panelAvailable={sidePanelAvailable}
           panelVisible={sidePanelVisible}
-          editorControl={
-            selectedWorkspace ? (
-              <OpenInEditorButton state={openInEditor} onOpenFolder={openSelectedWorkspaceFolder} />
-            ) : undefined
-          }
           onTogglePanel={commands.toggleSidePanel}
           sessionTitle={
             snapshot.activeView === "threads" && selectedSession ? displayedSessionTitle : undefined
           }
         >
-          {snapshot.activeView === "threads" && selectedWorkspace && selectedSession ? (
+          {selectedWorkspace ? (
             <ChatHeaderActions
-              actions={selectedThreadActions}
-              session={selectedSession}
+              actions={snapshot.activeView === "threads" ? selectedThreadActions : undefined}
+              session={snapshot.activeView === "threads" ? selectedSession : undefined}
               threadMenu={threadMenu}
               onOpenSuggestionHistory={suggestions.openHistory}
+              openInEditor={openInEditor}
+              onOpenFolder={openSelectedWorkspaceFolder}
             />
           ) : null}
         </Topbar>

@@ -48,6 +48,7 @@ export interface ThreadMenuState {
   readonly renamePanelRef: RefObject<HTMLFormElement | null>;
   readonly openSidebarMenu: (sessionId: string) => void;
   readonly toggleHeaderMenu: () => void;
+  readonly closeHeaderMenu: () => void;
   readonly submitRename: (subject: ThreadActionSubject) => void;
   readonly cancelRename: () => void;
   /**
@@ -173,6 +174,8 @@ export function useThreadActions({
       setRenameSessionId(null);
       setOpenMenu((current) => (current?.surface === "header" ? null : { surface: "header" }));
     },
+    closeHeaderMenu: () =>
+      setOpenMenu((current) => (current?.surface === "header" ? null : current)),
     submitRename: (subject) => {
       const nextTitle = renameDraft.trim();
       setRenameSessionId(null);
