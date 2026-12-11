@@ -22,7 +22,9 @@ export function ComposerSuggestionActions({
   const [choosingFor, setChoosingFor] = useState<string>();
 
   const { act } = workflow;
-  const suggestion = running ? undefined : workflow.suggestion;
+  // The optimistic prompt arrives before the session reports running. An absent
+  // reply in that window is still pending, not a failed recommendation.
+  const suggestion = running || workflow.pending ? undefined : workflow.suggestion;
   const anchor = suggestion?.reply ?? suggestion?.prompt;
   const task = suggestion?.preparedTask;
 

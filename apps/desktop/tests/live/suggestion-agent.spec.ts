@@ -93,14 +93,14 @@ test("shows real Build and Maintain conversation turns and inline actions", asyn
       await writeFile(testInfo.outputPath("latency-ms.json"), JSON.stringify(metrics, null, 2));
       const another = choices.getByRole("button", { name: "Give me another" });
       const retry = choices.getByRole("button", { name: "Retry", exact: true });
-      await expect(another.or(retry)).toBeVisible({ timeout: 30_000 });
+      await expect(another.or(retry)).toBeEnabled({ timeout: 30_000 });
       if (await retry.isVisible()) {
         metrics[name + "Retries"] = 1;
         await page.screenshot({ path: testInfo.outputPath(name + "-retry.png") });
         expect(await readFile(file, "utf8")).toBe(before);
         await retry.click();
         await expect(users.last()).toContainText(prompt);
-        await expect(another).toBeVisible({ timeout: 30_000 });
+        await expect(another).toBeEnabled({ timeout: 30_000 });
       }
       await expect(stop).toHaveCount(0);
       metrics[`${name}Reply`] = Math.round(performance.now() - startedAt);
