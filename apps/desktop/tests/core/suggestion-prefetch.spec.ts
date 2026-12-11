@@ -56,6 +56,11 @@ test("loads plans with the cards and prefetches only answers to opened questions
   const finishChildWorkAfter = new Promise<void>((resolve) => {
     finishChildWork = resolve;
   });
+  let releaseInitialIdeas = () => {};
+  const initialIdeasReady = new Promise<void>((resolve) => {
+    releaseInitialIdeas = resolve;
+  });
+  let firstIdeas = true;
   let finishPlan = () => {};
   const finishPlanAfter = new Promise<void>((resolve) => {
     finishPlan = resolve;
@@ -69,7 +74,10 @@ test("loads plans with the cards and prefetches only answers to opened questions
       return { text: "Checking the album names.", finishAfter: finishChildWorkAfter };
     if (content.startsWith("Complete this independent task")) return { text: workerReply };
     if (content.startsWith('{"kind":"project"')) {
+      const hold = firstIdeas;
+      firstIdeas = false;
       return {
+        finishAfter: hold ? initialIdeasReady : undefined,
         text: JSON.stringify(
           content.includes('"inProgressRequest"')
             ? suggestionsWhileWorking
@@ -163,11 +171,16 @@ test("loads plans with the cards and prefetches only answers to opened questions
     const planRequests = () =>
       content().filter((value) => typeof value === "string" && value.startsWith('{"context":'));
     await expect.poll(() => projectRequests().length).toBe(1);
+    const workflowPrimary = page.locator(".composer__guidance .button--primary");
+    await expect(workflowPrimary).toHaveCount(0);
+    releaseInitialIdeas();
     const pane = page.getByRole("region", { name: "Suggestions" });
     await expect(pane).toBeHidden();
     expect(planRequests()).toHaveLength(0);
     const maintain = page.getByRole("button", { name: "Maintain", exact: true });
     await expect(maintain).toContainText("Recommended");
+    await expect(workflowPrimary).toHaveText(/Maintain/);
+    await expect(workflowPrimary).toHaveCount(1);
     await expect(maintain).toHaveAccessibleDescription(`Recommended. ${recommendationReason}`);
     await expect(
       page.locator(".composer__guidance").getByText("Recommended", { exact: true }),
@@ -186,6 +199,7 @@ test("loads plans with the cards and prefetches only answers to opened questions
         ),
       ).toBe(true);
     await pane.getByRole("button", { name: "Back to suggestions" }).click();
+    await pane.getByText("Earlier work", { exact: true }).click();
     await pane.getByRole("button", { name: /Resume plan.*Show recent photos/ }).click();
     await expect(pane.getByRole("heading", { name: question })).toBeVisible();
     expect(planRequests()).toHaveLength(3);
@@ -221,6 +235,7 @@ test("loads plans with the cards and prefetches only answers to opened questions
     await composer.fill(workPrompt);
     await composer.press("Enter");
     await expect(page.getByTestId("timeline-working")).toBeVisible();
+    await expect(workflowPrimary).toHaveCount(0);
     await expect(
       page.locator(".timeline-item--assistant").getByText("Working on the import filter."),
     ).toBeVisible();
@@ -283,6 +298,7 @@ test("loads plans with the cards and prefetches only answers to opened questions
       .click();
     await pane.getByRole("button", { name: "Save for later", exact: true }).click();
     await expect(composer).toHaveValue(queuedPrompt);
+    await pane.getByText("Earlier work", { exact: true }).click();
     await expect(
       pane.getByRole("button", { name: /Saved for later.*Search by camera/ }),
     ).toBeVisible();
@@ -375,6 +391,7 @@ test("loads plans with the cards and prefetches only answers to opened questions
     await selectSession(page, "Explore a photo library");
     await expect(page.getByTestId("timeline-working")).toBeHidden();
     await page.getByRole("button", { name: "Build", exact: true }).click();
+    await pane.getByText("Earlier work", { exact: true }).click();
     await pane.getByRole("button", { name: /Ready to start.*Search by camera/ }).click();
     await expect(
       pane.getByRole("heading", { name: "Show photos from the last day" }),
@@ -394,6 +411,7 @@ test("loads plans with the cards and prefetches only answers to opened questions
       )
       .toBe(true);
   } finally {
+    releaseInitialIdeas();
     finishPlan();
     finishWork();
     finishChildWork();
@@ -492,6 +510,7 @@ test("records a playtest result while preserving the original build idea", async
     await expect(page.getByTestId("timeline-working")).toBeVisible();
     await composer.fill("Keep this draft.");
     await nextStep.click();
+    await pane.getByText("Earlier work", { exact: true }).click();
     await pane.getByRole("button", { name: /Resume playtest.*Outline the focused photo/ }).click();
     await pane.getByRole("button", { name: "Still broken", exact: true }).click();
     await expect(pane.getByRole("status")).toContainText("Failure saved");
@@ -505,6 +524,16 @@ test("records a playtest result while preserving the original build idea", async
     const savedCheck = pane.getByRole("button", {
       name: /Playtest still broken.*Outline the focused photo/,
     });
+    await expect(pane.getByText("Earlier work", { exact: true })).toBeVisible();
+    await expect(savedCheck).toBeHidden();
+    await pane.getByText("Custom focus", { exact: true }).click();
+    const focus = pane.getByRole("textbox", { name: "Focus suggestions" });
+    await focus.fill("photo focus");
+    await focus.press("Enter");
+    const earlier = pane.locator("details").filter({ hasText: "Earlier work" });
+    await expect(earlier).toBeVisible();
+    await expect(savedCheck).toBeHidden();
+    await earlier.getByText("Earlier work", { exact: true }).click();
     await savedCheck.click();
     await expect(pane.getByRole("heading", { name: step.outcome })).toBeVisible();
     await pane.getByRole("button", { name: "Fix this" }).click();
@@ -521,6 +550,7 @@ test("records a playtest result while preserving the original build idea", async
     expect(repair.messages.some(({ content }) => content === activePrompt)).toBe(false);
 
     await nextStep.click();
+    await pane.getByText("Earlier work", { exact: true }).click();
     await savedCheck.click();
     await pane.getByRole("button", { name: "Works", exact: true }).click();
     await expect(pane.getByRole("heading", { name: "Playtest passed" })).toBeVisible();
@@ -544,6 +574,7 @@ test("records a playtest result while preserving the original build idea", async
     const originalIdea = pane.getByRole("button", {
       name: /Plan a build.*Outline the focused photo/,
     });
+    await pane.getByText("Earlier work", { exact: true }).click();
     await originalIdea.click();
     await expect(pane.getByRole("heading", { name: buildStep.outcome })).toBeVisible();
     await pane.getByRole("button", { name: "Build this step" }).click();

@@ -178,23 +178,21 @@ export function ComposerPanel({
                 { action: "maintain", label: "Maintain", open: workflow.openMaintain },
               ] as const
             ).map(({ action, label, open }) => {
-              const recommendation = workflow.recommendation;
-              const preferred = recommendation
-                ? recommendation.action === "build"
-                  ? "build"
-                  : "maintain"
-                : "build";
-              const recommended = recommendation && preferred === action;
+              const recommendation =
+                selectedSession.status === "running" ? undefined : workflow.recommendation;
+              const recommended =
+                recommendation &&
+                (recommendation.action === "build" ? "build" : "maintain") === action;
               return (
                 <button
                   key={action}
                   type="button"
-                  className={`button button--${preferred === action ? "primary" : "secondary"} composer__workflow`}
+                  className={`button button--${recommended ? "primary" : "secondary"} composer__workflow`}
                   aria-label={label}
                   aria-description={
-                    recommended ? `Recommended. ${workflow.recommendation.reason}` : undefined
+                    recommended ? `Recommended. ${recommendation.reason}` : undefined
                   }
-                  title={recommended ? workflow.recommendation.reason : undefined}
+                  title={recommended ? recommendation.reason : undefined}
                   onClick={open}
                 >
                   {action === "build" && <SparkIcon />}

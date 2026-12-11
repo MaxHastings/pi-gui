@@ -313,7 +313,10 @@ export function SuggestionsPane({
     direction?.previousSets ?? [],
   );
   const [focusDraft, setFocusDraft] = useState(
-    isProjectSuggestionSource(source) ? (source.focus ?? "") : "",
+    isProjectSuggestionSource(source) &&
+      !(source.intent === "maintain" && MAINTENANCE_TOPICS.some((topic) => topic === source.focus))
+      ? (source.focus ?? "")
+      : "",
   );
   const [selected, setSelected] = useState<SuggestionCard | undefined>(resume?.suggestion);
   const [resuming, setResuming] = useState(Boolean(resume));
@@ -507,6 +510,20 @@ export function SuggestionsPane({
             selected.maintenance === "repair" ? ("investigate" as const) : ("cleanup" as const),
         }
       : source);
+  const focus = fromProject ? source.focus : undefined;
+  const customFocus =
+    focus && !(maintaining && MAINTENANCE_TOPICS.some((topic) => topic === focus))
+      ? focus
+      : undefined;
+  const resumablePlans = unfinishedPlans.filter((plan) => fromProject || plan.batch === batch);
+  const resumablePlaytest =
+    passedPlaytest &&
+    !savedSteps.some(({ continuePlaytestId }) => continuePlaytestId === passedPlaytest.id)
+      ? passedPlaytest
+      : undefined;
+  const hasEarlierWork = Boolean(
+    resumablePlans.length || resumablePlaytest || failedPlaytests.length || savedSteps.length,
+  );
   const continuing = fromProject && source.intent === "continue";
   const pivoting = fromProject && source.intent === "pivot";
   const context = result?.context;
@@ -522,6 +539,7 @@ export function SuggestionsPane({
         event: { type: "dismissed-step", id },
       });
       setSavedSteps((steps) => steps.filter((step) => step.id !== id));
+      setFailedPlaytests((playtests) => playtests.filter((playtest) => playtest.id !== id));
       setPassedPlaytest((result) => (result?.id === id ? undefined : result));
     } catch {
       setSavedStepError(true);
@@ -751,7 +769,7 @@ export function SuggestionsPane({
                             : "What should you be able to do next?"
                           : "Suggestions"}
             </h1>
-            {fromProject && (
+            {fromProject && !maintaining && (
               <div
                 className="suggestions-pane__actions suggestions-pane__directions"
                 role="group"
@@ -769,9 +787,7 @@ export function SuggestionsPane({
                   <button
                     className="button button--secondary"
                     type="button"
-                    onClick={() =>
-                      changeDirection("next-step", maintaining ? undefined : source.focus)
-                    }
+                    onClick={() => changeDirection("next-step", source.focus)}
                   >
                     Back to next steps
                   </button>
@@ -784,146 +800,46 @@ export function SuggestionsPane({
                   <div className="suggestions-pane__actions" role="group" aria-label="Focus topics">
                     {[undefined, ...(maintaining ? MAINTENANCE_TOPICS : [])].map((topic) => (
                       <button
-                        key={topic ?? "recommended"}
+                        key={topic ?? "any-topic"}
                         type="button"
                         className="button button--secondary"
                         aria-pressed={source.focus === topic}
                         onClick={() => changeDirection(source.intent, topic)}
                       >
-                        {topic ?? "Recommended"}
+                        {topic ?? "Any topic"}
                       </button>
                     ))}
                   </div>
                 )}
-                <form
-                  className="suggestions-pane__focus-form"
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    const focus = focusDraft.trim();
-                    if (focus) changeDirection(source.intent, focus);
-                  }}
-                >
-                  <input
-                    ref={focusInput}
-                    aria-label="Focus suggestions"
-                    placeholder="Focus on a topic"
-                    maxLength={MAX_SUGGESTION_FOCUS_LENGTH}
-                    value={focusDraft}
-                    onChange={(event) => setFocusDraft(event.target.value)}
-                  />
-                  <button
-                    type="submit"
-                    className="button button--secondary"
-                    disabled={!focusDraft.trim() || focusDraft.trim() === source.focus}
-                  >
-                    Apply focus
-                  </button>
-                </form>
-              </div>
-            )}
-            {unfinishedPlans
-              .filter((plan) => fromProject || plan.batch === batch)
-              .map((unfinishedPlan) => (
-                <div className="suggestions-pane__card" key={unfinishedPlan.progress.stepId}>
-                  <button
-                    className="suggestions-pane__choice"
-                    type="button"
-                    onClick={() => onResume(unfinishedPlan)}
-                  >
-                    <span className="suggestions-pane__idea">
-                      <span className="suggestions-pane__choice-scope">Resume plan</span>
-                      <strong>{unfinishedPlan.suggestion.title}</strong>
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    className="suggestions-pane__refine"
-                    aria-description={unfinishedPlan.suggestion.title}
-                    onClick={() => onProgress(unfinishedPlan.progress.stepId)}
-                  >
-                    Discard plan
-                  </button>
-                </div>
-              ))}
-            {passedPlaytest &&
-              !savedSteps.some(
-                ({ continuePlaytestId }) => continuePlaytestId === passedPlaytest.id,
-              ) && (
-                <div className="suggestions-pane__card">
-                  <button
-                    className="suggestions-pane__choice"
-                    type="button"
-                    onClick={() => planPlaytestIdea(passedPlaytest.suggestion, passedPlaytest.id)}
-                  >
-                    <span className="suggestions-pane__idea">
-                      <span className="suggestions-pane__choice-scope">Plan a build</span>
-                      <strong>{passedPlaytest.suggestion.title}</strong>
-                      <span>{passedPlaytest.suggestion.description}</span>
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    className="suggestions-pane__refine"
-                    onClick={() => {
-                      dismissStep(passedPlaytest.id).catch(() => {});
+                <details className="suggestions-pane__disclosure" open={Boolean(customFocus)}>
+                  <summary>{customFocus ? `Focus · ${customFocus}` : "Custom focus"}</summary>
+                  <form
+                    className="suggestions-pane__focus-form"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      const focus = focusDraft.trim();
+                      if (focus) changeDirection(source.intent, focus);
                     }}
                   >
-                    Dismiss
-                  </button>
-                </div>
-              )}
-            {failedPlaytests.map((playtest) => (
-              <div className="suggestions-pane__card" key={playtest.id}>
-                <button
-                  className="suggestions-pane__choice"
-                  type="button"
-                  onClick={() => {
-                    setSavedPlaytest(playtest);
-                    pick(playtest.suggestion);
-                  }}
-                >
-                  <span className="suggestions-pane__idea">
-                    <span className="suggestions-pane__choice-scope">Playtest still broken</span>
-                    <strong>{playtest.suggestion.title}</strong>
-                    <span>{playtest.step.outcome}</span>
-                  </span>
-                </button>
+                    <input
+                      ref={focusInput}
+                      aria-label="Focus suggestions"
+                      placeholder="Focus on a topic"
+                      maxLength={MAX_SUGGESTION_FOCUS_LENGTH}
+                      value={focusDraft}
+                      onChange={(event) => setFocusDraft(event.target.value)}
+                    />
+                    <button
+                      type="submit"
+                      className="button button--secondary"
+                      disabled={!focusDraft.trim() || focusDraft.trim() === source.focus}
+                    >
+                      Apply focus
+                    </button>
+                  </form>
+                </details>
               </div>
-            ))}
-            {savedSteps.map((step) => (
-              <div className="suggestions-pane__card" key={step.id}>
-                <button
-                  className="suggestions-pane__choice"
-                  type="button"
-                  onClick={() => {
-                    setSavedStep(step);
-                    pick(step.suggestion);
-                  }}
-                >
-                  <span className="suggestions-pane__idea">
-                    <span className="suggestions-pane__choice-scope">
-                      {step.action === "playtest"
-                        ? "Resume playtest"
-                        : running
-                          ? "Saved for later"
-                          : "Ready to start"}
-                    </span>
-                    <strong>{step.suggestion.title}</strong>
-                    <span>{step.step.outcome}</span>
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  className="suggestions-pane__refine"
-                  aria-description={step.suggestion.title}
-                  onClick={() => {
-                    dismissStep(step.id).catch(() => {});
-                  }}
-                >
-                  Remove saved step
-                </button>
-              </div>
-            ))}
+            )}
             {similarTo ? (
               <p className="suggestions-pane__hint">More like · {similarTo.title}</p>
             ) : null}
@@ -991,18 +907,24 @@ export function SuggestionsPane({
                   >
                     <kbd aria-hidden="true">{index + 1}</kbd>
                     <span className="suggestions-pane__idea">
-                      {idea.maintenance && (
-                        <span className="suggestions-pane__choice-scope">
-                          {idea.maintenance === "repair" ? "Repair" : "Prevent"}
+                      {(idea.maintenance ||
+                        idea.availability ||
+                        (index === 0 && ideas.length > 1)) && (
+                        <span className="suggestions-pane__idea-meta">
+                          {idea.maintenance && (
+                            <span className="suggestions-pane__choice-scope">
+                              {idea.maintenance === "repair" ? "Repair" : "Prevent"}
+                            </span>
+                          )}
+                          {idea.availability && (
+                            <span className="suggestions-pane__choice-scope">
+                              {availabilityLabels[idea.availability]}
+                            </span>
+                          )}
+                          {index === 0 && ideas.length > 1 && (
+                            <span className="suggestions-pane__recommended">Recommended</span>
+                          )}
                         </span>
-                      )}
-                      {idea.availability && (
-                        <span className="suggestions-pane__choice-scope">
-                          {availabilityLabels[idea.availability]}
-                        </span>
-                      )}
-                      {index === 0 && ideas.length > 1 && (
-                        <span className="suggestions-pane__recommended">Recommended</span>
                       )}
                       <strong>{idea.title}</strong>
                       <span>{idea.description}</span>
@@ -1028,6 +950,125 @@ export function SuggestionsPane({
                 </button>
               )}
             </div>
+            {hasEarlierWork && (
+              <details className="suggestions-pane__disclosure">
+                <summary>Earlier work</summary>
+                <div className="suggestions-pane__choices">
+                  {resumablePlans.map((unfinishedPlan) => (
+                    <div className="suggestions-pane__card" key={unfinishedPlan.progress.stepId}>
+                      <button
+                        className="suggestions-pane__choice"
+                        type="button"
+                        onClick={() => onResume(unfinishedPlan)}
+                      >
+                        <span className="suggestions-pane__idea">
+                          <span className="suggestions-pane__choice-scope">Resume plan</span>
+                          <strong>{unfinishedPlan.suggestion.title}</strong>
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        className="suggestions-pane__refine"
+                        aria-description={unfinishedPlan.suggestion.title}
+                        onClick={() => onProgress(unfinishedPlan.progress.stepId)}
+                      >
+                        Discard plan
+                      </button>
+                    </div>
+                  ))}
+                  {resumablePlaytest && (
+                    <div className="suggestions-pane__card">
+                      <button
+                        className="suggestions-pane__choice"
+                        type="button"
+                        onClick={() =>
+                          planPlaytestIdea(resumablePlaytest.suggestion, resumablePlaytest.id)
+                        }
+                      >
+                        <span className="suggestions-pane__idea">
+                          <span className="suggestions-pane__choice-scope">Plan a build</span>
+                          <strong>{resumablePlaytest.suggestion.title}</strong>
+                          <span>{resumablePlaytest.suggestion.description}</span>
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        className="suggestions-pane__refine"
+                        onClick={() => {
+                          dismissStep(resumablePlaytest.id).catch(() => {});
+                        }}
+                      >
+                        Dismiss
+                      </button>
+                    </div>
+                  )}
+                  {failedPlaytests.map((playtest) => (
+                    <div className="suggestions-pane__card" key={playtest.id}>
+                      <button
+                        className="suggestions-pane__choice"
+                        type="button"
+                        onClick={() => {
+                          setSavedPlaytest(playtest);
+                          pick(playtest.suggestion);
+                        }}
+                      >
+                        <span className="suggestions-pane__idea">
+                          <span className="suggestions-pane__choice-scope">
+                            Playtest still broken
+                          </span>
+                          <strong>{playtest.suggestion.title}</strong>
+                          <span>{playtest.step.outcome}</span>
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        className="suggestions-pane__refine"
+                        aria-description={playtest.suggestion.title}
+                        onClick={() => {
+                          dismissStep(playtest.id).catch(() => {});
+                        }}
+                      >
+                        Dismiss failed playtest
+                      </button>
+                    </div>
+                  ))}
+                  {savedSteps.map((step) => (
+                    <div className="suggestions-pane__card" key={step.id}>
+                      <button
+                        className="suggestions-pane__choice"
+                        type="button"
+                        onClick={() => {
+                          setSavedStep(step);
+                          pick(step.suggestion);
+                        }}
+                      >
+                        <span className="suggestions-pane__idea">
+                          <span className="suggestions-pane__choice-scope">
+                            {step.action === "playtest"
+                              ? "Resume playtest"
+                              : running
+                                ? "Saved for later"
+                                : "Ready to start"}
+                          </span>
+                          <strong>{step.suggestion.title}</strong>
+                          <span>{step.step.outcome}</span>
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        className="suggestions-pane__refine"
+                        aria-description={step.suggestion.title}
+                        onClick={() => {
+                          dismissStep(step.id).catch(() => {});
+                        }}
+                      >
+                        Remove saved step
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </details>
+            )}
             {context ? (
               <details className="suggestions-pane__context">
                 <summary>Context used</summary>

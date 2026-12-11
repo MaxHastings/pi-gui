@@ -74,6 +74,9 @@ export type SuggestionHistoryEntry = SuggestionHistoryEvent & {
 export function latestPlaytestResults(entries: readonly SuggestionHistoryEntry[]) {
   const results = new Map<string, PlaytestResult>();
   for (const entry of entries) {
+    if (entry.type === "dismissed-step" && results.get(entry.id)?.result === "still-broken") {
+      results.delete(entry.id);
+    }
     if (entry.type !== "playtest") continue;
     results.delete(entry.id);
     results.set(entry.id, entry);

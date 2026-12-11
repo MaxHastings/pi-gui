@@ -1073,6 +1073,7 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     ).toContain("name the responsibility and its integration");
     await projectPane.getByRole("button", { name: "Close suggestions" }).click();
     await nextStep.click();
+    await projectPane.getByText("Earlier work", { exact: true }).click();
     await projectPane
       .getByRole("button", { name: new RegExp(`Resume plan.*${projectIdeas[1]!.title}`) })
       .click();
@@ -1125,9 +1126,11 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     await expect(projectChoices.getByText("Prevent", { exact: true })).toBeVisible();
     const topics = projectPane.getByRole("group", { name: "Focus topics" });
     await expect(topics.getByRole("button")).toHaveCount(4);
+    await expect(projectPane.getByRole("button", { name: "Back to next steps" })).toHaveCount(0);
+    await expect(projectPane.getByRole("textbox", { name: "Focus suggestions" })).toBeHidden();
     await expect(topics.getByRole("button", { name: "Reliability", exact: true })).toBeVisible();
     await expect(topics.getByRole("button", { name: "Performance", exact: true })).toBeVisible();
-    await expect(topics.getByRole("button", { name: "Recommended", exact: true })).toHaveAttribute(
+    await expect(topics.getByRole("button", { name: "Any topic", exact: true })).toHaveAttribute(
       "aria-pressed",
       "true",
     );
@@ -1141,7 +1144,7 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     );
     expect(server.requests.at(-1)?.messages.at(-1)?.content).toContain('"focus":"Structure"');
     const focusRequestCount = server.requests.length;
-    await topics.getByRole("button", { name: "Recommended", exact: true }).click();
+    await topics.getByRole("button", { name: "Any topic", exact: true }).click();
     await expect(projectChoices.getByText("Repair", { exact: true })).toBeVisible();
     expect(server.requests).toHaveLength(focusRequestCount);
     await projectChoices.getByRole("button", { name: new RegExp(cleanupIdea.title) }).click();
@@ -1172,6 +1175,7 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     await expect(activeCleanup).toHaveCount(0);
 
     await nextStep.click();
+    await projectPane.getByText("Custom focus", { exact: true }).click();
     const focusInput = projectPane.getByRole("textbox", { name: "Focus suggestions" });
     await focusInput.fill("saving");
     await focusInput.press("Enter");
