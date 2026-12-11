@@ -92,7 +92,16 @@ test("shows real Build and Maintain conversation turns and inline actions", asyn
       metrics[`${name}Prompt`] = Math.round(performance.now() - startedAt);
       await writeFile(testInfo.outputPath("latency-ms.json"), JSON.stringify(metrics, null, 2));
       const another = choices.getByRole("button", { name: "Give me another" });
-      await expect(another).toBeVisible({ timeout: 30_000 });
+      const retry = choices.getByRole("button", { name: "Retry", exact: true });
+      await expect(another.or(retry)).toBeVisible({ timeout: 30_000 });
+      if (await retry.isVisible()) {
+        metrics[name + "Retries"] = 1;
+        await page.screenshot({ path: testInfo.outputPath(name + "-retry.png") });
+        expect(await readFile(file, "utf8")).toBe(before);
+        await retry.click();
+        await expect(users.last()).toContainText(prompt);
+        await expect(another).toBeVisible({ timeout: 30_000 });
+      }
       await expect(stop).toHaveCount(0);
       metrics[`${name}Reply`] = Math.round(performance.now() - startedAt);
       await writeFile(testInfo.outputPath("latency-ms.json"), JSON.stringify(metrics, null, 2));
@@ -181,6 +190,21 @@ test("shows real Build and Maintain conversation turns and inline actions", asyn
     metrics.startCompleted = Math.round(performance.now() - startingAt);
     await writeFile(testInfo.outputPath("latency-ms.json"), JSON.stringify(metrics, null, 2));
     await page.screenshot({ path: testInfo.outputPath("live-approved-work.png") });
+    await page
+      .getByTestId("turn-changes")
+      .last()
+      .getByRole("button", { name: "Review", exact: true })
+      .click();
+    const panel = page.getByRole("region", { name: "Review", exact: true });
+    const fileRow = panel.locator('.diff-panel__file[data-file-path="app.ts"]');
+    await expect(fileRow).toBeVisible();
+    if (!(await fileRow.getAttribute("class"))?.includes("diff-panel__file--selected")) {
+      await fileRow.locator(".diff-panel__file-name").click();
+    }
+    await expect(panel.getByRole("region", { name: "Diff", exact: true })).toContainText(
+      "notes[0]",
+    );
+    await page.screenshot({ path: testInfo.outputPath("live-review.png") });
   } finally {
     await app.close();
   }

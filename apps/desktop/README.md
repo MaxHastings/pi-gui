@@ -4,6 +4,36 @@ Codex-style Electron shell for `pi`, with Playwright E2E coverage organized by t
 
 macOS is the primary desktop UI verification target. Pull-request CI runs the Core suite on Linux under Xvfb and pushes to `main` run it on macOS; Windows CI validates packaging only. The Linux run does not establish native macOS behavior.
 
+## Working in small steps
+
+The engineer chooses what matters next. Pi investigates, works through one approved task,
+checks the result and hands control back. A useful finish tells the engineer what changed,
+how to try it and what remains unverified.
+
+1. Enter a short **Project direction**. Refine is optional. Review the wording or undo it.
+   Save direction, Build, Maintain and opening Create task save the direction for the project
+   and its worktrees.
+2. Choose **Build** to add a capability or **Maintain** to remove a specific obstacle.
+   These turns can inspect the checkout with read-only tools. Give me another keeps the
+   conversation context. Change mode returns to the project actions.
+3. **Try this** opens the recommendation as an editable task. The same editor is available
+   from a whole reply or a passage. A separate tool-free rewrite can shorten the draft.
+   Edit immediately to keep your own wording, or undo a rewrite. Review any selected
+   reference before starting. If you already know the task, choose **Create task** directly.
+4. **Start task** sends the approved text with the configured instruction and enables the
+   session's normal tools. Use **Review** on a completed turn to inspect the captured diff.
+   Decide whether to continue, change direction or stop.
+
+Settings → Prompts controls each stage. Build, Maintain and Start task default to fresh
+model context. The transcript remains visible. Keep prior context changes what the next
+run receives. Refinement always uses a separate request. Unsaved prompt edits survive
+navigation in the same window until discarded, saved or the window closes.
+
+For regression coverage use the core suggestion-agent, workspace-files and review-turns specs.
+The live suggestion-agent spec uses a disposable note project. It checks the file before approval,
+exercises the corrected behavior on disk and opens the resulting diff. Run it with a configured
+provider and the live lane's explicit opt-in. Keep provider-specific details out of workflow logic.
+
 ## Setup
 
 Install workspace dependencies once:
