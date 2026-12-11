@@ -81,6 +81,10 @@ export function latestSuggestionTurn(
   }
 }
 
+export function printedToolCall(text: string): boolean {
+  return /^\s*(?:<tool_call\b|<function=)/i.test(text);
+}
+
 function isCompleteReply(reply: SessionTranscriptMessage | undefined): boolean {
-  return Boolean(reply && !reply.incomplete && !/<\/?tool_call\b|<function=/i.test(reply.text));
+  return Boolean(reply && !reply.incomplete && !printedToolCall(reply.text));
 }

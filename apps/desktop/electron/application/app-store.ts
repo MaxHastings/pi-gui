@@ -27,6 +27,7 @@ import {
 } from "../platform/files/code-suggestion-context";
 import {
   latestSuggestionTurn,
+  printedToolCall,
   SUGGESTION_MESSAGE_TAGS,
   type SuggestionAction,
 } from "../../contracts/suggestion-turn";
@@ -1018,6 +1019,7 @@ export class DesktopAppStore {
   private async resolveSuggestionReference(
     target: SessionRef,
     { location, passage }: ProjectTaskSource,
+    purpose: "task" | "discovery",
   ): Promise<TaskReference | undefined> {
     if (location) {
       const workspace = this.workspaceRefFromState(target.workspaceId);
@@ -1044,9 +1046,17 @@ export class DesktopAppStore {
           (item.id === passage.messageId || item.sourceMessageId === passage.messageId),
       );
       const selected =
-        message?.kind === "message" && buildMessageSuggestionContext(message.text, passage, "");
+        message?.kind === "message" &&
+        buildMessageSuggestionContext(
+          message.text,
+          passage,
+          "",
+          purpose === "task" ? MAX_TASK_DRAFT_LENGTH : undefined,
+        );
       if (!selected)
         throw new Error("This message passage is no longer available. Select it again.");
+      if (purpose === "task" && selected.truncated)
+        throw new Error("This message is too long. Choose a shorter passage to create a task.");
       return { kind: "message", passage: selected.passage };
     }
   }
@@ -1065,7 +1075,7 @@ export class DesktopAppStore {
 
     const selected =
       target && input.source
-        ? await this.resolveSuggestionReference(target, input.source)
+        ? await this.resolveSuggestionReference(target, input.source, "task")
         : undefined;
     const reference = selected ? describeTaskReference(selected) : undefined;
     if (input.text === undefined) return { reference };
@@ -1112,7 +1122,7 @@ export class DesktopAppStore {
       const settings = this.state.suggestionPrompts;
       const freshContext = request.action !== "another" && !settings.keepPriorContext;
       if (request.action === "create-task") {
-        const reference = await this.resolveSuggestionReference(target, request.source);
+        const reference = await this.resolveSuggestionReference(target, request.source, "task");
         await this.conversationOwner.sendMessageToSession(
           target,
           approvedTask(settings.start, request.text),
@@ -1136,7 +1146,11 @@ export class DesktopAppStore {
           target.workspaceId,
           target.workspaceId,
         );
-        const reference = await this.resolveSuggestionReference(target, request.source);
+        const reference = await this.resolveSuggestionReference(
+          target,
+          request.source,
+          "discovery",
+        );
         prompt = assembleSuggestionMessage(
           settings[intent],
           direction,
@@ -1159,6 +1173,11 @@ export class DesktopAppStore {
         }
         if (turn.retry) {
           prompt = turn.prompt.text;
+          const guidance =
+            "Use the available read-only tools through the tool interface. Return your recommendation in plain language. Do not print tool requests.";
+          if (turn.reply && printedToolCall(turn.reply.text) && !prompt.endsWith(guidance)) {
+            prompt += "\n\n" + guidance;
+          }
           messageTag = turn.tag;
         } else {
           prompt = settings.another;

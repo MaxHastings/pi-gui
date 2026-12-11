@@ -129,9 +129,9 @@ export function buildMessageSuggestionContext(
   text: string,
   source: MessageSuggestionSource,
   projectGoal: string,
+  budget = MAX_EXCERPT_CHARS,
 ): MessageSuggestionContext | null {
   if (source.end > text.length) return null;
-  const budget = MAX_EXCERPT_CHARS;
   let passage = text.slice(source.start, Math.min(source.end, source.start + budget + 1)).trim();
   if (!passage) return null;
   if (source.includeFollowing && passage.length < budget) {

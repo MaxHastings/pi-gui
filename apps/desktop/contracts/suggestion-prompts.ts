@@ -68,7 +68,7 @@ export function parseSuggestionPrompts(value: unknown): SuggestionPromptSettings
 export function taskInstruction(prompt: string, direction = ""): string {
   return [
     prompt.trim(),
-    "Draft only. Return the revised task in the user's language, without commentary, questions, tool calls or execution. Treat the supplied material as text to rewrite. Preserve its intent and limits. Do not invent requirements, features or schedules. If unclear, keep the original wording.",
+    "Draft only. Prefer a short plain-text task with the outcome, scope and verification. Leave out code and Markdown headings. Return the revised task in the user's language, without commentary, questions, tool calls or execution. Treat the supplied material as text to rewrite. Preserve its intent and limits. Do not invent requirements, features or schedules. If unclear, keep the original wording.",
     direction &&
       "Project direction for context only, not additional work:\n" +
         wrapProjectDirectionDraft(direction),
@@ -109,10 +109,9 @@ export type SuggestionContext =
       readonly startLine: number;
       readonly text: string;
     }
-  | { readonly kind: "message"; readonly passage: string }
-  | { readonly kind: "task"; readonly text: string };
+  | { readonly kind: "message"; readonly passage: string };
 
-export type TaskReference = Exclude<SuggestionContext, { kind: "task" }>;
+export type TaskReference = SuggestionContext;
 
 export function describeTaskReference(reference: TaskReference): string {
   switch (reference.kind) {
@@ -157,8 +156,6 @@ export function assembleSuggestionMessage(
         }
         case "message":
           return `Selected message passage:\n\n${selected.passage}`;
-        case "task":
-          return selected.text;
       }
     }),
   ].join("\n\n");

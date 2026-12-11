@@ -293,6 +293,14 @@ test("Files workbench puts the explorer to the right of an open file pane", asyn
     await choose("Create task");
     await expect(taskDialog.locator("pre")).toContainText(`${relativePath}:1`);
     await expect(taskDialog.locator("pre")).toContainText("export const ready = true;");
+    const taskText = taskDialog.getByRole("textbox", { name: "Task" });
+    await taskText.fill("Document this export.");
+    await writeFile(filePath, "export const changed = true;\n");
+    await taskDialog.getByRole("button", { name: "Start task" }).click();
+    await expect(taskDialog.getByRole("alert")).toContainText("selected code changed");
+    await expect(taskText).toHaveValue("Document this export.");
+    expect(provider.requests).toHaveLength(beforeTaskDrafts);
+    await writeFile(filePath, content);
     await taskDialog.getByRole("button", { name: "Cancel" }).click();
     await tree.locator(`[data-file-path="${relativePath}"]`).click({ button: "right" });
     await window

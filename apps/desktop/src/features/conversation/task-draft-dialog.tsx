@@ -155,7 +155,9 @@ export function TaskDraftDialog({
         )}
         {reference && (
           <details className="task-draft-dialog__reference" open>
-            <summary>Reference</summary>
+            <summary>
+              {target.source?.passage ? "Selected text included with task" : "Reference"}
+            </summary>
             <pre>{reference}</pre>
           </details>
         )}

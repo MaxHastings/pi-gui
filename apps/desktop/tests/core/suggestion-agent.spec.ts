@@ -442,6 +442,12 @@ test("Build and Maintain use visible, read-only conversation turns and send inli
     await expect(editor()).toHaveValue(buildPrompt);
     const changedBuild = "This edited Build prompt is for future suggestions.";
     await editor().fill(changedBuild);
+    await closeSettings(page);
+    await openPrompts(page);
+    await expect(editor()).toHaveValue(changedBuild);
+    await page.getByRole("button", { name: "Discard edits" }).click();
+    await expect(editor()).toHaveValue(buildPrompt);
+    await editor().fill(changedBuild);
     expect(await readFile(promptsPath, "utf8")).toBe(savedBeforeEdits);
     await save().click();
     await expect(save()).toBeDisabled();
@@ -736,6 +742,64 @@ test("review survives malformed cleanup, ignores late rewrites and reopens after
     expect(server.requests).toHaveLength(5);
   } finally {
     held.open();
+    await app.close();
+    await server.close();
+  }
+});
+
+test("the whole reply action keeps the instruction and later details together", async () => {
+  const longReply =
+    "## Restore editing state\n\n" +
+    "Remember the last file. ".repeat(105) +
+    "\n\nVerify after restart.";
+  const { server, launch } = await setup((request) => ({
+    text: requestText(request) === longReply ? cleaned : longReply,
+  }));
+  const app = await launch();
+  try {
+    const page = await app.firstWindow();
+    await createNamedThread(page, "Entire reply");
+    await page.getByTestId("composer").fill("Find an improvement.");
+    await page.getByTestId("send").click();
+    await page.getByRole("button", { name: "Create task from entire reply" }).click();
+    const dialog = page.getByRole("dialog", { name: "Create task" });
+    await expect(dialog.getByRole("textbox")).toHaveValue(cleaned);
+    await expect(dialog.locator("pre")).toHaveText(longReply);
+    expect(requestText(server.requests.at(-1)!)).toBe(longReply);
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    expect(server.requests).toHaveLength(2);
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});
+
+test("printed discovery calls show an explanation and a bounded read-only retry", async () => {
+  let turn = 0;
+  const { server, launch } = await setup(() => ({
+    text: ++turn < 3 ? "<tool_call>\n<function=read>\n</tool_call>" : response,
+  }));
+  const app = await launch();
+  try {
+    const page = await app.firstWindow();
+    await openNewThreadSurface(page);
+    await page.getByLabel("Project direction", { exact: true }).fill(direction);
+    await page.getByRole("button", { name: "Maintain", exact: true }).click();
+    const retry = page.getByRole("button", { name: "Retry", exact: true });
+    await expect(page.getByText(/printed a tool request/)).toBeVisible();
+    await expect(page.getByRole("button", { name: "Create task from entire reply" })).toHaveCount(
+      0,
+    );
+    await retry.click();
+    await expect(page.getByText(/printed a tool request/)).toHaveCount(2);
+    await retry.click();
+    await expect(page.getByRole("button", { name: "Try this" })).toBeVisible();
+    const [original, second, third] = server.requests;
+    expect(requestText(second!)).toContain(requestText(original!));
+    expect(requestText(second!)).toContain("Do not print tool requests.");
+    expect(requestText(third!)).toBe(requestText(second!));
+    expect(third!.toolNames).not.toContain("write");
+  } finally {
     await app.close();
     await server.close();
   }

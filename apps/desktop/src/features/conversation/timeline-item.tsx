@@ -1,4 +1,5 @@
-import { useMemo, useRef } from "react";
+import { MessageSuggestionActionContext } from "./message-suggestion-action";
+import { useContext, useMemo, useRef } from "react";
 import type {
   SessionTranscriptCustomMessage,
   SessionTranscriptMessage,
@@ -11,6 +12,7 @@ import type {
   TimelineTurnMarker,
   TimelineWorkingIndicator,
 } from "../../../contracts/timeline-types";
+import { printedToolCall } from "../../../contracts/suggestion-turn";
 import type { ScheduledTaskOrigin } from "../../../contracts/scheduled-tasks";
 import { parseCrossProjectMessage } from "../../../contracts/thread-message";
 import { extensionToolRowLabel } from "../../../contracts/tool-labels";
@@ -248,6 +250,17 @@ function TimelineMessage({
 
   // The row stays while a run streams (Fork is disabled then), so the transcript never
   // shifts by the row's height when a run starts or ends.
+  if (printedToolCall(item.text)) {
+    return (
+      <article className="timeline-item timeline-item--assistant" ref={articleRef}>
+        <details className="message__content">
+          <summary>The model printed a tool request instead of running it. Show details</summary>
+          <pre>{item.text}</pre>
+        </details>
+        {markers}
+      </article>
+    );
+  }
   const forkable = sourceMessageIndex !== undefined;
   return (
     <article className="timeline-item timeline-item--assistant" ref={articleRef}>
@@ -279,10 +292,39 @@ function TimelineMessage({
             </button>
           ) : null}
           {item.text.trim() ? <MessageCopyButton text={item.text} /> : null}
+          {item.text.trim() && !item.incomplete && <ReplyTaskButton message={item} />}
         </div>
       ) : null}
       {markers}
     </article>
+  );
+}
+
+function ReplyTaskButton({ message }: { readonly message: SessionTranscriptMessage }) {
+  const open = useContext(MessageSuggestionActionContext);
+  if (!open) return null;
+  return (
+    <button
+      type="button"
+      className="timeline-item__action"
+      aria-label="Create task from entire reply"
+      title="Create task from entire reply"
+      onClick={() =>
+        open({
+          kind: "project",
+          intent: "create-task",
+          passage: {
+            kind: "message",
+            messageId: message.sourceMessageId ?? message.id,
+            start: 0,
+            end: message.text.length,
+          },
+        })
+      }
+    >
+      <SparkIcon />
+      <span className="timeline-item__action-label">Create task</span>
+    </button>
   );
 }
 
