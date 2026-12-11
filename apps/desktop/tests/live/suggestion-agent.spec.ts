@@ -93,16 +93,23 @@ test("shows real Build and Maintain conversation turns and inline actions", asyn
       await writeFile(testInfo.outputPath("latency-ms.json"), JSON.stringify(metrics, null, 2));
       const another = choices.getByRole("button", { name: "Give me another" });
       const retry = choices.getByRole("button", { name: "Retry", exact: true });
-      await expect(another.or(retry)).toBeEnabled({ timeout: 30_000 });
+      // The prompt can paint before the run starts. Wait for the run or its result,
+      // then check the available actions as soon as the provider finishes.
+      const waitForResult = async () => {
+        await expect(stop.or(another).or(retry).first()).toBeVisible();
+        await stop.waitFor({ state: "detached" });
+        await expect(another.or(retry)).toBeEnabled();
+      };
+      await waitForResult();
       if (await retry.isVisible()) {
         metrics[name + "Retries"] = 1;
         await page.screenshot({ path: testInfo.outputPath(name + "-retry.png") });
         expect(await readFile(file, "utf8")).toBe(before);
         await retry.click();
         await expect(users.last()).toContainText(prompt);
-        await expect(another).toBeEnabled({ timeout: 30_000 });
+        await waitForResult();
+        await expect(another).toBeEnabled();
       }
-      await expect(stop).toHaveCount(0);
       metrics[`${name}Reply`] = Math.round(performance.now() - startedAt);
       await writeFile(testInfo.outputPath("latency-ms.json"), JSON.stringify(metrics, null, 2));
     };
@@ -170,6 +177,7 @@ test("shows real Build and Maintain conversation turns and inline actions", asyn
     await page.screenshot({ path: testInfo.outputPath("live-task-confirmation.png") });
     await waitForTimelineLayout(page);
     const startingAt = performance.now();
+    const approved = await review.getByRole("textbox").inputValue();
     await startTask.click();
     await expect(users.last()).toContainText(DEFAULT_SUGGESTION_PROMPTS.start);
     metrics.startPrompt = Math.round(performance.now() - startingAt);
@@ -189,7 +197,18 @@ test("shows real Build and Maintain conversation turns and inline actions", asyn
     );
     metrics.startCompleted = Math.round(performance.now() - startingAt);
     await writeFile(testInfo.outputPath("latency-ms.json"), JSON.stringify(metrics, null, 2));
+    const changeCard = page.getByTestId("turn-changes").last();
+    await expect(changeCard.locator("summary")).toContainText(approved.trim());
+    await expect(page.locator(".chat-header__title")).not.toHaveText("Maintain");
     await page.screenshot({ path: testInfo.outputPath("live-approved-work.png") });
+    await waitForTimelineLayout(page);
+    await changeCard.getByRole("button", { name: "Request fix" }).click();
+    const fix = page.getByRole("dialog", { name: "Request a fix" });
+    await expect(fix.locator("pre")).toContainText("app.ts");
+    await expect(fix.locator("pre")).toContainText(approved.trim());
+    await expect(fix.getByRole("button", { name: "Start task" })).toBeDisabled();
+    await fix.getByRole("button", { name: "Cancel" }).click();
+    await waitForTimelineLayout(page);
     await page
       .getByTestId("turn-changes")
       .last()
