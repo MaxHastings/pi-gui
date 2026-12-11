@@ -231,6 +231,13 @@ export interface QueuedMessageStartedEvent extends SessionEventBase {
   readonly message: SessionQueuedMessage;
 }
 
+export interface ToolInputUpdatedEvent extends SessionEventBase {
+  readonly type: "toolInputUpdated";
+  readonly toolName: string;
+  readonly callId: string;
+  readonly input: unknown;
+}
+
 export interface ToolStartedEvent extends SessionEventBase {
   readonly type: "toolStarted";
   readonly toolName: string;
@@ -383,6 +390,7 @@ export type SessionDriverEvent =
   | AssistantMessagePersistedEvent
   | TranscriptItemAppendedEvent
   | QueuedMessageStartedEvent
+  | ToolInputUpdatedEvent
   | ToolStartedEvent
   | ToolUpdatedEvent
   | ToolFinishedEvent

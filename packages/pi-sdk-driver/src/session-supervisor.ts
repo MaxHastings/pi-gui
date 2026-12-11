@@ -2988,8 +2988,28 @@ export class SessionSupervisor {
           );
         }
         return [sessionUpdatedEvent(record)];
-      case "message_update":
+      case "message_update": {
         this.updatePreviewFromMessage(record, event.message);
+        const update = event.assistantMessageEvent;
+        if (update.type === "toolcall_delta" || update.type === "toolcall_end") {
+          const call = update.partial.content[update.contentIndex];
+          if (call?.type === "toolCall" && call.name === "write") {
+            const { path, content } = call.arguments;
+            if (typeof path === "string" && typeof content === "string") {
+              return toDriverEvents(
+                {
+                  type: "toolInputUpdated" as const,
+                  sessionRef: record.ref,
+                  timestamp,
+                  callId: call.id,
+                  toolName: call.name,
+                  input: { path, content },
+                },
+                record,
+              );
+            }
+          }
+        }
         if (
           event.message.role === "assistant" &&
           event.assistantMessageEvent.type === "text_delta"
@@ -3005,6 +3025,7 @@ export class SessionSupervisor {
           );
         }
         return [sessionUpdatedEvent(record)];
+      }
       case "tool_execution_start":
         record.status = "running";
         return toDriverEvents(

@@ -33,7 +33,14 @@ export interface TimelineToolCall {
   readonly metadata?: string;
   readonly createdAt: string;
   readonly input?: unknown;
+  readonly inputStreaming?: true;
   readonly output?: unknown;
+}
+
+export function writeToolContent(item: TimelineToolCall): string | undefined {
+  if (item.toolName !== "write" || !item.input || typeof item.input !== "object") return;
+  const { content } = item.input as { readonly content?: unknown };
+  return typeof content === "string" ? content : undefined;
 }
 
 export interface TimelineSummary {

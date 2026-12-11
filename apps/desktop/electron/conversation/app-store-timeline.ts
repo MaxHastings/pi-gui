@@ -175,7 +175,14 @@ export function applyTimelineEvent(
   }
 
   const previous = transcriptCache.get(key);
-  const transcript = [...(previous ?? [])];
+  const settled =
+    event.type === "runCompleted" ||
+    event.type === "runFailed" ||
+    event.type === "sessionClosed" ||
+    (event.type === "sessionUpdated" && event.snapshot.status !== "running");
+  const transcript = settled
+    ? (previous ?? []).filter((item) => item.kind !== "tool" || !item.inputStreaming)
+    : [...(previous ?? [])];
 
   switch (event.type) {
     case "assistantMessageEnded": {
@@ -210,7 +217,7 @@ export function applyTimelineEvent(
       if (event.snapshot.status !== "running") {
         // Stop can settle with only an idle snapshot.
         state.runMetricsBySession.delete(key);
-        return;
+        break;
       }
       if (event.snapshot.runningRunId && currentMetrics?.runId !== event.snapshot.runningRunId) {
         state.runMetricsBySession.set(key, {
@@ -229,6 +236,27 @@ export function applyTimelineEvent(
       clearActiveAssistantMessage(state.activeAssistantMessageBySession, event.sessionRef);
       appendQueuedUserMessage(transcriptCache, event.sessionRef, event.message);
       return;
+    case "toolInputUpdated": {
+      const index = transcript.findIndex(
+        (item) => item.kind === "tool" && item.callId === event.callId,
+      );
+      const existing = transcript[index];
+      if (existing?.kind === "tool" && !existing.inputStreaming) return;
+      const preview: Extract<TranscriptMessage, { kind: "tool" }> = {
+        kind: "tool",
+        id: event.callId,
+        callId: event.callId,
+        toolName: event.toolName,
+        status: "running",
+        label: toolLabel(event.toolName, event.input),
+        input: event.input,
+        inputStreaming: true,
+        createdAt: existing?.createdAt ?? event.timestamp,
+      };
+      if (index >= 0) transcript[index] = preview;
+      else transcript.push(preview);
+      break;
+    }
     case "toolStarted": {
       clearActiveAssistantMessage(state.activeAssistantMessageBySession, event.sessionRef);
       const metrics = currentMetrics ?? {

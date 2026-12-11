@@ -28,7 +28,13 @@ import { MessageMarkdown } from "./message-markdown";
 import { stringifyToolValue, toolOutputImages } from "./tool-output-images";
 import { TurnChangesCard, type OpenTurnChange } from "./turn-changes-card";
 import type { WorkspaceFileLine } from "./workspace-file-line";
-import { InlineDiff, extractDiffFromOutput, inlineDiffStats } from "../../ui/diff-inline";
+import { writeToolContent } from "../../../contracts/timeline-types";
+import {
+  InlineDiff,
+  InlineWrite,
+  extractDiffFromOutput,
+  inlineDiffStats,
+} from "../../ui/diff-inline";
 import {
   CheckIcon,
   ChevronRightIcon,
@@ -336,18 +342,20 @@ function TimelineToolCallItem({
         : undefined,
     [item.output, item.status, item.toolName, writeTool],
   );
+  const writeContent = item.status === "error" ? undefined : writeToolContent(item);
+  const showFile = diffText !== undefined || writeContent !== undefined;
   const diffStats = useMemo(() => (diffText ? inlineDiffStats(diffText) : undefined), [diffText]);
   const compactLabel =
     extensionLabel === undefined || diffText
       ? buildCompactLabel(item, writeTool || Boolean(diffText))
       : extensionToolRowLabel(extensionLabel, item.input);
   const filePath = writeTool || diffText ? extractFilename(item.input) || undefined : undefined;
-  const diffLanguage = diffText && filePath ? extensionToLanguage(filePath) : undefined;
+  const diffLanguage = showFile && filePath ? extensionToLanguage(filePath) : undefined;
   const inlineDetail = item.status === "error" ? item.detail : undefined;
   const images = toolOutputImages(item.output);
 
   const handleCopy = () => {
-    const text = diffText ?? formatToolContent(item.input, item.output);
+    const text = diffText ?? writeContent ?? formatToolContent(item.input, item.output);
     void navigator.clipboard.writeText(text).catch((error: unknown) => {
       console.error("[renderer] navigator.clipboard.writeText failed", error);
     });
@@ -389,7 +397,7 @@ function TimelineToolCallItem({
             <SparkIcon />
           )}
         </span>
-        {diffText ? (
+        {showFile ? (
           <div className="timeline-tool__header timeline-tool__header--edit">{summary}</div>
         ) : (
           <button
@@ -409,13 +417,13 @@ function TimelineToolCallItem({
             {summary}
           </button>
         )}
-        {diffText && (
+        {showFile && item.status === "success" && (
           <button
             className="icon-button timeline-tool__copy"
             type="button"
             onClick={handleCopy}
-            aria-label="Copy diff"
-            title="Copy diff"
+            aria-label={diffText ? "Copy diff" : "Copy file contents"}
+            title={diffText ? "Copy diff" : "Copy file contents"}
           >
             <CopyIcon />
           </button>
@@ -448,15 +456,21 @@ function TimelineToolCallItem({
           ))}
         </div>
       ) : null}
-      {diffText ? (
+      {showFile ? (
         <div
           className="timeline-tool__body timeline-tool__body--diff"
-          data-testid="timeline-tool-diff"
+          data-testid={diffText ? "timeline-tool-diff" : "timeline-tool-write"}
           role="region"
-          aria-label={filePath ? `Changes to ${filePath}` : "File changes"}
+          aria-label={
+            diffText ? (filePath ? `Changes to ${filePath}` : "File changes") : "File contents"
+          }
           tabIndex={0}
         >
-          <InlineDiff diff={diffText} language={diffLanguage} showChangeMarkers />
+          {diffText ? (
+            <InlineDiff diff={diffText} language={diffLanguage} showChangeMarkers />
+          ) : (
+            <InlineWrite content={writeContent ?? ""} language={diffLanguage} />
+          )}
         </div>
       ) : expanded && hasContent ? (
         <div className="timeline-tool__body">
@@ -498,6 +512,16 @@ function buildCompactLabel(item: TimelineToolCall, fileEdit: boolean): string {
   if (fileEdit) {
     const filename = extractFilename(item.input);
     if (filename) {
+      if (item.toolName === "write") {
+        const action = item.inputStreaming
+          ? "Preparing to write"
+          : item.status === "running"
+            ? "Writing"
+            : item.status === "success"
+              ? "Wrote"
+              : "Couldn’t write";
+        return `${action} ${shortenPath(filename)}`;
+      }
       return `Edited ${shortenPath(filename)}`;
     }
   }

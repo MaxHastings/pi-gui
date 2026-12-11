@@ -1,4 +1,5 @@
 import type { SessionSnapshot } from "@pi-gui/session-driver";
+import { writeToolContent } from "../../../contracts/timeline-types";
 import type { ProjectSuggestionSource } from "../../../contracts/code-suggestion";
 import { latestSuggestionTurn, type SuggestionAction } from "../../../contracts/suggestion-turn";
 import { MessageSuggestionActionContext } from "./message-suggestion-action";
@@ -446,12 +447,13 @@ function isSameDisplayItem(a: DisplayTimelineItem, b: DisplayTimelineItem): bool
   }
   if (a.kind === "tool" && b.kind === "tool") {
     // input/output are rebuilt objects on every transcript update, so identity
-    // comparison would re-render every tool row per streaming tick. All visible
-    // transitions (result arrival, failure) flip status and/or the derived
-    // label/detail/metadata strings, so compare those instead.
+    // comparison would re-render every tool row per streaming tick. Check the
+    // decoded write content as well as the fields used by tool headers.
     return (
       a.status === b.status &&
       a.toolName === b.toolName &&
+      a.inputStreaming === b.inputStreaming &&
+      writeToolContent(a) === writeToolContent(b) &&
       a.label === b.label &&
       a.detail === b.detail &&
       a.metadata === b.metadata

@@ -21,6 +21,39 @@ export function InlineDiff({
   readonly unmodifiedGaps?: boolean;
 }) {
   const lines = useMemo(() => parseDiff(diff, unmodifiedGaps), [diff, unmodifiedGaps]);
+  return <DiffLines lines={lines} language={language} showChangeMarkers={showChangeMarkers} />;
+}
+
+export function InlineWrite({
+  content,
+  language,
+}: {
+  readonly content: string;
+  readonly language?: string;
+}) {
+  const lines = useMemo(
+    () =>
+      content
+        .replace(/\r\n/g, "\n")
+        .replace(/\n$/, "")
+        .split("\n")
+        .map((line, index): DiffLine => ({ type: "added", content: line, lineNumber: index + 1 })),
+    [content],
+  );
+
+  if (!content) return <div className="diff-inline">Empty file</div>;
+  return <DiffLines lines={lines} language={language} showChangeMarkers />;
+}
+
+function DiffLines({
+  lines,
+  language,
+  showChangeMarkers,
+}: {
+  readonly lines: readonly DiffLine[];
+  readonly language?: string;
+  readonly showChangeMarkers: boolean;
+}) {
   const highlightActive = language !== undefined && lines.length <= MAX_HIGHLIGHTED_LINES;
 
   if (lines.length === 0) {

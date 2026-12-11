@@ -44,6 +44,7 @@ export type {
   ToolFinishedEvent,
   ToolStartedEvent,
   ToolUpdatedEvent,
+  ToolInputUpdatedEvent,
   Unsubscribe,
   WorkspaceId,
   WorkspaceRef,

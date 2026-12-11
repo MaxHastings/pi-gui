@@ -18,7 +18,14 @@ export interface ScriptedChatRequest {
 /** One model reply: plain text, or a single tool call that pi runs before asking again. */
 export type ScriptedReply =
   | { readonly text: string; readonly finishAfter?: Promise<void> }
-  | { readonly tool: string; readonly args: Readonly<Record<string, unknown>> }
+  | {
+      readonly tool: string;
+      readonly args: Readonly<Record<string, unknown>>;
+      readonly argumentStream?: {
+        readonly firstChunkLength: number;
+        readonly continueAfter: Promise<void>;
+      };
+    }
   | { readonly error: string };
 
 export interface ScriptedOpenAiServer {
@@ -119,6 +126,8 @@ export async function startScriptedOpenAiServer(
             );
           if ("tool" in next) {
             calls += 1;
+            const args = JSON.stringify(next.args);
+            const split = next.argumentStream?.firstChunkLength ?? args.length;
             chunk(
               {
                 role: "assistant",
@@ -127,12 +136,20 @@ export async function startScriptedOpenAiServer(
                     index: 0,
                     id: `scripted-call-${calls}`,
                     type: "function",
-                    function: { name: next.tool, arguments: JSON.stringify(next.args) },
+                    function: { name: next.tool, arguments: args.slice(0, split) },
                   },
                 ],
               },
               null,
             );
+            if (next.argumentStream) {
+              await next.argumentStream.continueAfter;
+              if (response.destroyed) return;
+              chunk(
+                { tool_calls: [{ index: 0, function: { arguments: args.slice(split) } }] },
+                null,
+              );
+            }
             chunk({}, "tool_calls");
           } else {
             chunk({ role: "assistant", content: next.text }, null);

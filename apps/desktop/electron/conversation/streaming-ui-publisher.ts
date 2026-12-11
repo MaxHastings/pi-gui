@@ -20,7 +20,11 @@ export function shouldDeferStreamingUiPublish(
   event: SessionDriverEvent,
   trackedRunId: string | undefined,
 ): boolean {
-  if (event.type === "assistantDelta" || event.type === "toolUpdated") {
+  if (
+    event.type === "assistantDelta" ||
+    event.type === "toolUpdated" ||
+    event.type === "toolInputUpdated"
+  ) {
     return true;
   }
   if (event.type !== "sessionUpdated" || event.snapshot.status !== "running") {
