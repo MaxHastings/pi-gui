@@ -1061,6 +1061,7 @@ export class DesktopAppStore {
     const prefetchKey =
       fromProject &&
       request.intent === "next-step" &&
+      !request.location &&
       !request.focus &&
       previous.length === 0 &&
       !similarTo &&
@@ -1496,7 +1497,11 @@ export class DesktopAppStore {
                 ]
               : "anchor" in context
                 ? [`Starting point: ${context.anchor.path}:${context.anchor.line}`]
-                : []),
+                : "location" in context && context.location
+                  ? [
+                      `Starting point: ${JSON.stringify(context.location.path)}${context.location.kind === "code" ? ` at lines ${context.location.line}–${context.location.endLine}` : ""}`,
+                    ]
+                  : []),
             ...formatSuggestionStep(choices, step),
             ...(projectMode && !investigation && !cleanup ? [BUILD_MODULE_SCOPE] : []),
             "Inspect the current code before editing and keep the change within this scope. If this requires a larger prerequisite, report it and propose a smaller verifiable step before expanding the work. Report what you verified.",
@@ -1544,16 +1549,26 @@ export class DesktopAppStore {
     request: SuggestionSource,
     options?: { readonly forBuild?: true; readonly focus?: string },
   ) {
-    const workspaceId = "workspaceId" in request ? request.workspaceId : target.workspaceId;
+    const location = isProjectSuggestionSource(request) ? request.location : undefined;
+    const workspaceId =
+      location?.workspaceId ??
+      ("workspaceId" in request ? request.workspaceId : target.workspaceId);
     const workspace = this.workspaceRefFromState(workspaceId);
     const sourceRoot = resolveRepoWorkspaceId(this.state.workspaces, workspaceId);
     const targetRoot = resolveRepoWorkspaceId(this.state.workspaces, target.workspaceId);
     const session = this.findSessionRecord(target);
-    if (!workspace || !sourceRoot || sourceRoot !== targetRoot || !session || session.archivedAt) {
+    if (
+      !workspace ||
+      !sourceRoot ||
+      sourceRoot !== targetRoot ||
+      (location && workspaceId !== target.workspaceId) ||
+      !session ||
+      session.archivedAt
+    ) {
       return {
         state: "unavailable" as const,
         message:
-          "workspaceId" in request
+          location || "workspaceId" in request
             ? "Open a file in the current thread’s project."
             : "Open an active thread to get suggestions.",
       };
@@ -1597,6 +1612,27 @@ export class DesktopAppStore {
             [request.focus, options?.focus].filter(Boolean).join(" "),
           );
       if (!options?.forBuild) {
+        const selectedCode =
+          location?.kind === "code"
+            ? await buildCodeSuggestionContext(workspace.path, location, projectGoal).catch(
+                () => null,
+              )
+            : undefined;
+        if (
+          location &&
+          (selectedCode === null ||
+            (location.kind === "directory"
+              ? !context.directoryFiles?.length
+              : !context.files.some(({ path }) => path === location.path)))
+        ) {
+          return {
+            state: "unavailable" as const,
+            message:
+              location.kind === "directory"
+                ? "This folder has no indexed files. Refresh the explorer and try again."
+                : "The file changed or couldn’t be read. Reopen it and try again.",
+          };
+        }
         const workRevision = createHash("sha256")
           .update(
             JSON.stringify([
@@ -1628,6 +1664,7 @@ export class DesktopAppStore {
           model: { provider, modelId },
           context: {
             ...context,
+            ...(selectedCode ? { selectedCode } : {}),
             playtestResults,
             workRevision,
             ...(saved.length ? { savedSteps: saved } : {}),

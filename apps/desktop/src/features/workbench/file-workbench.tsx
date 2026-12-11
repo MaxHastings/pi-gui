@@ -12,7 +12,7 @@ import type {
   WorkspaceRecord,
   WorktreeRecord,
 } from "../../../contracts/desktop-state";
-import type { CodeSuggestionRequest } from "../../../contracts/code-suggestion";
+import type { SuggestionSource } from "../../../contracts/code-suggestion";
 import type { PiDesktopApi } from "../../../contracts/ipc";
 import { FileEditorPane } from "./file-editor-pane";
 import { FileExplorer, type FileExplorerHandle } from "./file-explorer";
@@ -30,7 +30,7 @@ interface FileWorkbenchProps {
   readonly worktree: WorktreeRecord | undefined;
   readonly sessionStatus: SessionRecord["status"];
   readonly tabs: FileWorkbenchTabs;
-  readonly onSuggest: (source: CodeSuggestionRequest) => void;
+  readonly onSuggest: (source: SuggestionSource) => void;
   readonly onTabsChange: Dispatch<SetStateAction<FileWorkbenchTabs>>;
 }
 
@@ -114,11 +114,14 @@ export function FileWorkbench({
         tabs={tabs}
         worktree={worktree}
         workspace={workspace}
-        onSuggest={(source) => {
+        onSuggest={(source, intent) => {
           onTabsChange((current) =>
             openFileAtLine(current, source.path, source.line, source.endLine),
           );
-          onSuggest({ ...source, workspaceId: workspace.id });
+          const file = { ...source, workspaceId: workspace.id };
+          onSuggest(
+            intent ? { kind: "project", intent, location: { ...file, kind: "code" } } : file,
+          );
         }}
         onActivate={(path) => onTabsChange((current) => activateFile(current, path))}
         onClose={(path) => onTabsChange((current) => closeFile(current, path))}
@@ -133,6 +136,13 @@ export function FileWorkbench({
         files={files}
         loading={loading}
         selectedPath={tabs.active}
+        onMaintain={(path, kind) =>
+          onSuggest({
+            kind: "project",
+            intent: "maintain",
+            location: { kind, path, workspaceId: workspace.id },
+          })
+        }
         onRefresh={() => refresh({ force: true })}
         onSelect={(path) => onTabsChange((current) => openFile(current, path))}
       />

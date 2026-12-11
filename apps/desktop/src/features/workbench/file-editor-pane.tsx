@@ -1,4 +1,7 @@
-import type { CodeSuggestionRequest } from "../../../contracts/code-suggestion";
+import type {
+  CodeSuggestionRequest,
+  FileSuggestionIntent,
+} from "../../../contracts/code-suggestion";
 import {
   useCallback,
   useEffect,
@@ -41,7 +44,10 @@ interface FileEditorPaneProps {
   readonly onActivate: (path: string) => void;
   readonly onClose: (path: string) => void;
   readonly onRevealDirectory: (path: string) => void;
-  readonly onSuggest: (source: Omit<CodeSuggestionRequest, "workspaceId">) => void;
+  readonly onSuggest: (
+    source: Omit<CodeSuggestionRequest, "workspaceId">,
+    intent?: FileSuggestionIntent,
+  ) => void;
   readonly onOpenReference: (reference: RustReference) => void;
 }
 
@@ -368,7 +374,10 @@ function renderEditorBody({
   readonly showSource: boolean;
   readonly findReferences: FindRustReferences;
   readonly requestSuggestion: Ref<() => void>;
-  readonly onSuggest: (source: Omit<CodeSuggestionRequest, "workspaceId">) => void;
+  readonly onSuggest: (
+    source: Omit<CodeSuggestionRequest, "workspaceId">,
+    intent?: FileSuggestionIntent,
+  ) => void;
   readonly onOpenReference: (reference: RustReference) => void;
   readonly showFilePreviewMenu: (
     path: string,
@@ -446,7 +455,10 @@ function SourceView({
   readonly lineMark: FileLineMark | null;
   readonly findReferences: FindRustReferences;
   readonly requestSuggestion: Ref<() => void>;
-  readonly onSuggest: (source: Omit<CodeSuggestionRequest, "workspaceId">) => void;
+  readonly onSuggest: (
+    source: Omit<CodeSuggestionRequest, "workspaceId">,
+    intent?: FileSuggestionIntent,
+  ) => void;
   readonly onOpenReference: (reference: RustReference) => void;
   readonly showFilePreviewMenu: (
     path: string,
@@ -536,6 +548,12 @@ function SourceView({
         ref={hover.sourceRef}
         tabIndex={0}
         onPointerMove={hover.onPointerMove}
+        onPointerUp={(event) => {
+          if (event.button === 0) hover.onSelection();
+        }}
+        onKeyUp={(event) => {
+          if (event.shiftKey) hover.onSelection();
+        }}
         onPointerLeave={hover.leave}
         onPointerDown={(event) => {
           const line = sourceLineFromNode(event.target instanceof Node ? event.target : null);

@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type MouseEvent,
   type Ref,
 } from "react";
 import {
@@ -28,6 +29,7 @@ interface FileExplorerProps {
   readonly error: string | null;
   readonly selectedPath: string | null;
   readonly onSelect: (path: string) => void;
+  readonly onMaintain: (path: string, kind: FileTreeNode["kind"]) => void;
   readonly onRefresh: () => void;
 }
 
@@ -39,11 +41,30 @@ export function FileExplorer({
   selectedPath,
   onSelect,
   onRefresh,
+  onMaintain,
 }: FileExplorerProps) {
   const [filter, setFilter] = useState("");
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const [directoryToReveal, setDirectoryToReveal] = useState<string | null>(null);
   const treeRef = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const [menuTarget, setMenuTarget] = useState<{ path: string; kind: FileTreeNode["kind"] }>();
+
+  function openMenu(
+    path: string,
+    kind: FileTreeNode["kind"],
+    event: MouseEvent<HTMLButtonElement>,
+  ) {
+    const menu = menuRef.current;
+    if (!menu) return;
+    event.preventDefault();
+    const row = event.currentTarget.getBoundingClientRect();
+    menu.style.left = `${Math.max(4, Math.min(event.clientX || row.left, window.innerWidth - 152))}px`;
+    menu.style.top = `${Math.max(4, Math.min(event.clientY || row.bottom, window.innerHeight - 50))}px`;
+    setMenuTarget({ path, kind });
+    if (!menu.matches(":popover-open")) menu.showPopover();
+    menu.querySelector("button")?.focus();
+  }
   const filterActive = filter.trim().length > 0;
   const visibleFiles = useMemo(
     () => (files ? filterWorkspaceFiles(files, filter) : []),
@@ -136,6 +157,7 @@ export function FileExplorer({
               node={node}
               selectedPath={selectedPath}
               onSelect={onSelect}
+              onMenu={openMenu}
               onToggleDirectory={(path) => {
                 setExpanded((current) => {
                   const next = new Set(current);
@@ -151,6 +173,18 @@ export function FileExplorer({
           ))}
         </div>
       )}
+      <div className="file-explorer__context-menu" popover="auto" ref={menuRef}>
+        <button
+          type="button"
+          className="button button--secondary"
+          onClick={() => {
+            menuRef.current?.hidePopover();
+            if (menuTarget) onMaintain(menuTarget.path, menuTarget.kind);
+          }}
+        >
+          Maintain
+        </button>
+      </div>
     </section>
   );
 }
@@ -161,6 +195,7 @@ function FileTreeRow({
   expanded,
   selectedPath,
   onSelect,
+  onMenu,
   onToggleDirectory,
 }: {
   readonly node: FileTreeNode;
@@ -168,6 +203,11 @@ function FileTreeRow({
   readonly expanded: ReadonlySet<string>;
   readonly selectedPath: string | null;
   readonly onSelect: (path: string) => void;
+  readonly onMenu: (
+    path: string,
+    kind: FileTreeNode["kind"],
+    event: MouseEvent<HTMLButtonElement>,
+  ) => void;
   readonly onToggleDirectory: (path: string) => void;
 }) {
   if (node.kind === "directory") {
@@ -181,6 +221,7 @@ function FileTreeRow({
           style={{ "--depth": depthFromPath(node.path) } as CSSProperties}
           type="button"
           onClick={() => onToggleDirectory(node.path)}
+          onContextMenu={(event) => onMenu(node.path, "directory", event)}
         >
           <span className="file-workbench__tree-icon">
             {isExpanded ? <ChevronDownIcon /> : <ChevronRightIcon />}
@@ -199,6 +240,7 @@ function FileTreeRow({
                 node={child}
                 selectedPath={selectedPath}
                 onSelect={onSelect}
+                onMenu={onMenu}
                 onToggleDirectory={onToggleDirectory}
               />
             ))
@@ -213,6 +255,7 @@ function FileTreeRow({
       path={node.path}
       selected={selectedPath === node.path}
       onSelect={onSelect}
+      onMenu={onMenu}
     />
   );
 }
@@ -222,11 +265,17 @@ function FileTreeFileRow({
   path,
   selected,
   onSelect,
+  onMenu,
 }: {
   readonly name: string;
   readonly path: string;
   readonly selected: boolean;
   readonly onSelect: (path: string) => void;
+  readonly onMenu: (
+    path: string,
+    kind: FileTreeNode["kind"],
+    event: MouseEvent<HTMLButtonElement>,
+  ) => void;
 }) {
   const rowRef = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
@@ -242,6 +291,7 @@ function FileTreeFileRow({
       style={{ "--depth": depthFromPath(path) } as CSSProperties}
       type="button"
       onClick={() => onSelect(path)}
+      onContextMenu={(event) => onMenu(path, "file", event)}
     >
       <span className="file-workbench__tree-icon">
         <FileIcon />

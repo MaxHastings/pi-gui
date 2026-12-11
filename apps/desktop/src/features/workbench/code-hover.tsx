@@ -7,9 +7,13 @@ import {
   type RustReference,
   type RustReferenceResult,
 } from "../../../contracts/rust-references";
-import type { CodeSuggestionRequest } from "../../../contracts/code-suggestion";
+import type {
+  CodeSuggestionRequest,
+  FileSuggestionIntent,
+} from "../../../contracts/code-suggestion";
 import { HighlightedLine } from "../../ui/highlighted-line";
 import { extensionToLanguage } from "../../ui/syntax-highlight";
+import { readSelectedCode } from "./code-selection";
 import { fileNameFromPath } from "./file-workbench-state";
 
 export interface CodeHoverTarget {
@@ -45,6 +49,7 @@ export function useCodeHover(path: string, content: string, findReferences: Find
     () => (isRust ? rustCodeOnly(content) : content).split("\n"),
     [content, isRust],
   );
+  const lines = useMemo(() => content.split("\n"), [content]);
   const declarations = useMemo(
     () => (isRust ? rustStructLines(codeLines) : new Map<number, CodeHoverTarget>()),
     [codeLines, isRust],
@@ -134,14 +139,14 @@ export function useCodeHover(path: string, content: string, findReferences: Find
     }
     const line = Number(row.dataset.line);
     const declaration = declarations.get(line);
-    const usage =
-      isRust && pointer ? rustSymbolAtPointer(row, codeLines[line - 1] ?? "", pointer) : undefined;
+    const codeLine = codeLines[line - 1] ?? "";
+    const identifier = pointer && identifierAtPointer(row, codeLine, pointer);
     const symbol =
-      usage && usage !== declaration?.name
-        ? { name: usage, line, endLine: line, kind: "definitions" as const }
+      isRust && identifier && /^[A-Z]/.test(identifier) && identifier !== declaration?.name
+        ? { name: identifier, line, endLine: line, kind: "definitions" as const }
         : (declaration ??
-          (/[^\s{}()[\];,]/u.test(codeLines[line - 1] ?? "")
-            ? { name: "", line, endLine: line, kind: "code" as const }
+          (/[^\s{}()[\];,]/u.test(codeLine)
+            ? { name: identifier ?? "", line, endLine: line, kind: "code" as const }
             : undefined));
     if (!symbol) {
       leave();
@@ -172,6 +177,20 @@ export function useCodeHover(path: string, content: string, findReferences: Find
       enter(event.target, { x: event.clientX, y: event.clientY });
   }
 
+  function onSelection() {
+    const source = sourceRef.current;
+    const selected = source && readSelectedCode(source, lines);
+    const editor = source?.closest(".file-editor__body");
+    const row = selected && source?.querySelector<HTMLElement>(`[data-line="${selected.line}"]`);
+    if (!selected || !editor || !row) return;
+    cancelLeave();
+    const next = placeCodeCard(source, editor, row, selected);
+    if (next) {
+      setHover(next);
+      setResponse({ target: next });
+    }
+  }
+
   function onFocus(event: FocusEvent<HTMLPreElement>) {
     enter(event.target);
   }
@@ -186,6 +205,7 @@ export function useCodeHover(path: string, content: string, findReferences: Find
     leave,
     cancelLeave,
     onPointerMove,
+    onSelection,
     onFocus,
   };
 }
@@ -252,7 +272,10 @@ export function CodeHoverCard({
   readonly openReference: (reference: RustReference) => void;
   readonly path: string;
   readonly lines: readonly string[];
-  readonly onSuggest: (source: Omit<CodeSuggestionRequest, "workspaceId">) => void;
+  readonly onSuggest: (
+    source: Omit<CodeSuggestionRequest, "workspaceId">,
+    intent: FileSuggestionIntent,
+  ) => void;
 }) {
   const popup = hover.popup;
   if (!popup) return null;
@@ -306,16 +329,25 @@ export function CodeHoverCard({
         </code>
       </header>
       <div className="file-reference-card__actions">
-        <button
-          type="button"
-          className="file-reference-card__action"
-          onClick={() => {
-            hover.dismiss();
-            onSuggest(suggestionSource(path, lines, symbol));
-          }}
-        >
-          Suggest from this code
-        </button>
+        {(
+          [
+            ["next-step", "Build"],
+            ["maintain", "Maintain"],
+          ] as const
+        ).map(([intent, label]) => (
+          <button
+            key={intent}
+            type="button"
+            className="file-reference-card__action"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => {
+              hover.dismiss();
+              onSuggest(suggestionSource(path, lines, symbol), intent);
+            }}
+          >
+            {label}
+          </button>
+        ))}
       </div>
       {showReferences ? (
         <section className="file-reference-card__references">
@@ -367,12 +399,11 @@ function isOnPathToCard(
   return pointer.x >= left - 8 && pointer.x <= right + 8;
 }
 
-function rustSymbolAtPointer(
+function identifierAtPointer(
   row: HTMLElement,
   line: string,
   pointer: PointerPosition,
 ): string | undefined {
-  if (!/[A-Z]/.test(line)) return;
   const caret = document.caretRangeFromPoint(pointer.x, pointer.y);
   if (!caret || !row.contains(caret.startContainer)) return;
   const range = document.createRange();
@@ -380,7 +411,7 @@ function rustSymbolAtPointer(
   range.setEnd(caret.startContainer, caret.startOffset);
   const offset = range.toString().length;
   for (const token of line.matchAll(
-    /(?<![\p{ID_Continue}])[A-Z][A-Za-z0-9_]{0,127}(?![\p{ID_Continue}])/gu,
+    /(?<![\p{ID_Continue}])[$_\p{ID_Start}][$\p{ID_Continue}]{0,127}(?![\p{ID_Continue}])/gu,
   )) {
     if (offset >= token.index && offset <= token.index + token[0].length) return token[0];
   }

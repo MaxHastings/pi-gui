@@ -160,8 +160,13 @@ export function useSuggestionsPane(
       next: ProjectSuggestionSource,
       snapshot: DirectionSnapshot,
     ) => {
-      directionCache.current.set(JSON.stringify([previous.intent, previous.focus]), snapshot);
-      const direction = directionCache.current.get(JSON.stringify([next.intent, next.focus]));
+      directionCache.current.set(
+        JSON.stringify([previous.intent, previous.focus, previous.location]),
+        snapshot,
+      );
+      const direction = directionCache.current.get(
+        JSON.stringify([next.intent, next.focus, next.location]),
+      );
       setEntry({
         kind: "suggestion",
         runId: direction?.runId ?? crypto.randomUUID(),
@@ -370,7 +375,12 @@ export function SuggestionsPane({
       return;
     onProjectDirection(
       source,
-      { kind: "project", intent, ...(focus ? { focus } : {}) },
+      {
+        kind: "project",
+        intent,
+        ...(source.location ? { location: source.location } : {}),
+        ...(focus ? { focus } : {}),
+      },
       {
         runId,
         batch,
@@ -478,8 +488,9 @@ export function SuggestionsPane({
       : [];
   const fromMessage = isMessageSuggestionSource(source);
   const fromProject = isProjectSuggestionSource(source);
+  const location = fromProject ? source.location : undefined;
   useEffect(() => {
-    if (!fromProject) return;
+    if (!fromProject || location) return;
     let active = true;
     api.suggestionHistory().then(
       (entries) => {
@@ -495,7 +506,7 @@ export function SuggestionsPane({
     return () => {
       active = false;
     };
-  }, [api, fromProject, sessionId]);
+  }, [api, location, fromProject, sessionId]);
   const investigating = fromProject && source.intent === "investigate";
   const cleaning = fromProject && source.intent === "cleanup";
   const maintaining = fromProject && source.intent === "maintain";
@@ -515,7 +526,13 @@ export function SuggestionsPane({
     focus && !(maintaining && MAINTENANCE_TOPICS.some((topic) => topic === focus))
       ? focus
       : undefined;
-  const resumablePlans = unfinishedPlans.filter((plan) => fromProject || plan.batch === batch);
+  const resumablePlans = unfinishedPlans.filter((plan) =>
+    location
+      ? isProjectSuggestionSource(plan.source) &&
+        plan.source.location?.path === location.path &&
+        plan.source.location.workspaceId === location.workspaceId
+      : fromProject || plan.batch === batch,
+  );
   const resumablePlaytest =
     passedPlaytest &&
     !savedSteps.some(({ continuePlaytestId }) => continuePlaytestId === passedPlaytest.id)
@@ -769,6 +786,16 @@ export function SuggestionsPane({
                             : "What should you be able to do next?"
                           : "Suggestions"}
             </h1>
+            {location && (
+              <p className="suggestions-pane__hint" title={location.path}>
+                {location.path}
+                {location.kind === "code"
+                  ? `:${location.line}`
+                  : location.kind === "directory"
+                    ? "/"
+                    : ""}
+              </p>
+            )}
             {fromProject && !maintaining && (
               <div
                 className="suggestions-pane__actions suggestions-pane__directions"
@@ -1123,6 +1150,18 @@ export function SuggestionsPane({
                         </pre>
                       </>
                     ) : null}
+                    {context.directoryFiles?.length ? (
+                      <>
+                        <p>Files in selected folder</p>
+                        <pre>{context.directoryFiles.join("\n")}</pre>
+                      </>
+                    ) : null}
+                    {context.selectedCode && (
+                      <>
+                        <p>Selected code</p>
+                        <pre>{context.selectedCode.anchor.text}</pre>
+                      </>
+                    )}
                     {context.files.map(({ path, excerpt, source }) => (
                       <div key={path}>
                         <p>{source === "working-tree" ? `Working tree · ${path}` : path}</p>

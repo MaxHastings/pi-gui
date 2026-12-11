@@ -18,6 +18,7 @@ export const SUGGESTION_IDEAS_PROMPT = [
 
 export const SUGGESTION_PLANNING_PROMPT = [
   "Help the developer decide the smallest worthwhile next step for the selected idea. Use the supplied context, the project goal and the developer's prior choices.",
+  "If context.location is present, scope the plan to that file or directory. Use selectedCode as the starting point when present.",
   "Keep the selected idea's desired outcome as the goal. A check of an existing prerequisite can inform the plan, but cannot stand in for the missing capability.",
   "Use current checkout excerpts over conflicting docs and earlier reports. If the chosen capability already exists, identify its remaining gap or offer a check of the actual behavior. Preserve working behaviors on the same path and include a quick regression check when the change could break them.",
   "When an earlier check could not exercise the behavior, do not send the coding agent through the same check again. Ask for a quick human observation if it is necessary, use a different check, or scope a fix around the concrete failing path.",
@@ -41,7 +42,7 @@ export const BUILD_MODULE_SCOPE =
 export const BUILD_MODULE_PLAN = `${BUILD_MODULE_SCOPE} In the work field, name the responsibility and its integration when a new module is warranted.`;
 
 export const PROJECT_FOCUS_GUIDANCE =
-  "If focus is present, it is the developer's chosen topic. Return only ideas within that topic. Recent requests, feedback, and active work provide evidence and constraints. They must not replace the chosen topic. If the evidence does not support a focused idea, return an empty list.";
+  "If location is present, ground every idea in that file or directory, using selectedCode when provided. Use sources outside that scope only to understand dependencies. If focus is present, it is the developer's chosen topic. Return only ideas within that topic. Recent requests, feedback, and active work provide evidence and constraints. They must not replace the chosen topic. If the evidence does not support a focused idea, return an empty list.";
 
 const PROJECT_IDEA_GUIDANCE = [
   PROJECT_FOCUS_GUIDANCE,

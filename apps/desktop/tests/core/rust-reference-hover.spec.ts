@@ -93,10 +93,12 @@ test("hovering a Rust struct shows code matches and opens the selected line", as
     await tree.getByRole("button", { name: "main.rs", exact: true }).click();
     const mainUse = preview.locator('[data-line="2"]').getByText("CubeScene", { exact: true });
     await mainUse.hover();
-    await window
-      .getByRole("complementary", { name: "Rust definitions for CubeScene" })
-      .getByRole("button", { name: /pub struct CubeScene/ })
-      .click();
+    const definition = window.getByRole("complementary", {
+      name: "Rust definitions for CubeScene",
+    });
+    await expect(definition.getByRole("button", { name: "Build", exact: true })).toBeVisible();
+    await expect(definition.getByRole("button", { name: "Maintain", exact: true })).toBeVisible();
+    await definition.getByRole("button", { name: /pub struct CubeScene/ }).click();
     await expect(preview.getByTestId("file-line-mark")).toContainText("pub struct CubeScene");
     const meshUse = preview.locator('[data-line="7"]').getByText("GpuMesh", { exact: true });
     await meshUse.hover();

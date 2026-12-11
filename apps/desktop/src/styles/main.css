@@ -700,6 +700,24 @@
   background: var(--surface);
 }
 
+.file-explorer__context-menu {
+  position: fixed;
+  inset: auto;
+  width: 148px;
+  margin: 0;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  color: var(--ink);
+  background: var(--surface);
+  box-shadow: var(--elevation-popover);
+}
+
+.file-explorer__context-menu > button {
+  width: 100%;
+  justify-content: flex-start;
+}
+
 .file-explorer__toolbar {
   display: flex;
   align-items: center;

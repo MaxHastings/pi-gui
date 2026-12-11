@@ -1,9 +1,12 @@
 import { execFile } from "node:child_process";
 import { posix } from "node:path";
 import { promisify } from "node:util";
-import type { ProjectSuggestionContext } from "../../../contracts/code-suggestion";
+import type {
+  ProjectSuggestionContext,
+  SuggestionLocation,
+} from "../../../contracts/code-suggestion";
 import { parseGitStatusPorcelainV1Z } from "./app-store-diff";
-import { readWorkspaceFile } from "./app-store-files";
+import { listWorkspaceFiles, readWorkspaceFile } from "./app-store-files";
 import { isolatedGitEnvironment } from "./git-environment";
 
 const git = promisify(execFile);
@@ -116,18 +119,28 @@ async function workingTreeExcerpt(
   return `${sourceExcerpt(content, limit - diffBudget - 3)}\n…\n${projectTextExcerpt(focused.join("\n…\n"), diffBudget)}`;
 }
 
-type CheckoutEvidence = Pick<ProjectSuggestionContext, "files" | "changedFiles" | "checkoutHead">;
+type CheckoutEvidence = Pick<
+  ProjectSuggestionContext,
+  "files" | "changedFiles" | "checkoutHead" | "directoryFiles"
+>;
 const checkoutReads = new Map<string, Promise<CheckoutEvidence>>();
 
 export function readProjectCheckoutEvidence(
   workspacePath: string,
   focus = "",
   maintenanceTopic?: string,
+  location?: SuggestionLocation,
 ): Promise<CheckoutEvidence> {
-  const key = JSON.stringify([workspacePath, focus, maintenanceTopic]);
+  const key = JSON.stringify([
+    workspacePath,
+    focus,
+    maintenanceTopic,
+    location?.kind,
+    location?.path,
+  ]);
   const existing = checkoutReads.get(key);
   if (existing) return existing;
-  const read = scanCheckout(workspacePath, focus, maintenanceTopic?.toLowerCase());
+  const read = scanCheckout(workspacePath, focus, maintenanceTopic?.toLowerCase(), location);
   checkoutReads.set(key, read);
   const clear = () => {
     checkoutReads.delete(key);
@@ -140,8 +153,11 @@ async function scanCheckout(
   workspacePath: string,
   focus: string,
   maintenanceTopic?: string,
+  location?: SuggestionLocation,
 ): Promise<CheckoutEvidence> {
-  const [status, prefix, trackedEntries, latestCommit, head] = await Promise.all([
+  const directory = location?.kind === "directory" ? location.path : undefined;
+  const filePath = directory ? undefined : location?.path;
+  const [status, prefix, trackedEntries, latestCommit, head, indexedFiles] = await Promise.all([
     projectGitText(workspacePath, [
       "status",
       "--porcelain=v1",
@@ -162,6 +178,7 @@ async function scanCheckout(
     ]),
     projectGitText(workspacePath, ["log", "-1", "--format=", "--name-only", "-z", "--", "."]),
     projectGitText(workspacePath, ["rev-parse", "--verify", "HEAD"]),
+    directory ? listWorkspaceFiles(workspacePath).catch(() => []) : [],
   ]);
   const workspacePrefix = prefix?.replace(/\r?\n$/, "") ?? "";
   const relative = (path: string) =>
@@ -222,13 +239,27 @@ async function scanCheckout(
         !changedFiles.some((changed) => changed.path === path && changed.status === "deleted"),
     );
   const focusedPath =
-    focus &&
-    [...currentPaths, ...entryCandidates, ...recentPaths].find(
-      (path) => focus.includes(path) || focus.includes(posix.basename(path)),
-    );
+    filePath ??
+    (focus &&
+      [...currentPaths, ...entryCandidates, ...recentPaths].find(
+        (path) => focus.includes(path) || focus.includes(posix.basename(path)),
+      ));
+  const directoryFiles = directory
+    ? indexedFiles.filter((path) => path.startsWith(`${directory}/`))
+    : [];
+  const directorySample = directoryFiles
+    .map((path) => ({
+      path,
+      rank: (SOURCE_FILE.test(path) ? 0 : 10) + path.split("/").length,
+    }))
+    .sort((a, b) => a.rank - b.rank || a.path.localeCompare(b.path))
+    .slice(0, 3);
   const paths = new Map<string, EvidenceFile["source"]>();
+  for (const { path } of directorySample) paths.set(path, "working-tree");
+  if (filePath) paths.set(filePath, "working-tree");
   for (const path of entryPaths)
-    paths.set(path, currentPaths.includes(path) ? "working-tree" : "entry-point");
+    if (!paths.has(path))
+      paths.set(path, currentPaths.includes(path) ? "working-tree" : "entry-point");
   for (const path of changedPaths) paths.set(path, "working-tree");
   if (!changedPaths.length) {
     const path = recentPaths.find((candidate) => !paths.has(candidate));
@@ -303,6 +334,7 @@ async function scanCheckout(
   return {
     ...(head?.trim() ? { checkoutHead: head.trim() } : {}),
     ...(changedFiles.length ? { changedFiles: changedFiles.slice(0, 12) } : {}),
+    ...(directoryFiles.length ? { directoryFiles: directoryFiles.slice(0, 24) } : {}),
     files,
   };
 }

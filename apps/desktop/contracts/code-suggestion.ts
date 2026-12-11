@@ -23,10 +23,16 @@ export const MAINTENANCE_TOPICS = ["Structure", "Reliability", "Performance"] as
 
 export const MAX_SUGGESTION_FOCUS_LENGTH = 80;
 
+export type SuggestionLocation =
+  | (CodeSuggestionRequest & { readonly kind: "code" })
+  | { readonly kind: "file" | "directory"; readonly workspaceId: string; readonly path: string };
+export type FileSuggestionIntent = "next-step" | "maintain";
+
 export interface ProjectSuggestionSource {
   readonly kind: "project";
   readonly intent: "next-step" | "continue" | "pivot" | "investigate" | "cleanup" | "maintain";
   readonly focus?: string;
+  readonly location?: SuggestionLocation;
 }
 
 export type SuggestionSource =
@@ -53,6 +59,8 @@ export interface MessageSuggestionContext {
 }
 
 export interface ProjectSuggestionContext extends ProjectSuggestionSource {
+  readonly selectedCode?: CodeSuggestionContext;
+  readonly directoryFiles?: readonly string[];
   readonly projectGoal?: string;
   readonly recentRequest?: string;
   readonly recentReply?: string;

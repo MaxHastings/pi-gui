@@ -1,4 +1,4 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import {
@@ -414,7 +414,7 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     const tree = page.getByTestId("file-workbench-tree");
     const line = page.getByTestId("file-workbench-preview").locator('[data-line="1"]');
     const card = page.getByRole("complementary", { name: "Code actions" });
-    const getSuggestion = card.getByRole("button", { name: "Suggest from this code" });
+    const getSuggestion = card.getByRole("button", { name: "Build", exact: true });
     const suggestions = page.getByRole("region", { name: "Suggestions", exact: true });
     const ideas = suggestions.getByLabel("Suggested ideas");
     const backToThread = suggestions.getByRole("button", { name: "Close suggestions" });
@@ -439,8 +439,8 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     await page.mouse.move(startX + (buttonX - startX) * progress, crossingY, { steps: 8 });
     await expect(line).toHaveAttribute("data-reference-hover", "");
     await page.mouse.move(buttonX, buttonY, { steps: 8 });
-    await page.mouse.down();
-    await page.mouse.up();
+    await expect(getSuggestion).toBeVisible();
+    await page.getByRole("button", { name: "Suggest from this file" }).click();
     await expect(suggestions.getByRole("status")).toHaveText("Getting suggestions…");
     await expect(composer).toBeVisible();
     await expect(line).toBeInViewport();
@@ -536,7 +536,8 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     await expect(goalRow).toContainText(projectGoal);
 
     await hoverPython();
-    await getSuggestion.click();
+    await line.click({ position: { x: 26, y: 6 } });
+    await page.getByRole("button", { name: "Suggest from this file" }).click();
     const retrySuggestions = suggestions.getByRole("button", { name: "Retry" });
     await expect(suggestions.getByRole("alert")).toContainText(
       "The model returned suggestions the app couldn’t read.",
@@ -608,7 +609,8 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
 
     await tree.getByRole("button", { name: "queries.sql", exact: true }).click();
     await line.hover({ position: { x: 26, y: 6 } });
-    await getSuggestion.click();
+    await line.click({ position: { x: 26, y: 6 } });
+    await page.getByRole("button", { name: "Suggest from this file" }).click();
     await expect(ideas.locator(".suggestions-pane__choice")).toHaveCount(3);
     await page.keyboard.press("3");
     await expect(workflow.getByRole("heading", { name: firstQuestion })).toBeFocused();
@@ -1192,6 +1194,129 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     finishBuild();
     finishFreshIdeas();
     finishSuggestionDraft();
+    try {
+      await app?.close();
+    } finally {
+      await server.close();
+    }
+  }
+});
+
+test("scopes Maintain and Build to folders, files and selected code", async ({}, info) => {
+  const foldername = "render";
+  const filename = "shader.wgsl";
+  const filepath = `${foldername}/${filename}`;
+  const snippet = "var color = 1.0;";
+  const idea = {
+    title: "Make color updates easier to review",
+    description: "Give the color calculation one clear owner.",
+    maintenance: "prevent",
+    outcome: "The shader has one color calculation.",
+    work: "Review the color calculation in the selected shader.",
+    verify: "Run the existing shader checks.",
+  };
+  const server = await startScriptedOpenAiServer(() => ({ text: JSON.stringify([idea]) }));
+  let app: DesktopHarness | undefined;
+  try {
+    const profile = await makeUserDataDir();
+    const agentDir = join(profile, "agent");
+    const workspace = await makeGitWorkspace("file-maintain");
+    await mkdir(join(workspace, foldername));
+    await writeFile(join(workspace, filepath), snippet);
+    await seedAgentDir(agentDir, { withOpenAiAuth: false, withDefaultModel: false });
+    await writeFile(
+      join(agentDir, "settings.json"),
+      JSON.stringify({
+        defaultProvider: "scripted",
+        defaultModel: "scripted",
+      }),
+    );
+    await writeFile(
+      join(agentDir, "models.json"),
+      JSON.stringify({
+        providers: {
+          scripted: {
+            baseUrl: server.baseUrl,
+            api: "openai-completions",
+            apiKey: "unused",
+            models: [{ id: "scripted" }],
+          },
+        },
+      }),
+    );
+    app = await launchDesktop(profile, {
+      agentDir,
+      initialWorkspaces: [workspace],
+      testMode: "background",
+    });
+    const page = await app.firstWindow();
+    await createNamedThread(page, "Maintain the shader");
+    await selectSidePanel(page, "Files");
+    const file = page.getByTestId("file-workbench-tree").getByRole("button", { name: filename });
+    const pane = page.getByRole("region", { name: "Suggestions" });
+    const expectScopedIdeas = async (intent: string) => {
+      await expect(
+        pane.getByLabel("Suggested ideas").getByText(idea.title, { exact: true }),
+      ).toBeVisible();
+      const request = server.requests.at(-1)?.messages.at(-1)?.content;
+      expect(request).toContain(`"intent":"${intent}"`);
+      expect(request).toContain(filepath);
+      expect(request).toContain(snippet);
+      return request;
+    };
+    const close = () => pane.getByRole("button", { name: "Close suggestions" }).click();
+    const folder = page
+      .getByTestId("file-workbench-tree")
+      .getByRole("button", { name: foldername, exact: true });
+    await folder.click({ button: "right" });
+    const maintainFile = page
+      .getByTestId("file-explorer")
+      .getByRole("button", { name: "Maintain", exact: true });
+    await expect(maintainFile).toBeFocused();
+    await maintainFile.click();
+    expect(await expectScopedIdeas("maintain")).toContain(`"directoryFiles":["${filepath}"]`);
+    await expect(pane.getByText(`${foldername}/`, { exact: true })).toBeVisible();
+    await close();
+
+    await folder.click();
+    const requestCount = server.requests.length;
+    await file.click({ button: "right" });
+    await page.keyboard.press("Escape");
+    await expect(maintainFile).toBeHidden();
+    expect(server.requests).toHaveLength(requestCount);
+    await file.click({ button: "right" });
+    await maintainFile.click();
+    await expect(pane.getByRole("heading", { name: "What needs attention?" })).toBeVisible();
+    await expect(pane.getByText(filepath, { exact: true })).toBeVisible();
+    await expectScopedIdeas("maintain");
+    await pane.getByRole("button", { name: "Structure", exact: true }).click();
+    expect(await expectScopedIdeas("maintain")).toContain('"focus":"Structure"');
+    await close();
+
+    await file.click();
+    const row = page.getByTestId("file-workbench-preview").locator('[data-line="1"]');
+    await row.hover({ position: { x: 30, y: 6 } });
+    const hover = page.getByRole("complementary", { name: "Code actions" });
+    await expect(hover.getByRole("button", { name: "Maintain", exact: true })).toBeVisible();
+    await hover.getByRole("button", { name: "Build", exact: true }).click();
+    expect(await expectScopedIdeas("next-step")).toContain('"selectedCode"');
+    await close();
+
+    const bounds = await row.boundingBox();
+    if (!bounds) throw new Error("Missing source line");
+    await page.mouse.move(bounds.x + 15, bounds.y + bounds.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(bounds.x + 95, bounds.y + bounds.height / 2, { steps: 8 });
+    await page.mouse.up();
+    await expect(hover.getByRole("button", { name: "Build", exact: true })).toBeVisible();
+    await page.screenshot({ path: info.outputPath("selected-code-actions.png") });
+    await hover.getByRole("button", { name: "Maintain", exact: true }).click();
+    expect(await expectScopedIdeas("maintain")).toMatch(
+      /"selection":\{"startColumn":\d+,"endColumn":\d+\}/,
+    );
+    await expect(pane.getByText(`${filepath}:1`, { exact: true })).toBeVisible();
+    await expect(page.getByTestId("timeline-working")).toBeHidden();
+  } finally {
     try {
       await app?.close();
     } finally {
