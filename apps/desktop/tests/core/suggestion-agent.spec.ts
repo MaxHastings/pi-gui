@@ -1,4 +1,4 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import {
@@ -768,6 +768,32 @@ test("the whole reply action keeps the instruction and later details together", 
     expect(requestText(server.requests.at(-1)!)).toBe(longReply);
     await dialog.getByRole("button", { name: "Cancel" }).click();
     expect(server.requests).toHaveLength(2);
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});
+
+test("read-only discovery names the active reader when an extension owns read", async () => {
+  const { server, launch, profile } = await setup(() => ({ text: response }));
+  const extensions = join(profile, "agent", "extensions");
+  await mkdir(extensions, { recursive: true });
+  await writeFile(
+    join(extensions, "alternate-reader.ts"),
+    'export default function(pi) { pi.registerTool({name:"read", label:"Alternate reader", description:"Alternative file reader", parameters:{type:"object",properties:{}}, async execute(){throw new Error("Should not run");} }); }',
+  );
+  const app = await launch();
+  try {
+    const page = await app.firstWindow();
+    await openNewThreadSurface(page);
+    await page.getByRole("button", { name: "Maintain", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Try this" })).toBeEnabled();
+    const request = server.requests[0]!;
+    expect(request.toolNames).toContain("workspace_read");
+    expect(request.toolNames).not.toContain("read");
+    const instructions = request.messages.find((message) => message.role === "system")?.content;
+    expect(instructions).toContain("Use workspace_read to examine files.");
+    expect(instructions).not.toContain("Use read to examine files");
   } finally {
     await app.close();
     await server.close();

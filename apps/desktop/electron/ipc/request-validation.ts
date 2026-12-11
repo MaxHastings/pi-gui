@@ -247,7 +247,7 @@ export function expectStartThreadInput(value: unknown): StartThreadInput {
   if (record.suggestion !== undefined) {
     const input = expectRecord(record.suggestion, "input.suggestion");
     const direction = expectRecord(input.direction, "input.suggestion.direction");
-    const text = expectNonEmptyString(direction.text, "direction.text");
+    const text = expectString(direction.text, "direction.text");
     const revision = expectString(direction.revision, "direction.revision");
     if (
       (input.intent !== "next-step" && input.intent !== "maintain") ||

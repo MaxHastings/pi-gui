@@ -422,6 +422,9 @@ export class SessionSupervisor {
               pi.registerTool({
                 ...createReadToolDefinition(workspace.path),
                 name: DISCOVERY_READER,
+                // The SDK's original guideline explicitly names "read", which is
+                // unavailable here when an extension owns that name.
+                promptGuidelines: ["Use " + DISCOVERY_READER + " to examine files."],
                 defaultActive: false,
               });
               pi.registerTool({
