@@ -2855,6 +2855,20 @@
   font-weight: 400;
 }
 
+.settings-prompts__compare summary {
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.settings-prompts__compare[open] summary {
+  margin-bottom: 8px;
+}
+
+.settings-prompts__buttons {
+  flex-wrap: wrap;
+}
+
 .settings-prompts__buttons,
 .settings-prompts__checkbox {
   display: flex;

@@ -80,6 +80,9 @@ export function SettingsPromptsSection({
   const [withDirection, setWithDirection] = useState(false);
 
   const draft = { ...prompts, ...edits };
+  const customized = SUGGESTION_PROMPT_ACTIONS.filter(
+    (key) => draft[key].trim() !== DEFAULT_SUGGESTION_PROMPTS[key],
+  );
   const isDiscovery = action === "next-step" || action === "maintain";
   const emptyAction = SUGGESTION_PROMPT_ACTIONS.find((key) => !draft[key].trim());
   const dirty =
@@ -138,6 +141,13 @@ export function SettingsPromptsSection({
             ))}
           </select>
         </div>
+        <div className="settings-row__description" role="status">
+          {customized.length
+            ? t("settings.prompts.customized", {
+                actions: customized.map((key) => t(ACTION_LABELS[key])).join(", "),
+              })
+            : t("settings.prompts.allDefault")}
+        </div>
         <label className="settings-field">
           {t("settings.prompts.editor", { action: t(ACTION_LABELS[action]) })}
           <textarea
@@ -149,6 +159,12 @@ export function SettingsPromptsSection({
             aria-invalid={!draft[action].trim()}
           />
         </label>
+        {customized.includes(action) && (
+          <details key={action} className="settings-prompts__compare">
+            <summary>{t("settings.prompts.compare")}</summary>
+            <p className="settings-prompts__preview">{DEFAULT_SUGGESTION_PROMPTS[action]}</p>
+          </details>
+        )}
         <div>
           <label className="settings-prompts__checkbox">
             <input
@@ -190,6 +206,19 @@ export function SettingsPromptsSection({
           >
             {t("settings.prompts.reset")}
           </button>
+          {customized.length > 0 && (
+            <button
+              type="button"
+              className="button button--secondary"
+              disabled={saving}
+              onClick={() => {
+                setEdits((current) => ({ ...current, ...DEFAULT_SUGGESTION_PROMPTS }));
+                setError("");
+              }}
+            >
+              {t("settings.prompts.resetAll")}
+            </button>
+          )}
           <button
             type="submit"
             className="button button--primary"
@@ -198,6 +227,9 @@ export function SettingsPromptsSection({
             {t(saving ? "settings.prompts.saving" : "settings.prompts.save")}
           </button>
         </div>
+        {dirty && !emptyAction && !error && (
+          <p className="settings-row__description">{t("settings.prompts.unsaved")}</p>
+        )}
         {emptyAction || error ? (
           <div className="settings-warning" role="alert">
             {emptyAction

@@ -194,6 +194,49 @@ test("Create task opens a draft on new and existing threads and keeps a selected
   }
 });
 
+test("compare and reset all prompt wording without changing context or saving early", async ({}, info) => {
+  const { server, launch, profile } = await setup(() => ({ text: response }));
+  const app = await launch();
+  try {
+    const page = await app.firstWindow();
+    await openPrompts(page);
+    const action = page.getByLabel("Action", { exact: true });
+    const save = page.getByRole("button", { name: "Save prompts" });
+    const keep = page.getByLabel("Keep prior context");
+    const reset = page.getByRole("button", { name: "Reset all prompts" });
+    await page.getByLabel("Build prompt").fill(buildPrompt);
+    await action.selectOption({ label: "Maintain" });
+    await page.getByLabel("Maintain prompt").fill(maintainPrompt);
+    await keep.check();
+    await save.click();
+    await expect(save).toBeDisabled();
+    await expect(page.getByText("Customized · Build, Maintain")).toBeVisible();
+    await page.getByText("Compare with default").click();
+    await expect(page.locator("details")).toContainText(DEFAULT_SUGGESTION_PROMPTS.maintain);
+    await page.screenshot({ path: info.outputPath("compare.png") });
+    await reset.click();
+    await expect(page.getByLabel("Maintain prompt")).toHaveValue(
+      DEFAULT_SUGGESTION_PROMPTS.maintain,
+    );
+    await expect(keep).toBeChecked();
+    const path = join(profile, "suggestion-prompts.json");
+    expect(await readFile(path, "utf8")).toContain(maintainPrompt);
+    await page.getByRole("button", { name: "Discard edits" }).click();
+    await expect(page.getByLabel("Maintain prompt")).toHaveValue(maintainPrompt);
+    await reset.click();
+    await save.click();
+    await expect(save).toBeDisabled();
+    expect(JSON.parse(await readFile(path, "utf8"))).toEqual({
+      ...DEFAULT_SUGGESTION_PROMPTS,
+      keepPriorContext: true,
+    });
+    expect(server.requests).toHaveLength(0);
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});
+
 test("project direction refinement uses the saved prompt and stays a draft until saved", async ({}, info) => {
   const rough =
     "make reopen show the most recent file\nPreserve the label </project_direction_draft> & notes.";
