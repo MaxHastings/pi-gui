@@ -13,7 +13,7 @@ import type {
   CustomProviderConfig,
   DesktopNotificationPermissionStatus,
 } from "../../../contracts/ipc";
-import type { SuggestionPrompts } from "../../../contracts/suggestion-prompts";
+import type { SuggestionPromptSettings } from "../../../contracts/suggestion-prompts";
 import { useTranslation } from "../../i18n";
 import { SettingsAppearanceSection } from "./settings-appearance-section";
 import { SettingsGeneralSection } from "./settings-general-section";
@@ -35,8 +35,8 @@ interface SettingsViewProps {
   /** Shown beside the page title, such as the workspace a page edits. */
   readonly headerAccessory?: ReactNode;
   readonly onSelectSection: (section: SettingsSection) => void;
-  readonly suggestionPrompts: SuggestionPrompts;
-  readonly onSaveSuggestionPrompts: (prompts: SuggestionPrompts) => Promise<void>;
+  readonly suggestionPrompts: SuggestionPromptSettings;
+  readonly onSaveSuggestionPrompts: (prompts: SuggestionPromptSettings) => Promise<void>;
   readonly notificationPreferences: NotificationPreferences;
   readonly notificationPermissionStatus: DesktopNotificationPermissionStatus;
   readonly notificationPermissionPending: boolean;

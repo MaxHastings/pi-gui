@@ -9,15 +9,27 @@ export const DEFAULT_SUGGESTION_PROMPTS = {
 
 export type SuggestionPromptAction = keyof typeof DEFAULT_SUGGESTION_PROMPTS;
 export type SuggestionPrompts = Readonly<Record<SuggestionPromptAction, string>>;
+export type SuggestionPromptSettings = SuggestionPrompts & { readonly keepPriorContext: boolean };
+export const DEFAULT_SUGGESTION_PROMPT_SETTINGS: SuggestionPromptSettings = {
+  ...DEFAULT_SUGGESTION_PROMPTS,
+  keepPriorContext: false,
+};
 export const SUGGESTION_PROMPT_ACTIONS = ["next-step", "maintain", "another", "start"] as const;
 
-export function parseSuggestionPrompts(value: unknown): SuggestionPrompts {
+export function parseSuggestionPrompts(value: unknown): SuggestionPromptSettings {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new Error("Expected four suggestion prompts.");
   }
   const record = value as Record<string, unknown>;
-  if (Object.keys(record).length !== SUGGESTION_PROMPT_ACTIONS.length) {
-    throw new Error("Expected four suggestion prompts.");
+  if (
+    Object.keys(record).some(
+      (key) => key !== "keepPriorContext" && !Object.hasOwn(DEFAULT_SUGGESTION_PROMPTS, key),
+    )
+  ) {
+    throw new Error("Unrecognized prompt settings.");
+  }
+  if (Object.hasOwn(record, "keepPriorContext") && typeof record.keepPriorContext !== "boolean") {
+    throw new Error("Keep prior context must be on or off.");
   }
   const read = (key: SuggestionPromptAction) => {
     const text = record[key];
@@ -31,6 +43,7 @@ export function parseSuggestionPrompts(value: unknown): SuggestionPrompts {
     maintain: read("maintain"),
     another: read("another"),
     start: read("start"),
+    keepPriorContext: record.keepPriorContext === true,
   };
 }
 
@@ -42,7 +55,8 @@ export type SuggestionContext =
       readonly startLine: number;
       readonly text: string;
     }
-  | { readonly kind: "message"; readonly passage: string };
+  | { readonly kind: "message"; readonly passage: string }
+  | { readonly kind: "recommendation"; readonly text: string; readonly request?: string };
 
 export function assembleSuggestionMessage(
   prompt: string,
@@ -66,6 +80,13 @@ export function assembleSuggestionMessage(
         }
         case "message":
           return `Selected message passage:\n\n${selected.passage}`;
+        case "recommendation":
+          return [
+            `Accepted recommendation:\n\n${selected.text}`,
+            selected.request ? `Original suggestion request and scope:\n\n${selected.request}` : "",
+          ]
+            .filter(Boolean)
+            .join("\n\n");
       }
     }),
   ].join("\n\n");

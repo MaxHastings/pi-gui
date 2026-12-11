@@ -48,6 +48,7 @@ export function timelineFromDriverTranscript(
   extensionToolLabels: ExtensionToolLabels,
 ): TranscriptMessage[] {
   return items.map((item) => {
+    if (item.kind === "contextBoundary") return freshContextDivider(item.id, item.createdAt);
     if (item.kind !== "tool") {
       return item;
     }
@@ -72,12 +73,24 @@ export function timelineFromDriverTranscript(
   });
 }
 
+function freshContextDivider(id: string, createdAt: string): TranscriptMessage {
+  return {
+    kind: "summary",
+    presentation: "divider",
+    label: "Fresh context",
+    freshContext: true,
+    id,
+    createdAt,
+  };
+}
+
 export function appendUserMessage(
   transcriptCache: Map<string, readonly TranscriptMessage[]>,
   sessionRef: SessionRef,
   text: string,
   attachments: NonNullable<Extract<TranscriptMessage, { kind: "message" }>["attachments"]> = [],
   messageTag?: string,
+  freshContextId?: string,
 ): string {
   const key = sessionKey(sessionRef);
   const transcript = [...(transcriptCache.get(key) ?? [])];
@@ -85,6 +98,7 @@ export function appendUserMessage(
     attachments.length > 0
       ? makeTranscriptMessageWithAttachments("user", text, attachments)
       : makeTranscriptMessage("user", text);
+  if (freshContextId) transcript.push(freshContextDivider(freshContextId, message.createdAt));
   transcript.push(messageTag ? { ...message, messageTag } : message);
   transcriptCache.set(key, transcript);
   return message.id;

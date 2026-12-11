@@ -75,7 +75,7 @@ test("Build and Maintain use visible, read-only conversation turns and send inli
   const finishBuild = deferred();
   const { server, launch, file, profile } = await setup((request) => {
     const input = requestText(request);
-    if (input === trySuggestionPrompt) {
+    if (input.startsWith(trySuggestionPrompt)) {
       if (request.messages.at(-1)?.role !== "tool") {
         return {
           tool: "write",
@@ -126,7 +126,11 @@ test("Build and Maintain use visible, read-only conversation turns and send inli
       await page.getByRole("button", { name: "Reset to default" }).click();
       await expect(editor()).toHaveValue(DEFAULT_SUGGESTION_PROMPTS[key]);
       await editor().fill(prompt);
-      expect(await preview().textContent()).toBe(prompt);
+      if (key === "start") {
+        expect(await preview().textContent()).toContain(`${prompt}\n\nAccepted recommendation:`);
+      } else {
+        expect(await preview().textContent()).toBe(prompt);
+      }
     }
     await action().selectOption({ label: "Build" });
     await page.getByLabel("Include an example project direction").check();
@@ -229,13 +233,18 @@ test("Build and Maintain use visible, read-only conversation turns and send inli
     await chooser.getByRole("button", { name: "Try this" }).click();
     await expect(user.last()).toContainText(trySuggestionPrompt);
     await expect(assistant.getByText("Added the recent files list.")).toBeVisible();
-    const tryRequest = server.requests.find(
-      (request) => requestText(request) === trySuggestionPrompt,
+    const tryRequest = server.requests.find((request) =>
+      requestText(request).startsWith(trySuggestionPrompt),
     );
     expect(tryRequest?.toolNames).toContain("write");
-    expect(
-      tryRequest?.messages.filter(({ role }) => role === "assistant").map(({ content }) => content),
-    ).toEqual(expect.arrayContaining([expect.stringContaining(another)]));
+    expect(tryRequest?.messages.filter(({ role }) => role === "assistant")).toEqual([]);
+    expect(requestText(tryRequest!)).toBe(
+      `${trySuggestionPrompt}\n\nAccepted recommendation:\n\n${another}\n\nOriginal suggestion request and scope:\n\n${buildMessage}`,
+    );
+    await expect(
+      page.locator(".timeline-summary").filter({ hasText: "Fresh context" }),
+    ).toHaveCount(2);
+    await expect(assistant.getByText(response)).toBeVisible();
     await expect(draft).toHaveValue("Keep this unsent.");
     expect(await readFile(file, "utf8")).toBe("export const recent = true;\n");
 
@@ -261,6 +270,7 @@ test("Build and Maintain use visible, read-only conversation turns and send inli
     const anotherRequests = server.requests.filter(
       (request) => requestText(request) === anotherSuggestionPrompt,
     );
+    expect(anotherRequests[0]?.messages).toContainEqual({ role: "assistant", content: response });
     expect(anotherRequests[0]?.toolNames).toContain("read");
     expect(anotherRequests[0]?.toolNames).not.toContain("write");
     expect(anotherRequests.at(-1)?.messages.at(-1)?.content).not.toContain("unexpected edit");
@@ -318,6 +328,84 @@ test("composer actions take over the Build slot and let the user change mode", a
       DEFAULT_SUGGESTION_PROMPTS.maintain,
     ]);
     await expect(draft).toHaveValue("Keep this draft while choosing.");
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});
+
+test("fresh suggestion contexts stay in one thread and Keep prior context survives restart", async () => {
+  const keepMarker = "Prior task marker 2307";
+  const { server, launch } = await setup(() => ({ text: response }));
+  let app = await launch();
+  try {
+    let page = await app.firstWindow();
+    await openPrompts(page);
+    await expect(page.getByLabel("Keep prior context")).not.toBeChecked();
+    await closeSettings(page);
+    await createNamedThread(page, "Context boundaries");
+    const selection = await getSelectedTranscript(page);
+    const composer = page.getByTestId("composer");
+    await composer.fill(keepMarker);
+    await page.getByTestId("send").click();
+    await expect(page.locator(".timeline-item--assistant").getByText(response)).toBeVisible();
+    await expect(page.getByRole("button", { name: "Stop run" })).toHaveCount(0);
+    const actions = page.getByRole("group", { name: "Suggestion actions" });
+    await actions.getByRole("button", { name: "Build", exact: true }).click();
+    await expect(actions.getByRole("button", { name: "Try this" })).toBeEnabled();
+    await expect(page.locator(".timeline-item--user").getByText(keepMarker)).toBeVisible();
+    expect(server.requests.at(-1)?.messages).not.toContainEqual({
+      role: "user",
+      content: keepMarker,
+    });
+    await actions.getByRole("button", { name: "Change mode" }).click();
+    await actions.getByRole("button", { name: "Maintain", exact: true }).click();
+    await expect(actions.getByRole("button", { name: "Try this" })).toBeEnabled();
+    expect(server.requests.at(-1)?.messages).not.toContainEqual({
+      role: "user",
+      content: DEFAULT_SUGGESTION_PROMPTS["next-step"],
+    });
+    await expect(
+      page.locator(".timeline-summary").filter({ hasText: "Fresh context" }),
+    ).toHaveCount(2);
+    expect((await getSelectedTranscript(page))?.sessionId).toBe(selection?.sessionId);
+
+    await openPrompts(page);
+    await page.getByLabel("Keep prior context").check();
+    const save = page.getByRole("button", { name: "Save prompts" });
+    await save.click();
+    await expect(save).toBeDisabled();
+    await closeSettings(page);
+    await app.close();
+    app = await launch();
+    page = await app.firstWindow();
+    await selectSession(page, "Context boundaries");
+    await expect(
+      page.locator(".timeline-summary").filter({ hasText: "Fresh context" }),
+    ).toHaveCount(2);
+    await expect(page.locator(".timeline-item--user").getByText(keepMarker)).toBeVisible();
+    await openPrompts(page);
+    await expect(page.getByLabel("Keep prior context")).toBeChecked();
+    await closeSettings(page);
+
+    const resumed = page.getByRole("group", { name: "Suggestion actions" });
+    await resumed.getByRole("button", { name: "Change mode" }).click();
+    await resumed.getByRole("button", { name: "Build", exact: true }).click();
+    await expect(resumed.getByRole("button", { name: "Try this" })).toBeEnabled();
+    const preserved = server.requests.at(-1);
+    expect(preserved?.messages).toContainEqual({
+      role: "user",
+      content: DEFAULT_SUGGESTION_PROMPTS.maintain,
+    });
+    expect(preserved?.messages).not.toContainEqual({ role: "user", content: keepMarker });
+    await resumed.getByRole("button", { name: "Try this" }).click();
+    await expect(resumed.getByRole("button", { name: "Build" })).toBeEnabled();
+    const retainedStart = server.requests.at(-1)!;
+    expect(requestText(retainedStart)).toBe(DEFAULT_SUGGESTION_PROMPTS.start);
+    expect(retainedStart.messages).toContainEqual({ role: "assistant", content: response });
+    await expect(
+      page.locator(".timeline-summary").filter({ hasText: "Fresh context" }),
+    ).toHaveCount(2);
   } finally {
     await app.close();
     await server.close();

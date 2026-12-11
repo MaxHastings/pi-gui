@@ -192,6 +192,7 @@ export interface ConversationOwner {
       readonly preserveComposer?: boolean;
       readonly readOnly?: boolean;
       readonly messageTag?: string;
+      readonly freshContext?: boolean;
     },
   ): Promise<void>;
   deliverBackgroundInstruction(
@@ -810,6 +811,7 @@ async function sendMessageToSession(
     readonly preserveComposer?: boolean;
     readonly readOnly?: boolean;
     readonly messageTag?: string;
+    readonly freshContext?: boolean;
   } = {},
 ): Promise<void> {
   const key = sessionKey(sessionRef);
@@ -821,12 +823,14 @@ async function sendMessageToSession(
     await store.driver.unarchiveSession(sessionRef);
   }
   store.recordUserMessageRecency(sessionRef);
+  const freshContextId = options.freshContext ? randomUUID() : undefined;
   const optimisticMessageId = appendUserMessage(
     store.conversationState.transcriptCache,
     sessionRef,
     text,
     toTranscriptAttachments(attachments),
     options.messageTag,
+    freshContextId,
   );
   store.publishSelectedTranscriptFor(sessionRef);
   clearActiveAssistantMessage(store.conversationState.activeAssistantMessageBySession, sessionRef);
@@ -840,14 +844,16 @@ async function sendMessageToSession(
     .sendUserMessage(
       sessionRef,
       { text, attachments: toSessionAttachments(attachments) },
-      { readOnly: options.readOnly, messageTag: options.messageTag },
+      { readOnly: options.readOnly, messageTag: options.messageTag, freshContextId },
     )
     .catch((error: unknown) => {
       if (rollbackOptimisticMessageOnError) {
         const transcript = store.conversationState.transcriptCache.get(key) ?? [];
         store.conversationState.transcriptCache.set(
           key,
-          transcript.filter((message) => message.id !== optimisticMessageId),
+          transcript.filter(
+            (message) => message.id !== optimisticMessageId && message.id !== freshContextId,
+          ),
         );
         store.publishSelectedTranscriptFor(sessionRef);
       }

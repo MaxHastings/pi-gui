@@ -14,6 +14,7 @@ import {
 } from "../platform/files/code-suggestion-context";
 import {
   latestSuggestionTurn,
+  suggestionDiscoveryRequest,
   SUGGESTION_MESSAGE_TAGS,
   type SuggestionAction,
 } from "../../contracts/suggestion-turn";
@@ -981,6 +982,8 @@ export class DesktopAppStore {
     try {
       const transcript = () =>
         this.sessionState.transcriptCache.get(key) ?? this.driver.getTranscript(target);
+      const settings = this.state.suggestionPrompts;
+      const freshContext = request.action !== "another" && !settings.keepPriorContext;
       let prompt: string;
       let messageTag: string;
       if (request.action === "discover") {
@@ -1018,15 +1021,12 @@ export class DesktopAppStore {
             throw new Error("This message passage is no longer available. Select it again.");
           context.push({ kind: "message", passage: selected.passage });
         }
-        prompt = assembleSuggestionMessage(
-          this.state.suggestionPrompts[intent],
-          direction,
-          context,
-        );
+        prompt = assembleSuggestionMessage(settings[intent], direction, context);
         messageTag = SUGGESTION_MESSAGE_TAGS[intent];
       } else {
+        const messages = await transcript();
         const turn = latestSuggestionTurn(
-          await transcript(),
+          messages,
           this.sessionState.lastRunOutcomeBySession.get(key),
         );
         const anchor = turn?.reply ?? turn?.prompt;
@@ -1037,14 +1037,24 @@ export class DesktopAppStore {
         ) {
           throw new Error("The conversation has moved on. Ask for a fresh suggestion.");
         }
-        if (request.action === "start" && turn.retry) {
+        if (request.action === "start" && (turn.retry || !turn.reply)) {
           throw new Error("This reply is incomplete. Ask for a fresh recommendation.");
         }
         if (turn.retry) {
           prompt = turn.prompt.text;
           messageTag = turn.tag;
         } else {
-          prompt = assembleSuggestionMessage(this.state.suggestionPrompts[request.action]);
+          const handoff =
+            request.action === "start" && freshContext && turn.reply
+              ? [
+                  {
+                    kind: "recommendation" as const,
+                    text: turn.reply.text,
+                    request: suggestionDiscoveryRequest(messages, turn.promptIndex),
+                  },
+                ]
+              : [];
+          prompt = assembleSuggestionMessage(settings[request.action], "", handoff);
           messageTag = SUGGESTION_MESSAGE_TAGS[request.action];
         }
       }
@@ -1052,6 +1062,7 @@ export class DesktopAppStore {
         preserveComposer: true,
         readOnly: request.action !== "start",
         messageTag,
+        freshContext,
       });
     } finally {
       this.suggestionSends.delete(key);

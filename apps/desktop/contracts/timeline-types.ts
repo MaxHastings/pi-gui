@@ -50,6 +50,7 @@ export interface TimelineSummary {
   readonly label: string;
   readonly metadata?: string;
   readonly presentation: TimelineSummaryPresentation;
+  readonly freshContext?: true;
 }
 
 export type TranscriptMessage =

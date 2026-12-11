@@ -1,4 +1,4 @@
-import type { SuggestionPrompts } from "./suggestion-prompts";
+import type { SuggestionPromptSettings } from "./suggestion-prompts";
 import type { SuggestionAction } from "./suggestion-turn";
 import type {
   SaveSuggestionProjectGoal,
@@ -864,7 +864,7 @@ export interface PiDesktopApi {
       | { readonly requestId: string; readonly confirmed: boolean }
       | { readonly requestId: string; readonly cancelled: true },
   ): Promise<DesktopAppState>;
-  setSuggestionPrompts(prompts: SuggestionPrompts): Promise<DesktopAppState>;
+  setSuggestionPrompts(prompts: SuggestionPromptSettings): Promise<DesktopAppState>;
   setNotificationPreferences(
     preferences: Partial<NotificationPreferences>,
   ): Promise<DesktopAppState>;

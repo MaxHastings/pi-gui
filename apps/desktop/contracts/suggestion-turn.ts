@@ -15,7 +15,14 @@ export const SUGGESTION_MESSAGE_TAGS = {
 
 type SuggestionTranscriptItem =
   | SessionTranscriptMessage
-  | { readonly kind: "tool" | "summary" | "activity" | "card" | "custom" | "pin" };
+  | { readonly kind: "summary"; readonly freshContext?: true }
+  | { readonly kind: "tool" | "activity" | "card" | "custom" | "pin" | "contextBoundary" };
+
+function separatesSuggestionContext(item: SuggestionTranscriptItem | undefined): boolean {
+  return (
+    item?.kind === "contextBoundary" || (item?.kind === "summary" && item.freshContext === true)
+  );
+}
 
 export function latestSuggestionTurn(
   transcript: readonly SuggestionTranscriptItem[],
@@ -24,6 +31,7 @@ export function latestSuggestionTurn(
   let reply: SessionTranscriptMessage | undefined;
   for (let index = transcript.length - 1; index >= 0; index--) {
     const item = transcript[index];
+    if (separatesSuggestionContext(item)) return;
     if (!item || item.kind !== "message") continue;
     if (item.role === "assistant" && item.text.trim()) reply ??= item;
     if (item.role !== "user") continue;
@@ -37,6 +45,7 @@ export function latestSuggestionTurn(
     }
     return {
       prompt: item,
+      promptIndex: index,
       tag,
       reply,
       retry:
@@ -45,5 +54,23 @@ export function latestSuggestionTurn(
         reply.incomplete === true ||
         reply.text.trimStart().startsWith("<tool_call>"),
     };
+  }
+}
+
+export function suggestionDiscoveryRequest(
+  transcript: readonly SuggestionTranscriptItem[],
+  promptIndex: number,
+): string | undefined {
+  for (let index = promptIndex; index >= 0; index--) {
+    const item = transcript[index];
+    if (separatesSuggestionContext(item)) return;
+    if (item?.kind !== "message" || item.role !== "user") continue;
+    if (
+      item.messageTag === SUGGESTION_MESSAGE_TAGS["next-step"] ||
+      item.messageTag === SUGGESTION_MESSAGE_TAGS.maintain
+    ) {
+      return item.text;
+    }
+    if (item.messageTag !== SUGGESTION_MESSAGE_TAGS.another) return;
   }
 }

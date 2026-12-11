@@ -5,7 +5,7 @@ import {
   SUGGESTION_PROMPT_ACTIONS,
   type SuggestionContext,
   type SuggestionPromptAction,
-  type SuggestionPrompts,
+  type SuggestionPromptSettings,
 } from "../../../contracts/suggestion-prompts";
 import { useTranslation, type MessageKey } from "../../i18n";
 
@@ -50,13 +50,13 @@ export function SettingsPromptsSection({
   prompts,
   onSave,
 }: {
-  readonly prompts: SuggestionPrompts;
-  readonly onSave: (prompts: SuggestionPrompts) => Promise<void>;
+  readonly prompts: SuggestionPromptSettings;
+  readonly onSave: (prompts: SuggestionPromptSettings) => Promise<void>;
 }) {
   const { t } = useTranslation();
   const id = useId();
   const [action, setAction] = useState<SuggestionPromptAction>("next-step");
-  const [edits, setEdits] = useState<Partial<SuggestionPrompts>>({});
+  const [edits, setEdits] = useState<Partial<SuggestionPromptSettings>>({});
   const [scenario, setScenario] = useState(0);
   const [withDirection, setWithDirection] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -64,11 +64,24 @@ export function SettingsPromptsSection({
   const draft = { ...prompts, ...edits };
   const isDiscovery = action === "next-step" || action === "maintain";
   const emptyAction = SUGGESTION_PROMPT_ACTIONS.find((key) => !draft[key].trim());
-  const dirty = SUGGESTION_PROMPT_ACTIONS.some((key) => draft[key].trim() !== prompts[key]);
+  const dirty =
+    draft.keepPriorContext !== prompts.keepPriorContext ||
+    SUGGESTION_PROMPT_ACTIONS.some((key) => draft[key].trim() !== prompts[key]);
+  const startsFresh = action !== "another" && !draft.keepPriorContext;
   const preview = assembleSuggestionMessage(
     draft[action],
     isDiscovery && withDirection ? "Make it easy to reopen a working file." : "",
-    isDiscovery ? EXAMPLES[scenario]?.context : undefined,
+    isDiscovery
+      ? EXAMPLES[scenario]?.context
+      : action === "start" && startsFresh
+        ? [
+            {
+              kind: "recommendation",
+              text: "Remember the last open file and restore it when the editor starts.",
+              request: DEFAULT_SUGGESTION_PROMPTS["next-step"],
+            },
+          ]
+        : undefined,
   );
 
   const update = (text: string) => {
@@ -121,6 +134,25 @@ export function SettingsPromptsSection({
             aria-invalid={!draft[action].trim()}
           />
         </label>
+        <div>
+          <label className="settings-prompts__checkbox">
+            <input
+              type="checkbox"
+              checked={draft.keepPriorContext}
+              disabled={saving}
+              aria-describedby={`${id}-context-description`}
+              onChange={(event) => {
+                const keepPriorContext = event.currentTarget.checked;
+                setEdits((current) => ({ ...current, keepPriorContext }));
+                setError("");
+              }}
+            />
+            {t("settings.prompts.keepPriorContext")}
+          </label>
+          <p className="settings-row__description" id={`${id}-context-description`}>
+            {t("settings.prompts.keepPriorContextDescription")}
+          </p>
+        </div>
         <div className="settings-prompts__buttons">
           <button
             type="button"
@@ -149,7 +181,18 @@ export function SettingsPromptsSection({
       <div className="settings-prompts__panel">
         <div>
           <h2 className="settings-row__title">{t("settings.prompts.preview")}</h2>
-          <p className="settings-row__description">{t("settings.prompts.previewDescription")}</p>
+          <p className="settings-row__description">
+            {t(
+              startsFresh
+                ? "settings.prompts.freshPreviewDescription"
+                : "settings.prompts.previewDescription",
+            )}
+          </p>
+          {startsFresh && action === "start" && (
+            <p className="settings-row__description">
+              {t("settings.prompts.example.recommendation")}
+            </p>
+          )}
         </div>
         {isDiscovery ? (
           <>

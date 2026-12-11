@@ -1,4 +1,7 @@
-import { DEFAULT_SUGGESTION_PROMPTS, type SuggestionPrompts } from "./suggestion-prompts";
+import {
+  DEFAULT_SUGGESTION_PROMPT_SETTINGS,
+  type SuggestionPromptSettings,
+} from "./suggestion-prompts";
 import type {
   ExtensionFlagValues,
   HostUiRequest,
@@ -511,7 +514,7 @@ export interface DesktopAppState {
   readonly orchestrationChildren: readonly OrchestrationChildThread[];
   readonly childThreadLinks: readonly ChildThreadLink[];
   readonly scheduledTasks: readonly ScheduledTaskRecord[];
-  readonly suggestionPrompts: SuggestionPrompts;
+  readonly suggestionPrompts: SuggestionPromptSettings;
   readonly notificationPreferences: NotificationPreferences;
   readonly integratedTerminalShell: string;
   readonly lastViewedAtBySession: Readonly<Record<string, string>>;
@@ -565,7 +568,7 @@ export function createEmptyDesktopAppState(): DesktopAppState {
     orchestrationChildren: [],
     childThreadLinks: [],
     scheduledTasks: [],
-    suggestionPrompts: DEFAULT_SUGGESTION_PROMPTS,
+    suggestionPrompts: DEFAULT_SUGGESTION_PROMPT_SETTINGS,
     notificationPreferences: {
       backgroundCompletion: true,
       backgroundFailure: true,

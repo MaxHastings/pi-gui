@@ -155,15 +155,20 @@ preserve offsets; they do not preserve the exact word after reflow within a larg
 
 ## Build and Maintain conversation turns
 
-Settings → Prompts saves the four suggestion prompts in the Pi GUI profile. Preview and send
-use the same message builder. Build and Maintain append the project direction and any explicitly
-selected context. Project direction is shared with linked worktrees in the profile. Pi also builds
-its ordinary session context and applies its instructions.
+Settings → Prompts saves the four suggestion prompts and Keep prior context preference
+in the Pi GUI profile. Preview and send use the same message builder. Build and Maintain
+append the project direction and any explicitly selected context. Project direction is
+shared with linked worktrees.
+
+By default, Build, Maintain, and Try this start a fresh context in the same session. The
+driver records a Pi compaction boundary with a fresh-task marker, and the desktop shows a
+Fresh context divider between the visible transcript ranges. Try this carries the accepted
+recommendation and its original request and scope into the fresh context. Give me another
+continues the discovery context, and Retry resends the original user message. Keep prior
+context lets the three actions continue from the current context.
 
 Build, Maintain, Give me another, and Retry use the driver's read-only tool loadout. Try this
 uses the session's usual tools. A Pi custom session entry tags each suggestion user message
-without adding content to the model request. The tag keeps the latest suggestion's actions
-available across settings edits and restart. The same entry records the normal tool selection
-before a read-only run so it can be restored when reopening the session. Retry takes the previous user message from the
-transcript, including its original context. These sends preserve composer drafts. New Thread
-still offers the normal Local and Worktree choices when opening a conversation.
+outside the model request. The tag keeps its actions available across settings edits and
+restart. The same entry records the normal tool selection before a read-only run so it can
+be restored after reopening. Suggestion actions preserve composer drafts.
