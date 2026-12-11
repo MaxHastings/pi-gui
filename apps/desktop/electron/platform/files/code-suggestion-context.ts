@@ -1,7 +1,7 @@
 import {
   SUGGESTION_AVAILABILITIES,
-  MAX_SUGGESTION_SCOPE_LENGTH,
-  MAX_SUGGESTION_STEP_LENGTH,
+  parseSuggestionBuildStep,
+  readSuggestionText,
   type CodeLocation,
   type SuggestionCard,
   type ProjectWorkflowRecommendation,
@@ -213,8 +213,17 @@ export function buildMessageSuggestionContext(
 
 function parseModelJson(text: string): unknown {
   const raw = text.trim();
-  const json = /^\x60\x60\x60(?:json)?\s*([\s\S]*?)\s*\x60\x60\x60$/i.exec(raw)?.[1] ?? raw;
-  return JSON.parse(json) as unknown;
+  try {
+    return JSON.parse(raw) as unknown;
+  } catch (error) {
+    const fenced = /^\x60{3}(?:json)?\s*([\s\S]*?)\s*\x60{3}$/i.exec(raw);
+    const blocks = [
+      ...raw.matchAll(/^\s*\x60{3}(?:json)?[ \t]*\r?\n([\s\S]*?)^\s*\x60{3}[ \t]*$/gim),
+    ];
+    if (blocks.length === 1) return JSON.parse(blocks[0]![1]!) as unknown;
+    if (fenced?.[1] && blocks.length === 0) return JSON.parse(fenced[1]) as unknown;
+    throw error;
+  }
 }
 
 export function parseSuggestionResponse(
@@ -223,23 +232,18 @@ export function parseSuggestionResponse(
   options: SuggestionParseOptions,
 ) {
   const value = parseModelJson(text);
-  if (
-    includeWorkflowRecommendation &&
-    value &&
-    typeof value === "object" &&
-    "suggestions" in value
-  ) {
+  if (value && typeof value === "object" && "suggestions" in value) {
     const { suggestions, recommendation } = value as Record<string, unknown>;
     const { action, reason } =
       recommendation && typeof recommendation === "object"
         ? (recommendation as Record<string, unknown>)
         : {};
+    const cleanReason = readSuggestionText(reason);
     const workflowRecommendation: ProjectWorkflowRecommendation | undefined =
+      includeWorkflowRecommendation &&
       (action === "build" || action === "fix" || action === "clean") &&
-      typeof reason === "string" &&
-      reason.trim() &&
-      reason.trim().length <= 180
-        ? { action, reason: reason.trim() }
+      cleanReason
+        ? { action, reason: cleanReason }
         : undefined;
     return { suggestions: decodeSuggestionCards(suggestions, options), workflowRecommendation };
   }
@@ -258,14 +262,19 @@ function decodeSuggestionCards(
   options: SuggestionParseOptions,
 ): readonly SuggestionCard[] {
   if (value === null || (Array.isArray(value) && value.length === 0)) return [];
-  if (!Array.isArray(value)) {
+  const entries: readonly unknown[] | undefined = Array.isArray(value)
+    ? value
+    : value && typeof value === "object" && "title" in value
+      ? [value]
+      : undefined;
+  if (!entries) {
     throw new Error("The model returned invalid suggestions.");
   }
 
   const suggestions: SuggestionCard[] = [];
   let validEntry = false;
   const titles = new Set(options.excludedTitles?.map((title) => title.trim().toLowerCase()));
-  for (const entry of value as unknown[]) {
+  for (const entry of entries) {
     if (!entry || typeof entry !== "object") continue;
     const {
       title,
@@ -274,17 +283,15 @@ function decodeSuggestionCards(
       plan: rawPlan,
       maintenance: rawMaintenance,
     } = entry as Record<string, unknown>;
-    if (typeof title !== "string" || typeof description !== "string") continue;
     if (rawAvailability === "try-now" && options.allowManualChecks === false) continue;
     const maintenance =
       options.maintenance && (rawMaintenance === "repair" || rawMaintenance === "prevent")
         ? rawMaintenance
         : undefined;
     if (options.maintenance && !maintenance) continue;
-    const cleanTitle = title.trim();
-    const cleanDescription = description.trim();
-    if (!cleanTitle || cleanTitle.length > 90 || !cleanDescription || cleanDescription.length > 320)
-      continue;
+    const cleanTitle = readSuggestionText(title);
+    const cleanDescription = readSuggestionText(description);
+    if (!cleanTitle || !cleanDescription) continue;
     validEntry = true;
     if (titles.has(cleanTitle.toLowerCase())) continue;
     titles.add(cleanTitle.toLowerCase());
@@ -293,7 +300,9 @@ function decodeSuggestionCards(
     )
       ? SUGGESTION_AVAILABILITIES.find((candidate) => candidate === rawAvailability)
       : undefined;
-    const plan = decodeSuggestionPlan(rawPlan ?? { state: "ready", step: entry }, []);
+    const plan =
+      decodeSuggestionPlan(rawPlan, []) ??
+      decodeSuggestionPlan({ state: "ready", step: entry }, []);
     suggestions.push({
       title: cleanTitle,
       description: cleanDescription,
@@ -313,7 +322,11 @@ export function parseSuggestionPlan(
   response: string,
   choices: readonly SuggestionChoice[],
 ): Exclude<CodeSuggestionPlanResult, { state: "unavailable" }> {
-  const plan = decodeSuggestionPlan(parseModelJson(response), choices);
+  const parsed = parseModelJson(response);
+  const plan = decodeSuggestionPlan(
+    Array.isArray(parsed) && parsed.length === 1 ? parsed[0] : parsed,
+    choices,
+  );
   if (!plan) throw new Error("The model returned an invalid next step.");
   return plan;
 }
@@ -322,66 +335,47 @@ function decodeSuggestionPlan(
   value: unknown,
   choices: readonly SuggestionChoice[],
 ): SuggestionCard["plan"] {
-  const validText = (value: unknown, maxLength = 150): value is string =>
-    typeof value === "string" &&
-    Boolean(value.trim()) &&
-    value.length <= maxLength &&
-    !/[\r\n]/.test(value);
-  if (value && typeof value === "object" && "state" in value) {
+  if (value && typeof value === "object") {
+    if (!("state" in value)) {
+      const step = parseSuggestionBuildStep("step" in value ? value.step : value);
+      return step ? { state: "ready", step } : undefined;
+    }
     if (value.state === "question" && "question" in value && "options" in value) {
-      const question = value.question;
-      const options: unknown = value.options;
+      const question = readSuggestionText(value.question);
       const normalize = (text: string) =>
         text
           .trim()
           .toLowerCase()
+          .replace(/\s+/g, " ")
           .replace(/[?.!]$/, "");
+      const options = new Map<string, string>();
+      if (Array.isArray(value.options)) {
+        for (const raw of value.options as unknown[]) {
+          const option = readSuggestionText(raw);
+          const key = normalize(option);
+          if (key && !options.has(key)) options.set(key, option);
+          if (options.size === 3) break;
+        }
+      }
       if (
-        validText(question) &&
-        Array.isArray(options) &&
-        (options.length === 2 || options.length === 3) &&
-        options.every((option) => validText(option)) &&
-        new Set(options.map(normalize)).size === options.length &&
+        question &&
+        options.size >= 2 &&
         !choices.some((choice) => normalize(choice.question) === normalize(question))
       ) {
         return {
           state: "question",
-          question: question.trim(),
-          options: options.map((option) => option.trim()),
+          question,
+          options: [...options.values()],
         };
       }
     }
-    if (
-      value.state === "blocked" &&
-      "prerequisite" in value &&
-      validText(value.prerequisite, MAX_SUGGESTION_STEP_LENGTH)
-    ) {
-      return { state: "blocked", prerequisite: value.prerequisite.trim() };
+    if (value.state === "blocked" && "prerequisite" in value) {
+      const prerequisite = readSuggestionText(value.prerequisite);
+      if (prerequisite) return { state: "blocked", prerequisite };
     }
-    if (
-      value.state === "ready" &&
-      "step" in value &&
-      value.step &&
-      typeof value.step === "object"
-    ) {
-      const { outcome, work, verify, assumption } = value.step as Record<string, unknown>;
-      if (
-        validText(outcome, MAX_SUGGESTION_STEP_LENGTH) &&
-        validText(work, MAX_SUGGESTION_SCOPE_LENGTH) &&
-        validText(verify, MAX_SUGGESTION_STEP_LENGTH)
-      ) {
-        return {
-          state: "ready",
-          step: {
-            outcome: outcome.trim(),
-            work: work.trim(),
-            verify: verify.trim(),
-            ...(validText(assumption, MAX_SUGGESTION_STEP_LENGTH)
-              ? { assumption: assumption.trim() }
-              : {}),
-          },
-        };
-      }
+    if (value.state === "ready" && "step" in value) {
+      const step = parseSuggestionBuildStep(value.step);
+      if (step) return { state: "ready", step };
     }
   }
   return undefined;

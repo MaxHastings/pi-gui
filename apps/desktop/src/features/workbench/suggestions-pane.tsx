@@ -35,7 +35,13 @@ import type { WorkspaceSessionTarget } from "../../../contracts/desktop-state";
 import type { TranscriptMessage } from "../../../contracts/timeline-types";
 import { SuggestionHistoryPane } from "./suggestion-history-pane";
 import type { PiDesktopApi } from "../../../contracts/ipc";
-import { numberedChoice, SuggestionWorkflow, type PlanProgress } from "./suggestion-workflow";
+import {
+  numberedChoice,
+  SuggestionDetails,
+  suggestionPreview,
+  SuggestionWorkflow,
+  type PlanProgress,
+} from "./suggestion-workflow";
 
 const availabilityLabels = {
   "try-now": "Try now",
@@ -1016,10 +1022,16 @@ export function SuggestionsPane({
                           )}
                         </span>
                       )}
-                      <strong>{idea.title}</strong>
-                      <span>{idea.description}</span>
+                      <strong>{suggestionPreview(idea.title, 140)}</strong>
+                      <span>{suggestionPreview(idea.description)}</span>
                     </span>
                   </button>
+                  {(idea.title.length > 140 || idea.description.length > 180) && (
+                    <SuggestionDetails
+                      label={`Details for suggestion ${index + 1}`}
+                      text={`${idea.title}\n\n${idea.description}`}
+                    />
+                  )}
                 </div>
               ))}
             </div>

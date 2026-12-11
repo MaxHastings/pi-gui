@@ -119,16 +119,22 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
   const expandedCleanupStep = {
     outcome: "Search and saved searches share the same filter policy",
     work: [
-      "Move the filter policy into one search module and route account search, operator search, and saved searches through it.",
-      "Preserve each caller's existing defaults and saved filter fields.",
-      "Remove the three duplicated predicates once those callers delegate to the shared policy.",
-    ].join(" "),
-    verify: "Run filter regression tests for both search entry points and saved searches.",
+      "Move the shared filter policy into one search module. Keep the distinction between omitted filters and empty values, and let the module apply those rules before handing off to the existing query builder.",
+      "Update account search to call the shared policy with its existing defaults. Keep pagination and ordering at the account entry point so that delegating the filtering rules does not change how users browse results.",
+      "Update operator search to use the same policy. Keep operator-only visibility checks at the current authorization boundary and pass only the filter values that this path already uses.",
+      "Update saved searches to delegate with their stored values. Preserve the saved format and existing handling of older records, so previously saved searches retain their current results after the refactor.",
+      "Remove the three duplicated predicates after all callers delegate. Keep a focused test alongside the shared policy and retain the existing entry-point checks to cover the integration.",
+    ].join("\n\n"),
+    verify:
+      "Run the existing account, operator, and saved-search regression suites. Check one case with omitted filters and one with empty values through every entry point. Reopen a saved search created before the refactor and confirm its results, ordering, and pagination are identical.",
   };
   let expansionAttempts = 0;
   const cleanupIdea = {
     title: "Protect how search filters stack",
-    description: "Share one predicate to keep the two search entry points in sync.",
+    description: [
+      "Share one predicate to keep the two search entry points in sync.",
+      "Account search and operator search independently validate the same form values, so a change to an empty filter can accidentally change the results in one view. A shared policy lets both callers use the same rule while keeping authorization and pagination where they are today.",
+    ].join("\n\n"),
     ...cleanupStep,
   };
   const structureIdea = {
@@ -161,7 +167,8 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
   const firstAnswer = "Let support filter accounts by last activity.";
   const otherAnswer = "Show each account’s last activity in search.";
   const secondQuestion = "Which time range should support start with?";
-  const secondAnswer = "Show accounts active in the last seven days.";
+  const secondAnswer =
+    "Show accounts active in the last seven days. This preset will be the starting point for support teams and will use the same account activity events that already power search, so older accounts appear only after someone changes the time range.";
   const step = {
     outcome: "Find accounts active this week",
     work: "Add a seven-day activity filter to account search.",
@@ -284,11 +291,25 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
       if (content.includes('"largerThan"')) {
         expansionAttempts += 1;
         return {
-          text: JSON.stringify(
+          text:
             expansionAttempts === 1
-              ? { state: "blocked", prerequisite: "Find the saved search caller first." }
-              : { state: "ready", step: expandedCleanupStep },
-          ),
+              ? JSON.stringify({
+                  state: "blocked",
+                  prerequisite: "Find the saved search caller first.",
+                })
+              : [
+                  "Here is the broader plan.",
+                  "\x60\x60\x60json",
+                  JSON.stringify([
+                    {
+                      step: {
+                        ...expandedCleanupStep,
+                        work: expandedCleanupStep.work.split("\n\n"),
+                      },
+                    },
+                  ]),
+                  "\x60\x60\x60",
+                ].join("\n"),
         };
       }
       if (
@@ -339,7 +360,7 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
           text: JSON.stringify({
             state: "question",
             question: secondQuestion,
-            options: [secondAnswer, "Show accounts active in the last thirty days."],
+            options: [secondAnswer, secondAnswer, "Show accounts active in the last thirty days."],
           }),
         };
       }
@@ -677,6 +698,10 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     await expect(workflow.locator(".suggestions-pane__choice")).toHaveCount(2);
     await page.keyboard.press("3");
     await expect(workflow.getByRole("heading", { name: secondQuestion })).toBeFocused();
+    const optionDetails = workflow.locator("details").filter({ hasText: "Details for option 1" });
+    await expect(optionDetails.locator("p")).toBeHidden();
+    await optionDetails.locator("summary").click();
+    await expect(optionDetails.locator("p")).toHaveText(secondAnswer);
     await workflow.getByRole("button", { name: secondAnswer }).click();
     await expect(workflow.getByRole("heading", { name: step.outcome })).toBeFocused();
     await expect(workflow).toContainText(step.verify);
@@ -1206,7 +1231,13 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     await topics.getByRole("button", { name: "Any topic", exact: true }).click();
     await expect(projectChoices.getByText("Repair", { exact: true })).toBeVisible();
     expect(server.requests).toHaveLength(focusRequestCount);
-    await projectChoices.getByRole("button", { name: new RegExp(cleanupIdea.title) }).click();
+    const cleanupCard = projectChoices.locator(".suggestions-pane__card").filter({
+      hasText: cleanupIdea.title,
+    });
+    await expect(cleanupCard.locator("details p")).toBeHidden();
+    await cleanupCard.locator("summary").click();
+    await expect(cleanupCard.locator("details p")).toContainText(cleanupIdea.description);
+    await cleanupCard.getByRole("button", { name: new RegExp(cleanupIdea.title) }).click();
     await expect(projectPane.getByRole("heading", { name: cleanupStep.outcome })).toBeVisible();
     await expect(projectPane.getByText(cleanupStep.verify, { exact: false })).toBeVisible();
     await expect(projectPane.getByText(cleanupStep.assumption, { exact: false })).toBeVisible();
@@ -1230,6 +1261,12 @@ test("uses the main pane to suggest and plan while keeping the source visible", 
     await expect(
       projectPane.getByRole("heading", { name: expandedCleanupStep.outcome }),
     ).toBeVisible();
+    const scopeDetails = projectPane
+      .locator("details")
+      .filter({ hasText: "Scope and verification" });
+    await expect(scopeDetails.locator("p").first()).toBeHidden();
+    await scopeDetails.locator("summary").click();
+    await expect(scopeDetails.locator("p").first()).toContainText(expandedCleanupStep.work);
     expect(server.requests.at(-1)?.messages.at(-1)?.content).toContain(cleanupStep.work);
     expect(expansionAttempts).toBe(2);
     expect(

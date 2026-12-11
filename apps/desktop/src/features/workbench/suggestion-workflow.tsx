@@ -25,6 +25,48 @@ export function numberedChoice(event: KeyboardEvent, count: number): number | un
   return index;
 }
 
+export function suggestionPreview(text: string, limit = 180): string {
+  const compact = text.replace(/\s+/g, " ").trim();
+  if (compact.length <= limit) return compact;
+  const fragment = compact.slice(0, limit);
+  const boundary = fragment.lastIndexOf(" ");
+  return `${boundary > limit / 2 ? fragment.slice(0, boundary) : fragment}…`;
+}
+
+export function SuggestionDetails({
+  label,
+  text,
+}: {
+  readonly label: string;
+  readonly text: string;
+}) {
+  return (
+    <details className="suggestions-pane__disclosure suggestions-pane__details">
+      <summary>{label}</summary>
+      <p className="suggestions-pane__plan-text">{text}</p>
+    </details>
+  );
+}
+
+function PlanDetails({ step }: { readonly step: SuggestionBuildStep }) {
+  const text = (
+    <>
+      <p className="suggestions-pane__plan-text">{step.work}</p>
+      <p className="suggestions-pane__plan-text">
+        <strong>Verify</strong> · {step.verify}
+      </p>
+    </>
+  );
+  return step.work.length + step.verify.length > 360 ? (
+    <details className="suggestions-pane__disclosure suggestions-pane__details">
+      <summary>Scope and verification</summary>
+      {text}
+    </details>
+  ) : (
+    text
+  );
+}
+
 type PlanRequest = Omit<CodeSuggestionPlanRequest, "source" | "sessionId">;
 type BuildRequest = Omit<BuildCodeSuggestionRequest, "source" | "sessionId">;
 type Question = Extract<CodeSuggestionPlanResult, { state: "question" }>;
@@ -327,7 +369,10 @@ export function SuggestionWorkflow({
         if (selected) answer(question, selected);
       }}
     >
-      <p className="suggestions-pane__idea-title">{suggestion.title}</p>
+      <p className="suggestions-pane__idea-title">{suggestionPreview(suggestion.title, 140)}</p>
+      {suggestion.title.length > 140 && (
+        <SuggestionDetails label="Full suggestion title" text={suggestion.title} />
+      )}
       {playtestPassed && result?.state === "ready" ? (
         <>
           <h2 ref={heading} tabIndex={-1}>
@@ -348,28 +393,35 @@ export function SuggestionWorkflow({
       {question ? (
         <>
           <h2 ref={heading} tabIndex={-1}>
-            {question.question}
+            {suggestionPreview(question.question, 240)}
           </h2>
+          {question.question.length > 240 && (
+            <SuggestionDetails label="Full question" text={question.question} />
+          )}
           <p className="suggestions-pane__hint">Choose an answer to continue.</p>
           <div className="suggestions-pane__choices">
             {question.options.map((option, index) => (
-              <button
-                key={option}
-                type="button"
-                className="suggestions-pane__choice"
-                aria-keyshortcuts={String(index + 1)}
-                aria-label={option}
-                aria-description={index === 0 ? "Recommended" : undefined}
-                onClick={() => answer(question, option)}
-              >
-                <kbd aria-hidden="true">{index + 1}</kbd>
-                <span className="suggestions-pane__idea">
-                  {index === 0 && (
-                    <span className="suggestions-pane__recommended">Recommended</span>
-                  )}
-                  <span>{option}</span>
-                </span>
-              </button>
+              <div key={option} className="suggestions-pane__card">
+                <button
+                  type="button"
+                  className="suggestions-pane__choice"
+                  aria-keyshortcuts={String(index + 1)}
+                  aria-label={option}
+                  aria-description={index === 0 ? "Recommended" : undefined}
+                  onClick={() => answer(question, option)}
+                >
+                  <kbd aria-hidden="true">{index + 1}</kbd>
+                  <span className="suggestions-pane__idea">
+                    {index === 0 && (
+                      <span className="suggestions-pane__recommended">Recommended</span>
+                    )}
+                    <span>{suggestionPreview(option)}</span>
+                  </span>
+                </button>
+                {option.length > 180 && (
+                  <SuggestionDetails label={`Details for option ${index + 1}`} text={option} />
+                )}
+              </div>
             ))}
           </div>
         </>
@@ -377,17 +429,20 @@ export function SuggestionWorkflow({
       {!question && !playtestPassed && result?.state === "ready" ? (
         <>
           <h2 ref={heading} tabIndex={-1}>
-            {result.step.outcome}
+            {suggestionPreview(result.step.outcome, 240)}
           </h2>
-          <p>{result.step.work}</p>
-          {result.step.assumption && (
-            <p>
-              <strong>Assumption</strong> · {result.step.assumption}
-            </p>
+          {result.step.outcome.length > 240 && (
+            <SuggestionDetails label="Full outcome" text={result.step.outcome} />
           )}
-          <p>
-            <strong>Verify</strong> · {result.step.verify}
-          </p>
+          {result.step.assumption &&
+            (result.step.assumption.length > 180 ? (
+              <SuggestionDetails label="Assumption" text={result.step.assumption} />
+            ) : (
+              <p>
+                <strong>Assumption</strong> · {result.step.assumption}
+              </p>
+            ))}
+          <PlanDetails step={result.step} />
           {availability === "parallel" ? (
             <p className="suggestions-pane__hint">
               Runs in a separate checkout from the committed project.
@@ -481,7 +536,10 @@ export function SuggestionWorkflow({
           <h2 ref={heading} tabIndex={-1}>
             This step needs a prerequisite
           </h2>
-          <p>{result.prerequisite}</p>
+          <p>{suggestionPreview(result.prerequisite, 240)}</p>
+          {result.prerequisite.length > 240 && (
+            <SuggestionDetails label="Prerequisite details" text={result.prerequisite} />
+          )}
         </>
       ) : null}
       {!question && result?.state === "unavailable" ? (
@@ -508,7 +566,10 @@ export function SuggestionWorkflow({
                 : "Planning the next step…"}
             </h2>
           </div>
-          <p>{suggestion.description}</p>
+          <p>{suggestionPreview(suggestion.description)}</p>
+          {suggestion.description.length > 180 && (
+            <SuggestionDetails label="Suggestion details" text={suggestion.description} />
+          )}
         </>
       ) : null}
       {savedStep?.choices.length ? (

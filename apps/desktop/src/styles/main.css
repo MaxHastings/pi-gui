@@ -4094,6 +4094,15 @@ button.suggestions-pane__source:hover {
   line-height: 1.5;
 }
 
+.suggestions-pane__plan-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.suggestions-pane__details > p {
+  margin-top: 8px;
+}
+
 .suggestions-pane__workflow,
 .suggestions-pane__choices {
   display: grid;

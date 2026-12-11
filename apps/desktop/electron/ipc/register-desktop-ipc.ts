@@ -22,8 +22,8 @@ import {
   SUGGESTION_AVAILABILITIES,
   MAX_PROJECT_GOAL_LENGTH,
   MAX_SUGGESTION_FOCUS_LENGTH,
-  MAX_SUGGESTION_SCOPE_LENGTH,
-  MAX_SUGGESTION_STEP_LENGTH,
+  parseSuggestionBuildStep,
+  readSuggestionText,
   type CodeSuggestionPlanRequest,
   type CodeSuggestionRequest,
   type SuggestionBuildStep,
@@ -1607,11 +1607,9 @@ function expectCodeSuggestionSource(raw: unknown): CodeSuggestionRequest {
   };
 }
 
-function expectSuggestionText(raw: unknown, field: string, maxLength = 150): string {
-  const value = expectNonEmptyString(raw, field).trim();
-  if (!value || value.length > maxLength || /[\r\n]/.test(value)) {
-    throw new Error(`Invalid suggestion ${field}.`);
-  }
+function expectSuggestionText(raw: unknown, field: string): string {
+  const value = readSuggestionText(raw);
+  if (!value) throw new Error(`Invalid suggestion ${field}.`);
   return value;
 }
 
@@ -1629,8 +1627,8 @@ function expectSuggestionIdea(raw: unknown) {
   );
   return {
     ...(availability ? { availability } : {}),
-    title: expectSuggestionText(idea.title, "title", 90),
-    description: expectSuggestionText(idea.description, "description", 320),
+    title: expectSuggestionText(idea.title, "title"),
+    description: expectSuggestionText(idea.description, "description"),
   };
 }
 
@@ -1765,21 +1763,9 @@ function expectSuggestionPlanRequest(raw: unknown): CodeSuggestionPlanRequest {
 }
 
 function expectSuggestionBuildStep(raw: unknown): SuggestionBuildStep {
-  const step = expectRecord(raw, "suggestion step");
-  return {
-    outcome: expectSuggestionText(step.outcome, "outcome", MAX_SUGGESTION_STEP_LENGTH),
-    work: expectSuggestionText(step.work, "work", MAX_SUGGESTION_SCOPE_LENGTH),
-    verify: expectSuggestionText(step.verify, "verify", MAX_SUGGESTION_STEP_LENGTH),
-    ...(step.assumption === undefined
-      ? {}
-      : {
-          assumption: expectSuggestionText(
-            step.assumption,
-            "assumption",
-            MAX_SUGGESTION_STEP_LENGTH,
-          ),
-        }),
-  };
+  const step = parseSuggestionBuildStep(raw);
+  if (!step) throw new Error("Invalid suggestion step.");
+  return step;
 }
 
 function expectParallelSuggestionBasis(raw: unknown) {

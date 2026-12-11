@@ -176,14 +176,43 @@ export interface ParallelSuggestionBasis {
   readonly workRevision: string;
 }
 
-export const MAX_SUGGESTION_STEP_LENGTH = 240;
-export const MAX_SUGGESTION_SCOPE_LENGTH = 800;
+export const MAX_SUGGESTION_PLAN_TEXT_LENGTH = 16_384;
+
+export function readSuggestionText(value: unknown): string {
+  if (typeof value !== "string" || value.length > MAX_SUGGESTION_PLAN_TEXT_LENGTH) return "";
+  return value.trim();
+}
 
 export interface SuggestionBuildStep {
   readonly outcome: string;
   readonly work: string;
   readonly verify: string;
   readonly assumption?: string;
+}
+
+export function parseSuggestionBuildStep(value: unknown): SuggestionBuildStep | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const fields = value as Partial<Record<keyof SuggestionBuildStep, unknown>>;
+  const outcome = readSuggestionText(fields.outcome);
+  const work = readPlanProse(fields.work);
+  const verify = readPlanProse(fields.verify);
+  const assumption = readSuggestionText(fields.assumption);
+  if (
+    !outcome ||
+    !work ||
+    !verify ||
+    outcome.length + work.length + verify.length + assumption.length >
+      MAX_SUGGESTION_PLAN_TEXT_LENGTH
+  ) {
+    return undefined;
+  }
+  return { outcome, work, verify, ...(assumption ? { assumption } : {}) };
+}
+
+function readPlanProse(value: unknown): string {
+  if (!Array.isArray(value)) return readSuggestionText(value);
+  const paragraphs = value.map(readSuggestionText);
+  return paragraphs.every(Boolean) ? paragraphs.join("\n\n") : "";
 }
 
 export type CodeSuggestionPlanResult =

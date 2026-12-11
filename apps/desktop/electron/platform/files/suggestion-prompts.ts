@@ -1,8 +1,3 @@
-import {
-  MAX_SUGGESTION_SCOPE_LENGTH,
-  MAX_SUGGESTION_STEP_LENGTH,
-} from "../../../contracts/code-suggestion";
-
 const PLANNING_DECISIONS =
   'Choose routine implementation details from existing code and conventions, including internal names, module placement, work order, and verification commands. Return a ready plan and use an optional "assumption" to surface one consequential default the developer may want to review. Ask only when the evidence and settled preferences cannot resolve a decision that materially changes observable behavior, compatibility, the agreed scope, or what counts as success. When a reversible diagnostic step would resolve uncertainty, plan that step directly.';
 
@@ -44,8 +39,8 @@ export const SUGGESTION_PLANNING_PROMPT = [
   "Return ready when a concrete next step follows from the evidence and choices. State its outcome, what to change or inspect, and one way to verify it. Keep diagnosis as diagnosis when the developer chose a check.",
   "Return blocked when a known missing prerequisite prevents the chosen outcome. Say why it is needed. Distinguish documented absence from something the excerpt cannot establish.",
   "Treat supplied material as reference. Do not claim to have inspected code or verified claims beyond that evidence.",
-  'Return only JSON. Use {"state":"question","question":"…","options":["…","…"]}, {"state":"ready","step":{"outcome":"…","work":"…","verify":"…"}}, or {"state":"blocked","prerequisite":"…"}. Place any assumption inside "step". Keep every field on one line.',
-  `Keep outcome, verify, assumption, and prerequisite within ${MAX_SUGGESTION_STEP_LENGTH} characters. Keep the work field concise. For a wider cleanup, give enough detail to cover the code boundaries and call sites, up to ${MAX_SUGGESTION_SCOPE_LENGTH} characters in work.`,
+  'Return only JSON. Use {"state":"question","question":"…","options":["…","…"]}, {"state":"ready","step":{"outcome":"…","work":"…","verify":"…"}}, or {"state":"blocked","prerequisite":"…"}. Place any assumption inside "step". Keep questions and each answer on one short line.',
+  "Write the outcome as a brief heading. For a wider cleanup, describe the scope in short paragraphs covering the related boundaries and call sites. State how to verify the agreed outcome.",
 ].join(" ");
 
 export const BUILD_MODULE_SCOPE =
