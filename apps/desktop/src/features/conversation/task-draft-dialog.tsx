@@ -6,7 +6,7 @@ import {
 } from "../../../contracts/code-suggestion";
 import type { PiDesktopApi } from "../../../contracts/ipc";
 import { trapDialogFocus } from "../../ui/dialog-focus";
-import { SparkIcon } from "../../ui/icons";
+import { CheckIcon, SparkIcon } from "../../ui/icons";
 
 export function TaskDraftDialog({
   api,
@@ -109,9 +109,10 @@ export function TaskDraftDialog({
   const limit = MAX_TASK_DRAFT_LENGTH - instruction.length;
   const tooLong = draft.length > limit;
   const preparing = awaitingTask && !error;
+  const refining = preparing || busy === "refine";
   const canSubmit =
     !awaitingTask &&
-    !(reviewing && busy === "refine") &&
+    !refining &&
     !!draft.trim() &&
     !tooLong &&
     busy !== "start" &&
@@ -151,18 +152,33 @@ export function TaskDraftDialog({
           if (event.key === "Tab") trapDialogFocus(event, form.current);
         }}
       >
-        <h2 id={title} className="extension-dialog__title">
-          {fixing ? "Request a fix" : initialText ? "Review task" : "Create task"}
-        </h2>
-        <p className="extension-dialog__body" role="status">
+        <div className="task-draft-dialog__heading">
+          <h2 id={title} className="extension-dialog__title">
+            {fixing ? "Request a fix" : initialText ? "Review task" : "Create task"}
+          </h2>
+          <span className="task-draft-dialog__status" role="status">
+            {refining ? (
+              <>
+                <span className="task-draft-dialog__spinner" aria-hidden="true" />
+                Refining task…
+              </>
+            ) : previous !== undefined && !error ? (
+              <>
+                <CheckIcon />
+                Task refined
+              </>
+            ) : null}
+          </span>
+        </div>
+        <p className="extension-dialog__body">
           {keepPriorContext ? "Uses this conversation" : "Starts with fresh context"} ·{" "}
-          {preparing
-            ? "Preparing a task from the recommendation…"
+          {refining
+            ? reviewing
+              ? "You can review the task before it starts."
+              : "Edit now to keep your own wording."
             : awaitingTask
               ? "Choose how to continue."
-              : busy === "refine" && !reviewing
-                ? "Edit now to keep your own wording."
-                : "Review the scope before starting."}
+              : "Review the scope before starting."}
         </p>
         {fixing && <p className="extension-dialog__body">{instruction}</p>}
         {reviewing && (
@@ -249,11 +265,11 @@ export function TaskDraftDialog({
             <button
               className="button button--ghost task-draft-dialog__refine"
               type="button"
-              disabled={!canSubmit || !!busy}
+              disabled={!canSubmit}
               onClick={() => refine(draft.trim())}
             >
               <SparkIcon />
-              {busy === "refine" ? "Refining…" : "Refine"}
+              Refine
             </button>
           )}
           {previous !== undefined && (

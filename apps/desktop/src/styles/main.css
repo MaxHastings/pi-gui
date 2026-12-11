@@ -1208,6 +1208,48 @@
   max-height: calc(100vh - var(--window-titlebar-height) - 48px);
   overflow: auto;
 }
+.task-draft-dialog__heading,
+.task-draft-dialog__status {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.task-draft-dialog__status:not(:empty) {
+  gap: 7px;
+  padding: 4px 10px;
+  border-radius: 16px;
+  background: var(--surface-overlay);
+  color: var(--text-strong);
+  font-size: 14px;
+  font-weight: var(--font-semibold);
+}
+
+.task-draft-dialog__status svg,
+.task-draft-dialog__spinner {
+  width: 15px;
+  height: 15px;
+}
+
+.task-draft-dialog__spinner {
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .task-draft-dialog__spinner {
+    animation: task-refining 0.85s linear infinite;
+  }
+}
+
+@keyframes task-refining {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 .task-draft-dialog .extension-dialog__title {
   margin: 0;
 }

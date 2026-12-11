@@ -112,13 +112,14 @@ test("new thread preserves direction on a failed rewrite and when creating a tas
 });
 
 test("Create task opens a draft on new and existing threads and keeps a selected reply separate", async ({}, info) => {
+  const held = deferred();
   const recommendation = "The editor forgets the last file. Would you like me to fix it?";
   const { server, launch } = await setup((request) =>
     request.messages.some(
       ({ role, content }) =>
         role === "system" && content.startsWith(DEFAULT_SUGGESTION_PROMPTS.prepare),
     )
-      ? { text: "Restore the last file on startup." }
+      ? { text: "Restore the last file on startup.", finishAfter: held.promise }
       : { text: recommendation },
   );
   const app = await launch();
@@ -158,14 +159,24 @@ test("Create task opens a draft on new and existing threads and keeps a selected
       .getByRole("button", { name: "Create task" })
       .click();
     await expect(dialog.locator("pre")).toHaveText(recommendation);
+    const status = dialog.getByRole("status");
+    await expect(status).toHaveText("Refining task…");
+    await expect(start).toBeDisabled();
+    await expect(task).toHaveValue(recommendation);
+    await page.screenshot({ path: info.outputPath("task-refining.png") });
+    held.open();
+    await expect(status).toHaveText("Task refined");
+    await expect(start).toBeEnabled();
     await page.screenshot({ path: info.outputPath("create-task-reference.png") });
     await expect(task).toHaveValue("Restore the last file on startup.");
     expect(server.requests).toHaveLength(2);
     await dialog.getByRole("button", { name: "Undo" }).click();
     await expect(task).toHaveValue(recommendation);
+    await expect(status).toBeEmpty();
     await task.fill("fix the reopen thing");
     await dialog.getByRole("button", { name: "Refine", exact: true }).click();
     await expect(task).toHaveValue("Restore the last file on startup.");
+    await expect(status).toHaveText("Task refined");
     const refinement = server.requests.at(-1)!;
     expect(refinement.toolNames).toEqual([]);
     expect(refinement.messages.map(({ role }) => role)).toEqual(["system", "user", "user"]);
@@ -189,6 +200,7 @@ test("Create task opens a draft on new and existing threads and keeps a selected
       page.locator(".timeline-summary").filter({ hasText: "Fresh context" }),
     ).toHaveCount(1);
   } finally {
+    held.open();
     await app.close();
     await server.close();
   }
