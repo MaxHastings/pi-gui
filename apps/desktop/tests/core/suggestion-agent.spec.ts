@@ -1222,3 +1222,34 @@ test("a change made after steering still references the approved task", async ()
     await server.close();
   }
 });
+test("an edited direction can open either discovery flow without a separate save", async ({}, info) => {
+  const { server, launch, file } = await setup(() => ({ text: response }));
+  const app = await launch();
+  try {
+    const page = await app.firstWindow();
+    await createNamedThread(page, "Change direction");
+    for (const [label, key, goal] of [
+      ["Build", "next-step", "Grow a little island."],
+      ["Maintain", "maintain", "Keep the island easy to edit."],
+    ] as const) {
+      await page.getByRole("button", { name: /^(Set|Edit) project direction$/ }).click();
+      const dialog = page.getByRole("dialog", { name: "Project direction" });
+      await dialog.getByRole("textbox").fill(goal);
+      await expect(dialog.getByRole("button", { name: "Save & " + label })).toBeEnabled();
+      await page.screenshot({ path: info.outputPath(label + ".png") });
+      await dialog.getByRole("button", { name: "Save & " + label }).click();
+      await expect(dialog).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Edit project direction" })).toContainText(
+        goal,
+      );
+      await expect
+        .poll(() => server.requests.length && requestText(server.requests.at(-1)!))
+        .toBe(DEFAULT_SUGGESTION_PROMPTS[key] + "\n\nProject direction: " + goal);
+      await expect(page.getByRole("button", { name: "Try this", exact: true })).toBeEnabled();
+      expect(await readFile(file, "utf8")).toBe("export const feature = true;\n");
+    }
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});

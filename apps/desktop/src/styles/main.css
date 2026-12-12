@@ -615,6 +615,14 @@
   gap: 6px;
 }
 
+.project-goal-dialog__heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .project-goal-dialog__header .extension-dialog__title {
   margin: 0;
 }

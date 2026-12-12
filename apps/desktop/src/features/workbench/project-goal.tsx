@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import type { SuggestionProjectGoal } from "../../../contracts/code-suggestion";
+import type { DiscoveryIntent, SuggestionProjectGoal } from "../../../contracts/code-suggestion";
 import type { PiDesktopApi } from "../../../contracts/ipc";
 import { ChevronDownIcon, PencilIcon, SparkIcon } from "../../ui/icons";
 import { trapDialogFocus } from "../../ui/dialog-focus";
@@ -8,7 +8,13 @@ import { trapDialogFocus } from "../../ui/dialog-focus";
 export const suggestionGoalChanges = new EventTarget();
 const GOAL_COLLAPSED = "pi-gui:goal-collapsed";
 
-function useSuggestionProjectGoal(api: PiDesktopApi, workspaceId: string) {
+interface GoalRowProps {
+  readonly api: PiDesktopApi;
+  readonly workspaceId: string;
+  readonly onDiscover?: (intent: DiscoveryIntent) => void;
+}
+
+function useSuggestionProjectGoal({ api, workspaceId, onDiscover }: GoalRowProps) {
   const [goal, setGoal] = useState<SuggestionProjectGoal>();
   const [editorOpen, setEditorOpen] = useState(false);
   const [draft, setDraft] = useState("");
@@ -54,7 +60,7 @@ function useSuggestionProjectGoal(api: PiDesktopApi, workspaceId: string) {
     );
   }
 
-  function save() {
+  function save(intent?: DiscoveryIntent) {
     if (!goal || busy) return;
     setBusy(true);
     setError("");
@@ -64,6 +70,7 @@ function useSuggestionProjectGoal(api: PiDesktopApi, workspaceId: string) {
         setBusy(false);
         setEditorOpen(false);
         suggestionGoalChanges.dispatchEvent(new Event("change"));
+        if (intent) onDiscover?.(intent);
       },
       (failure: unknown) => {
         setBusy(false);
@@ -88,17 +95,18 @@ function useSuggestionProjectGoal(api: PiDesktopApi, workspaceId: string) {
         onChange={setDraft}
         onClose={() => setEditorOpen(false)}
         onRefine={(text) => api.refineSuggestionProjectGoal({ workspaceId, text })}
+        canDiscover={Boolean(onDiscover)}
         onSave={save}
       />
     ) : null,
   };
 }
 
-export function GoalRow(props: { readonly api: PiDesktopApi; readonly workspaceId: string }) {
+export function GoalRow(props: GoalRowProps) {
   return <WorkspaceGoalRow key={props.workspaceId} {...props} />;
 }
 
-function WorkspaceGoalRow({ api, workspaceId }: Parameters<typeof GoalRow>[0]) {
+function WorkspaceGoalRow(props: GoalRowProps) {
   const [collapsed, setCollapsed] = useState(() => {
     try {
       return localStorage.getItem(GOAL_COLLAPSED) === "true";
@@ -106,7 +114,7 @@ function WorkspaceGoalRow({ api, workspaceId }: Parameters<typeof GoalRow>[0]) {
       return false;
     }
   });
-  const { goal, openEditor, dialog } = useSuggestionProjectGoal(api, workspaceId);
+  const { goal, openEditor, dialog } = useSuggestionProjectGoal(props);
   function toggle() {
     setCollapsed(!collapsed);
     try {
@@ -147,6 +155,7 @@ function ProjectGoalDialog({
   busy,
   error,
   canSave,
+  canDiscover,
   onChange,
   onClose,
   onRefine,
@@ -159,7 +168,8 @@ function ProjectGoalDialog({
   readonly onChange: (text: string) => void;
   readonly onClose: () => void;
   readonly onRefine: (text: string) => Promise<string>;
-  readonly onSave: () => void;
+  readonly canDiscover: boolean;
+  readonly onSave: (intent?: DiscoveryIntent) => void;
 }) {
   const titleId = useId();
   const descriptionId = useId();
@@ -237,11 +247,39 @@ function ProjectGoalDialog({
         }}
       >
         <header className="project-goal-dialog__header">
-          <h2 className="extension-dialog__title" id={titleId}>
-            Project direction
-          </h2>
+          <div className="project-goal-dialog__heading">
+            <h2 className="extension-dialog__title" id={titleId}>
+              Project direction
+            </h2>
+            <div className="project-goal-dialog__controls project-goal-dialog__refinement">
+              <button
+                className="button button--ghost"
+                type="button"
+                disabled={busy || refining || !draft.trim()}
+                onClick={refine}
+              >
+                <SparkIcon />
+                {refining ? "Refining…" : "Refine direction"}
+              </button>
+              {previousDraft !== undefined && (
+                <button
+                  className="button"
+                  type="button"
+                  disabled={busy || refining}
+                  onClick={() => {
+                    onChange(previousDraft);
+                    setPreviousDraft(undefined);
+                    setRefinementError("");
+                    input.current?.focus();
+                  }}
+                >
+                  Undo
+                </button>
+              )}
+            </div>
+          </div>
           <p className="extension-dialog__body" id={descriptionId}>
-            Guides Build and Maintain across this project and its worktrees.
+            Build and Maintain inspect this project without changing files.
           </p>
         </header>
         <textarea
@@ -264,32 +302,26 @@ function ProjectGoalDialog({
           </p>
         ) : null}
         <div className="extension-dialog__actions">
-          <div className="project-goal-dialog__controls project-goal-dialog__refinement">
-            <button
-              className="button button--ghost"
-              type="button"
-              disabled={busy || refining || !draft.trim()}
-              onClick={refine}
-            >
-              <SparkIcon />
-              {refining ? "Refining…" : "Refine direction"}
-            </button>
-            {previousDraft !== undefined && (
+          {canDiscover && canSave && Boolean(draft.trim()) && (
+            <div className="project-goal-dialog__controls">
               <button
                 className="button"
                 type="button"
                 disabled={busy || refining}
-                onClick={() => {
-                  onChange(previousDraft);
-                  setPreviousDraft(undefined);
-                  setRefinementError("");
-                  input.current?.focus();
-                }}
+                onClick={() => onSave("next-step")}
               >
-                Undo
+                Save &amp; Build
               </button>
-            )}
-          </div>
+              <button
+                className="button"
+                type="button"
+                disabled={busy || refining}
+                onClick={() => onSave("maintain")}
+              >
+                Save &amp; Maintain
+              </button>
+            </div>
+          )}
           <div className="project-goal-dialog__controls project-goal-dialog__save">
             <button className="button" type="button" disabled={busy} onClick={close}>
               Cancel

@@ -1148,7 +1148,18 @@ export default function App() {
               <div className="thread-surface">
                 <section className="canvas canvas--thread">
                   <div className="conversation conversation--thread">
-                    <GoalRow api={api} workspaceId={selectedWorkspace.id} />
+                    <GoalRow
+                      api={api}
+                      workspaceId={selectedWorkspace.id}
+                      onDiscover={
+                        selectedSession.archivedAt ||
+                        selectedSessionRunning ||
+                        suggestions.pending ||
+                        selectedSessionModelOnboarding.requiresModelSelection
+                          ? undefined
+                          : (intent) => suggestions.open({ kind: "project", intent })
+                      }
+                    />
                     {showSchemaSkewNotice && (
                       <SchemaSkewNotice
                         onDismiss={() => dismissSchemaSkewNotice(selectedSessionKey)}
