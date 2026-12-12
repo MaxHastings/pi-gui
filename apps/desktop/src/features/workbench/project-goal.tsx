@@ -283,7 +283,8 @@ function ProjectGoalDialog({
             </div>
           </div>
           <p className="extension-dialog__body" id={descriptionId}>
-            Build and Maintain inspect this project without changing files.
+            Saving alone keeps the current suggestion. Build or Maintain gets a new one without
+            changing files.
           </p>
         </header>
         <textarea

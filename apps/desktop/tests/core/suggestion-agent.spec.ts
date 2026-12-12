@@ -846,9 +846,14 @@ test("review survives malformed cleanup, ignores late rewrites and reopens after
     await selectSession(page, "Review prepared task");
     const laterDirection = "Support multiple editor windows.";
     await page.getByRole("button", { name: "Edit project direction" }).click();
+    const requestsBeforeSave = server.requests.length;
+    await expect(page.getByRole("dialog")).toContainText(
+      "Saving alone keeps the current suggestion",
+    );
     await page.getByRole("dialog").getByRole("textbox").fill(laterDirection);
     await page.getByRole("button", { name: "Save direction" }).click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
+    expect(server.requests).toHaveLength(requestsBeforeSave);
     await page.getByRole("button", { name: "Try this" }).click();
     await expect(page.getByRole("dialog").getByRole("textbox")).toHaveValue(cleaned);
     const rewrite = server.requests.at(-1)!;
