@@ -1,6 +1,10 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import type { DiscoveryIntent, SuggestionProjectGoal } from "../../../contracts/code-suggestion";
+import type {
+  DiscoveryIntent,
+  ProjectSuggestionSource,
+  SuggestionProjectGoal,
+} from "../../../contracts/code-suggestion";
 import type { PiDesktopApi } from "../../../contracts/ipc";
 import { ChevronDownIcon, PencilIcon, SparkIcon } from "../../ui/icons";
 import { trapDialogFocus } from "../../ui/dialog-focus";
@@ -11,10 +15,10 @@ const GOAL_COLLAPSED = "pi-gui:goal-collapsed";
 interface GoalRowProps {
   readonly api: PiDesktopApi;
   readonly workspaceId: string;
-  readonly onDiscover?: (intent: DiscoveryIntent) => void;
+  readonly onSuggest?: (source: ProjectSuggestionSource) => void;
 }
 
-function useSuggestionProjectGoal({ api, workspaceId, onDiscover }: GoalRowProps) {
+function useSuggestionProjectGoal({ api, workspaceId, onSuggest }: GoalRowProps) {
   const [goal, setGoal] = useState<SuggestionProjectGoal>();
   const [editorOpen, setEditorOpen] = useState(false);
   const [draft, setDraft] = useState("");
@@ -70,7 +74,7 @@ function useSuggestionProjectGoal({ api, workspaceId, onDiscover }: GoalRowProps
         setBusy(false);
         setEditorOpen(false);
         suggestionGoalChanges.dispatchEvent(new Event("change"));
-        if (intent) onDiscover?.(intent);
+        if (intent) onSuggest?.({ kind: "project", intent });
       },
       (failure: unknown) => {
         setBusy(false);
@@ -95,7 +99,7 @@ function useSuggestionProjectGoal({ api, workspaceId, onDiscover }: GoalRowProps
         onChange={setDraft}
         onClose={() => setEditorOpen(false)}
         onRefine={(text) => api.refineSuggestionProjectGoal({ workspaceId, text })}
-        canDiscover={Boolean(onDiscover)}
+        canDiscover={Boolean(onSuggest)}
         onSave={save}
       />
     ) : null,

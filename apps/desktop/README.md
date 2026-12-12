@@ -19,7 +19,8 @@ how to try it and what remains unverified.
 
 1. Enter a short **Project direction**. Refine is optional. Review the wording or undo it.
    Save direction, Build, Maintain and opening Create task save the direction for the project
-   and its worktrees.
+   and its worktrees. When editing direction in a thread, **Save & Build** or
+   **Save & Maintain** starts discovery with the updated direction.
 2. Choose **Build** to add a capability or **Maintain** to remove a specific obstacle.
    These turns can inspect the checkout with read-only tools. Give me another keeps the
    conversation context. The default Build and Maintain prompts ask Pi to inspect relevant

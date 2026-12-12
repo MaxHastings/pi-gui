@@ -321,6 +321,9 @@ export default function App() {
     snapshot?.suggestionPrompts.keepPriorContext ?? false,
     isTranscriptLoading || Boolean(transcriptFailed) || Boolean(snapshot?.suggestionPending),
   );
+  const onSuggest =
+    selectedSession?.archivedAt || selectedSessionRunning ? undefined : suggestions.open;
+  const ready = !suggestions.pending && !selectedSessionModelOnboarding.requiresModelSelection;
   const threadSearch = useThreadSearch(
     timelinePaneRef,
     viewport.navigateToElement,
@@ -1151,14 +1154,7 @@ export default function App() {
                     <GoalRow
                       api={api}
                       workspaceId={selectedWorkspace.id}
-                      onDiscover={
-                        selectedSession.archivedAt ||
-                        selectedSessionRunning ||
-                        suggestions.pending ||
-                        selectedSessionModelOnboarding.requiresModelSelection
-                          ? undefined
-                          : (intent) => suggestions.open({ kind: "project", intent })
-                      }
+                      onSuggest={ready ? onSuggest : undefined}
                     />
                     {showSchemaSkewNotice && (
                       <SchemaSkewNotice
@@ -1169,11 +1165,7 @@ export default function App() {
                     <ConversationTimeline
                       key={selectedSessionKey}
                       transcript={pins.timeline}
-                      onSuggest={
-                        selectedSession.archivedAt || selectedSessionRunning
-                          ? undefined
-                          : suggestions.open
-                      }
+                      onSuggest={onSuggest}
                       running={selectedSessionRunning}
                       isTranscriptLoading={isTranscriptLoading}
                       transcriptFailed={transcriptFailed}
