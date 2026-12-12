@@ -4,7 +4,7 @@ const discoveryScope =
 export const DEFAULT_SUGGESTION_PROMPTS = {
   "refine-direction":
     "Clarify this project direction in no more than a few sentences. Preserve its intent.",
-  "next-step": `Given the current project direction and recent work, find one useful capability to add next. ${discoveryScope} If a concrete obstacle would make that step risky, name it and suggest Maintain first. For an empty project, suggest a first step.`,
+  "next-step": `Given the current project direction and recent work, find one useful capability to add next. ${discoveryScope} Suggest Maintain first only if an observed failure blocks that capability. Skip speculative risks. For an empty project, suggest a first step.`,
   maintain: `Given the current project direction, identify one source of friction worth fixing next. Explain which next step it blocks and suggest one small fix. If nothing concrete is in the way, recommend continuing with Build instead of inventing cleanup. ${discoveryScope}`,
   another: "Given the same context, suggest one different small step in two sentences.",
   prepare:
