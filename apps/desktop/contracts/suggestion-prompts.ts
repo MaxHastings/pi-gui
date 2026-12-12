@@ -1,10 +1,10 @@
 const discoveryScope =
-  "Use at most three tool calls to inspect relevant source. Skip build output and .git. Then give your best suggestion in two sentences.";
+  "Treat existing code as context, not a requirement. Use at most three tool calls to inspect relevant source. Skip build output and .git. Then give your best suggestion in two sentences.";
 
 export const DEFAULT_SUGGESTION_PROMPTS = {
   "refine-direction":
     "Clarify this project direction in no more than a few sentences. Preserve its intent.",
-  "next-step": `Given the current project direction and recent work, find one useful capability to add next. ${discoveryScope} Suggest Maintain first only if an observed failure blocks that capability. Skip speculative risks. For an empty project, suggest a first step.`,
+  "next-step": `Find one useful capability to add next for the current project direction. For an empty project, suggest a first step. ${discoveryScope}`,
   maintain: `Given the current project direction, identify one source of friction worth fixing next. Explain which next step it blocks and suggest one small fix. If nothing concrete is in the way, recommend continuing with Build instead of inventing cleanup. ${discoveryScope}`,
   another: "Given the same context, suggest one different small step in two sentences.",
   prepare:
