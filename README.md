@@ -5,10 +5,12 @@ decide what to build or fix next. Give [Pi](https://github.com/earendil-works/pi
 direction, ask it to inspect your code, then approve one task and review the resulting diff.
 You can also start with a task you already have in mind.
 
-![Pi-Max showing a completed task and its checks beside the one-line diff in Review](./docs/images/pi-gui-review.png)
+[![Watch a Rust triangle grow into an editable voxel island with Build and Maintain](./docs/images/pi-max-little-world.webp)](https://github.com/MaxHastings/pi-max/releases/download/pi-max-v1.0.2-preview.2/Pi-Max-Little-World.mp4)
 
-_In this sample notes app, Pi fixed a bug that always returned the first note.
-Review shows the exact change alongside the checks Pi ran._
+**[Watch with sound · 30 seconds · MP4](https://github.com/MaxHastings/pi-max/releases/download/pi-max-v1.0.2-preview.2/Pi-Max-Little-World.mp4)**
+
+In this edited demo, Build suggests a grid. When the blocks turn out to be one solid slab,
+Maintain spots the obstacle. After the fix, you can remove one block and put it back.
 
 ## Download Pi-Max
 
@@ -43,7 +45,7 @@ in your local profile and shares it across the project’s worktrees.
 or **Try this** to turn the recommendation into a draft. You can also select a few words
 in a reply and choose **Create task** to focus on just that part.
 
-1. **Edit the draft.** For the notes example, you might narrow the task to “Match titles
+1. **Review the draft.** Edit it if needed. For the notes example, you might narrow the task to “Match titles
    regardless of capitalization and add a test. Leave full-text search alone.”
 2. **Start task** gives Pi its normal tools to carry out the approved work. You can steer
    it while it runs or queue a follow-up.
@@ -51,9 +53,17 @@ in a reply and choose **Create task** to focus on just that part.
    prepares another draft with the affected files and the original task when available.
    You decide when to start the correction.
 
+Changing course? Edit **Project direction** and choose **Save & Build** or **Save & Maintain**.
+**Try this** and **Give me another** stay tied to the earlier suggestion until you ask for a new one.
+
 The transcript stays visible, but Build, Maintain and Start task use fresh model context
 by default. Change this under **Settings → Prompts**. See the
 [desktop workflow guide](./apps/desktop/README.md#working-in-small-steps) for details.
+
+![Pi-Max showing a completed task and its checks beside the one-line diff in Review](./docs/images/pi-gui-review.png)
+
+_In this sample notes app, Pi fixed a bug that always returned the first note.
+Review shows the exact change alongside the checks Pi ran._
 
 ## Run this fork
 
