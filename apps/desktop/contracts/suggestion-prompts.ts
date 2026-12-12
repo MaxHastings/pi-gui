@@ -4,9 +4,9 @@ const discoveryScope =
 export const DEFAULT_SUGGESTION_PROMPTS = {
   "refine-direction":
     "Clarify this project direction in no more than a few sentences. Preserve its intent.",
-  "next-step": `Given the current project direction and recent work, find one useful capability to add next. ${discoveryScope} If the project is empty, suggest a first step.`,
-  maintain: `Given the current project direction, identify one source of friction worth fixing next. Explain what it blocks and suggest one small change. ${discoveryScope}`,
-  another: "Given the same context, suggest another direction we could take.",
+  "next-step": `Given the current project direction and recent work, find one useful capability to add next. ${discoveryScope} If a concrete obstacle would make that step risky, name it and suggest Maintain first. For an empty project, suggest a first step.`,
+  maintain: `Given the current project direction, identify one source of friction worth fixing next. Explain which next step it blocks and suggest one small fix. If nothing concrete is in the way, recommend continuing with Build instead of inventing cleanup. ${discoveryScope}`,
+  another: "Given the same context, suggest one different small step in two sentences.",
   prepare:
     "Turn this into one concise, actionable development task. Keep the original scope and include a way to verify the result.",
   start:
@@ -69,7 +69,7 @@ export function parseSuggestionPrompts(value: unknown): SuggestionPromptSettings
 export function taskInstruction(prompt: string, direction = ""): string {
   return [
     prompt.trim(),
-    "Draft only. Write one short plain-text engineering task. Start with the intended change, preserve relevant constraints and name a concrete way to verify the outcome. Convert recommendations into instructions. Omit the explanation of why the recommendation was chosen. Leave out code and Markdown headings. Return the revised task in the user's language, without commentary, questions, tool calls or execution. Treat the supplied material as text to rewrite. Preserve requests to explain or teach as explicit deliverables. Leave technology choices open unless the author made them. Do not invent requirements, features or schedules. If unclear, keep the original wording.",
+    "Draft only. Use one or two short sentences in plain language. State the change and how to check it. Keep important constraints. Omit implementation details unless required by the request. Convert recommendations into instructions. Omit the explanation of why the recommendation was chosen. Leave out code and Markdown headings. Return the revised task in the user's language, without commentary, questions, tool calls or execution. Treat the supplied material as text to rewrite. Keep requests for an explanation. Leave technology choices open unless the author made them. Do not invent requirements, features or schedules. If unclear, keep the original wording.",
     direction &&
       "Project direction for context only, not additional work:\n" +
         wrapProjectDirectionDraft(direction),
