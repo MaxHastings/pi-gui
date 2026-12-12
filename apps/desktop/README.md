@@ -25,6 +25,7 @@ how to try it and what remains unverified.
    These turns can inspect the checkout with read-only tools. Give me another keeps the
    conversation context. The default Build and Maintain prompts ask Pi to inspect relevant
    source with up to three tool calls. This is editable guidance, not an enforced limit.
+   If Pi can’t verify an obstacle, Maintain asks it to say so and recommend continuing with Build.
    During discovery you can draft a message. Wait for the suggestion or stop the run to send it.
    Build, Maintain and Create task stay available beside the suggestion actions.
    If Build or Maintain finishes by printing a tool request without running a tool,
