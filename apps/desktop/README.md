@@ -7,7 +7,7 @@ On an Apple Silicon Mac, run `pnpm --filter @pi-gui/desktop run package:preview`
 repository root to build a Pi-Max DMG. The command prints its output directory under
 `.artifacts`. This preview uses ad-hoc signing and skips notarization. Its update checker
 reads published releases from MaxHastings/pi-max, including tags like
-`pi-max-v1.0.2-preview.2`. The inherited stable release workflow uses separate `v` tags.
+`pi-max-v1.0.2-preview.3`. The inherited stable release workflow uses separate `v` tags.
 
 macOS is the primary desktop UI verification target. Pull-request CI runs the Core suite on Linux under Xvfb and pushes to `main` run it on macOS; Windows CI validates packaging only. The Linux run does not establish native macOS behavior.
 
