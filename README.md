@@ -12,7 +12,7 @@ Review shows the exact change alongside the checks Pi ran._
 
 ## Download Pi-Max
 
-**[Download the Apple Silicon Mac preview (.dmg)](https://github.com/MaxHastings/pi-max/releases/download/pi-max-v1.0.2-preview.1/Pi-Max-1.0.2-preview.1-arm64.dmg)** · [Release notes and SHA-256](https://github.com/MaxHastings/pi-max/releases/tag/pi-max-v1.0.2-preview.1)
+**[Download the Apple Silicon Mac preview (.dmg)](https://github.com/MaxHastings/pi-max/releases/download/pi-max-v1.0.2-preview.2/Pi-Max-1.0.2-preview.2-arm64.dmg)** · [Release notes and SHA-256](https://github.com/MaxHastings/pi-max/releases/tag/pi-max-v1.0.2-preview.2)
 
 This preview is ad-hoc signed, without an Apple Developer ID signature or notarization.
 macOS may block it. Check the download against the release checksum or
