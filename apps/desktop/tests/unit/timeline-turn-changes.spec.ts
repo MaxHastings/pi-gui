@@ -81,13 +81,22 @@ test("a live approval follows its persisted reply without leaking into the next 
     [
       task,
       message("a1", "assistant"),
+      { ...message("steer", "user"), steering: true },
+      message("steered-reply", "assistant"),
       { ...task, id: "other" },
       message("u2", "user"),
       message("a2", "assistant"),
     ],
-    { turnChanges: [turn("one", ["a1"]), turn("two", ["u2", "a2"])] },
+    {
+      turnChanges: [
+        turn("one", ["a1"]),
+        turn("steered", ["steered-reply"]),
+        turn("two", ["u2", "a2"]),
+      ],
+    },
   );
   expect(rows.filter((row) => row.kind === "turn-changes").map((row) => row.task)).toEqual([
+    "Restore the last file.",
     "Restore the last file.",
     undefined,
   ]);

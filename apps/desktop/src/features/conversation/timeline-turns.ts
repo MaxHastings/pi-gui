@@ -137,21 +137,19 @@ function turnChangeCardPositions(
   const lastIndex = new Map<TurnChangeSummary, number>();
   const tasks = new Map<TurnChangeSummary, string>();
   // In a live transcript the user row has a local id until reload. Its assistant
-  // reply already carries the persisted checkpoint id. Never cross another prompt.
-  let pendingTask: string | undefined;
+  // reply already carries the persisted checkpoint id. A steer can start a separate
+  // capture, but still belongs to the same task. Follow-ups start their own scope.
+  let activeTask: string | undefined;
   transcript.forEach((item, index) => {
-    if (item.kind === "summary" && item.freshContext) pendingTask = undefined;
+    if (item.kind === "summary" && item.freshContext) activeTask = undefined;
     if (item.kind !== "message") return;
-    if (item.role === "user") {
-      pendingTask = item.messageTag === CREATED_TASK_TAG ? approvedTaskText(item.text) : undefined;
+    if (item.role === "user" && !item.steering) {
+      activeTask = item.messageTag === CREATED_TASK_TAG ? approvedTaskText(item.text) : undefined;
     }
     const turn = turnByEntry.get(item.sourceMessageId ?? item.id);
     if (!turn) return;
     lastIndex.set(turn, index);
-    if (pendingTask) {
-      tasks.set(turn, pendingTask);
-      pendingTask = undefined;
-    }
+    if (activeTask) tasks.set(turn, activeTask);
   });
   // Cards keep the capture order when several turns end at the same row.
   for (const turn of turnChanges) {

@@ -1183,3 +1183,42 @@ test("message-scoped discovery stays with its thread and Stop cancels its real r
     await server.close();
   }
 });
+
+test("a change made after steering still references the approved task", async () => {
+  const held = deferred();
+  const { server, launch } = await setup((request) => {
+    if (request.messages.at(-1)?.role === "tool") return { text: "Updated feature.ts." };
+    if (requestText(request).includes("Use the existing file")) {
+      return {
+        tool: "write",
+        args: { path: "feature.ts", content: "export const feature = false;\n" },
+      };
+    }
+    return { text: "Considering the change.", finishAfter: held.promise };
+  });
+  const app = await launch();
+  try {
+    const page = await app.firstWindow();
+    await openNewThreadSurface(page);
+    await page.getByRole("button", { name: "Create task", exact: true }).click();
+    const task = "Turn off the feature.";
+    await page.getByRole("textbox", { name: "Task", exact: true }).fill(task);
+    await page.getByRole("button", { name: "Start task" }).click();
+    await expect(page.getByText("Considering the change.", { exact: true })).toBeVisible();
+    await page.getByTestId("composer").fill("Use the existing file.");
+    await page.getByRole("button", { name: "Steer now" }).click();
+    await expect(page.getByTestId("composer")).toHaveValue("");
+    held.open();
+    const change = page.getByTestId("turn-changes").last();
+    await expect(change.locator("summary")).toContainText(task);
+    await waitForTimelineLayout(page);
+    await change.getByRole("button", { name: "Request fix" }).click();
+    await expect(page.getByRole("dialog", { name: "Request a fix" }).locator("pre")).toContainText(
+      task,
+    );
+  } finally {
+    held.open();
+    await app.close();
+    await server.close();
+  }
+});
